@@ -890,6 +890,28 @@ uv run cineorg rename-canonical --from-cache logs/quality_scan_cache.json --exec
 
 **Sortie** : table Rich listant pour chaque film son statut (`renamed` / `already_canonical` / `conflict` / `file_missing` / `error`) avec le nom actuel et le nom cible.
 
+### Dédoublonnage des dossiers de séries
+
+La commande `dedupe-series` retire les **dossiers de séries résiduels** — typiquement laissés par un ancien changement de convention de nommage (un dossier sans année qui traîne à côté du dossier `Titre (Année)`), ou un doublon de même année dans deux sous-divisions. Elle agit dans les **trois zones** : stockage, symlinks `video/` et base de données.
+
+```bash
+# Rapport seul (dry-run, défaut) : rien n'est modifié
+uv run cineorg dedupe-series
+
+# Exécuter : déplace les résidus stockage vers le sandbox, supprime les symlinks
+# video, purge les lignes DB orphelines, écrit un manifeste
+uv run cineorg dedupe-series --apply
+```
+
+**Garde-fous (aucune perte)** :
+
+1. **Ancre d'année obligatoire** : un groupe n'est traité que s'il a exactement une année réelle. Aucune année (ex. `Monster`/`Monster`) ou plusieurs années distinctes (**remakes** : `Le Prisonnier (1967)` + `(2009)`, `Poldark`, `Forever`…) → ignoré.
+2. **Le dossier conservé porte toujours l'année** — jamais un dossier sans année. Cela évite de supprimer un remake distinct dont les `SxxExx` coïncident (ex. `Dark Matter (2024)` ≠ `Dark Matter` 2015).
+3. **Retrait seulement sans perte** : un dossier n'est retiré que si tous ses épisodes sont déjà présents dans le dossier conservé. Sinon il est **signalé** pour fusion manuelle (ex. `Mr. Robot` contenant un épisode absent du dossier `(2015)`).
+4. **Doublons de même année** (ex. `FROM (2022)` / `From (2022)`) : on conserve la copie dont les **fichiers sont les plus récents**.
+
+**Réversibilité** : les dossiers stockage sont déplacés vers `.sandbox/anciennes_versions/` (récupérables depuis le cartouche Sandbox), les symlinks video sont régénérables, et un manifeste JSON (`.sandbox/dedup_manifest_*.json`) trace chaque action.
+
 ### Purge des hardlinks
 
 La commande `purge-hardlinks` supprime les hardlinks de seeding expirés (TTL `CINEORG_HARDLINK_RETENTION_DAYS`, défaut 30 jours). Elle est généralement déclenchée automatiquement par un timer systemd, mais peut être lancée manuellement :
@@ -1047,6 +1069,10 @@ La barre de filtres en haut de la bibliothèque permet de combiner librement plu
 
 **Recherche étendue** — Le mode « Titre + Synopsis » permet de chercher des mots-clés dans le synopsis des films (ex : chercher « espace » trouve les films de science-fiction même si le mot n'est pas dans le titre).
 
+**Recherche par titre alternatif** — La recherche par titre interroge aussi les titres alternatifs IMDb (table `imdb_akas`, toutes régions/langues). Une fiche stockée sous son titre original est ainsi retrouvée par n'importe quel titre localisé connu : chercher « Le Maître du Haut-Château » trouve la série stockée sous « The Man in the High Castle », tout comme son titre espagnol « El hombre en el castillo ». La recherche reste insensible aux accents et tolère l'écart tiret/espace. Ce repli ne s'active que pour les fiches ayant un `imdb_id` et nécessite l'import du dataset IMDb (voir `imdb import`).
+
+Quand un résultat n'apparaît que parce qu'un de ses titres alternatifs correspond (et non son titre affiché), la carte indique l'alias français qui a déclenché le match — par exemple `aussi : « Le maître »` sous « The Master » — afin que la présence du résultat soit immédiatement compréhensible.
+
 ### Fiches détaillées
 
 > ![Fiche détaillée film](docs/screenshots/movie-detail.png)
@@ -1090,6 +1116,14 @@ Lorsqu'un film ou une série est mal identifié par TMDB, le bouton **Corriger**
    - Synopsis abrégé
 3. **Sélection** — Cliquer sur « Associer » pour remplacer l'association TMDB
 4. Les métadonnées (titre, synopsis, genres, notes, jaquette) sont automatiquement mises à jour
+
+#### Suppression d'une fiche fantôme (doublon)
+
+Une **fiche fantôme** est une fiche sans aucun fichier rattaché (série dont aucun épisode n'a de fichier, ou film sans fichier). Elle résulte typiquement d'un mauvais matching laissé en place après une re-analyse (ex. une série associée à tort à un mauvais résultat, puis re-validée vers la bonne fiche, l'ancienne fiche restant orpheline).
+
+Dans ce cas seulement, un bouton **Supprimer la fiche** apparaît sur le détail. Il supprime la fiche (et ses épisodes pour une série) vers la corbeille — les fichiers physiques (`storage/`) éventuels ne sont jamais touchés. Le bouton n'apparaît **pas** sur une fiche porteuse de fichiers, et le serveur refuse la suppression dans ce cas (garde-fou).
+
+> Pour prévenir ce type de doublon, les séries documentaires sont désormais exclues des candidats lors du matching (le dossier de téléchargement `Séries` n'en contient jamais), et la déduplication des séries se fait aussi par `tmdb_id` (et plus seulement `tvdb_id`).
 
 ### Lecteur vidéo intégré
 
@@ -1249,7 +1283,7 @@ La page **Maintenance** (`/maintenance`) fournit deux diagnostics et la gestion 
 
 - **Vérification d'intégrité** — Détecte les symlinks cassés, les fichiers storage orphelins, les entrées DB sans fichier correspondant.
 - **Analyse de nettoyage** — Détecte les symlinks cassés dans `video/`, les répertoires vides, les symlinks mal placés (mauvais genre, mauvaise subdivision), les problèmes de case.
-- **Sandbox** — Liste tous les fichiers sandboxés avec leur catégorie (badge : *Orphelin*, *Ancienne version*, *Doublon rejeté*, *Autre*), un indicateur de présence dans la vidéothèque (vert = une version est conservée en bibliothèque ; orange = aucune copie trouvée, fichier potentiellement unique), et un filtre par catégorie.
+- **Sandbox** — Liste tous les fichiers sandboxés avec leur catégorie (badge : *Orphelin*, *Ancienne version*, *Doublon rejeté*, *Autre*), un indicateur de présence dans la vidéothèque (vert *présente* = une version est conservée en bibliothèque, suppression sans risque ; orange *unique ?* = aucune copie trouvée, fichier potentiellement unique), un filtre par catégorie, et un raccourci **« Cocher les présentes »** pour sélectionner d'un clic tous les fichiers dont une copie existe déjà (sélection respectant le filtre actif). La détection de présence retient le dossier le plus complet quand plusieurs dossiers portent le même titre (évite les faux « unique ? »).
 
 > **Limitation de l'indicateur « version conservée »** : cet indicateur repose sur l'extraction du titre et de l'année depuis le nom de fichier (pattern `Titre (AAAA)`). Pour des noms de release bruts ne contenant pas ce pattern (ex. noms pointés type `Octobre.2021.S01E01.x265.mkv`), l'indicateur peut afficher *orange* par prudence même si une copie existe dans la vidéothèque — c'est une dégradation sûre (jamais de fausse confirmation verte).
 

@@ -62,6 +62,59 @@ def test_section_no_filter_when_empty():
     assert "sandbox-empty-state" in html
 
 
+def test_filter_shows_autre_button_when_uncategorized_items_present():
+    # Fichiers déposés hors des 3 catégories (ex. migration → .sandbox/Series/…)
+    # classés « autre » : un bouton de filtre « Autre » doit apparaître pour
+    # qu'ils restent filtrables et sélectionnables.
+    items = [{
+        "path": "/sb/Series/TV/U-Z/Utopia (2020)/Saison 1/u.mkv", "name": "u.mkv",
+        "size": "2.0 Go", "size_bytes": 2147483648, "modified": "25/05/2026",
+        "original_path": "Series/TV/U-Z/Utopia (2020)/Saison 1/u.mkv",
+        "category": "autre", "kept_version": None,
+    }]
+    html = _render(items)
+    assert 'data-filter="autre"' in html
+    assert "sandboxFilter(this, 'autre')" in html
+    assert 'data-category="autre"' in html
+
+
+def test_filter_hides_autre_button_when_no_uncategorized_items():
+    # Aucun fichier « autre » : pas de bouton « Autre » (évite un filtre vide).
+    items = [{
+        "path": "/sb/orphans/Films/X (2000)/x.mkv", "name": "x.mkv",
+        "size": "2.0 Go", "size_bytes": 2147483648, "modified": "25/05/2026",
+        "original_path": "Films/X (2000)/x.mkv", "category": "orphelin",
+        "kept_version": None,
+    }]
+    html = _render(items)
+    assert 'data-filter="autre"' not in html
+
+
+def test_select_kept_control_present_when_local():
+    # Contrôle pour cocher d'un coup tous les fichiers « présente » (data-kept=yes).
+    items = [{
+        "path": "/sb/rejets_doublons/Films/Heat (1995)/h.mkv", "name": "h.mkv",
+        "size": "1.0 Go", "size_bytes": 1073741824, "modified": "25/05/2026",
+        "original_path": "Films/Heat (1995)/h.mkv", "category": "rejet_doublon",
+        "kept_version": "Films/Heat (1995)",
+    }]
+    html = _render(items, is_local=True)
+    assert 'id="sandbox-select-kept"' in html
+    assert "sandboxToggleKept(this)" in html
+
+
+def test_select_kept_control_absent_when_not_local():
+    # En non-local, pas de cases à cocher → pas de contrôle de sélection.
+    items = [{
+        "path": "/sb/rejets_doublons/Films/Heat (1995)/h.mkv", "name": "h.mkv",
+        "size": "1.0 Go", "size_bytes": 1073741824, "modified": "25/05/2026",
+        "original_path": "Films/Heat (1995)/h.mkv", "category": "rejet_doublon",
+        "kept_version": "Films/Heat (1995)",
+    }]
+    html = _render(items, is_local=False)
+    assert "sandbox-select-kept" not in html
+
+
 def test_section_renders_without_checkboxes_when_not_local():
     items = [{
         "path": "/sb/orphans/Films/X (2000)/x.mkv", "name": "x.mkv",

@@ -3999,6 +3999,18 @@ a.pagination-btn:hover {
     margin-bottom: 0.25rem;
 }
 
+.lib-card-alias {
+    font-size: 0.6875rem;
+    font-style: italic;
+    color: var(--text-muted);
+    line-height: 1.3;
+    margin: -0.1rem 0 0.3rem;
+    display: -webkit-box;
+    -webkit-line-clamp: 1;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
 .lib-card-meta {
     display: flex;
     gap: 0.5rem;
@@ -9512,6 +9524,27 @@ details[open] > .maint-issue-toggle::before {
     color: var(--accent-amber);
     border-color: var(--accent-amber);
     background: var(--accent-amber-dim);
+}
+
+/* Bouton « Supprimer la fiche » (fiche fantôme) en accent danger rouge */
+.phantom-delete-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.7rem;
+    font-family: 'DM Sans', sans-serif;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid var(--border-subtle);
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.phantom-delete-btn:hover {
+    color: #f87171;
+    border-color: #f87171;
+    background: rgba(248, 113, 113, 0.1);
 }
 
 /* Badge discret "✎ modifié" sur le poster ou inline */

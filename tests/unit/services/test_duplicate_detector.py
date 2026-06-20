@@ -441,3 +441,57 @@ class TestMissingEpisodeNotDuplicate:
 
         assert result is not None
         assert result.existing_episodes == {"S01E01", "S01E02", "S02E01"}
+
+
+class TestPrefersMostCompleteMatch:
+    """Quand plusieurs dossiers correspondent au même titre, retenir le plus complet.
+
+    Cas réel : `Mr. Robot` (dossier hérité quasi vide) coexiste avec
+    `Mr. Robot (2015)` (complet). Le détecteur doit retourner le complet,
+    sinon les épisodes absents du dossier vide sont marqués « unique ? » à tort.
+    """
+
+    def test_series_prefers_folder_with_most_episodes(
+        self, detector: DuplicateDetector, video_dir: Path
+    ):
+        base = video_dir / "Series" / "TV" / "Me-Mz" / "Mo-Mz"
+        incomplete = base / "Mr. Robot" / "Saison 02"
+        incomplete.mkdir(parents=True)
+        (incomplete / "Mr. Robot S02E02.mkv").write_bytes(b"\x00" * 1024)
+
+        complete = base / "Mr. Robot (2015)" / "Saison 01"
+        complete.mkdir(parents=True)
+        for ep in range(1, 7):
+            (complete / f"Mr. Robot (2015) - S01E{ep:02d}.mkv").write_bytes(
+                b"\x00" * 1024
+            )
+
+        result = detector.detect_duplicate(
+            title="Mr. Robot", year=2015, video_dir=video_dir, is_series=True
+        )
+
+        assert result is not None
+        assert result.existing_dir.name == "Mr. Robot (2015)"
+        assert result.existing_episodes is not None
+        assert "S01E05" in result.existing_episodes
+
+    def test_film_prefers_folder_with_most_files(
+        self, detector: DuplicateDetector, video_dir: Path
+    ):
+        base = video_dir / "Films" / "Action" / "M-N"
+        sparse = base / "Heat"
+        sparse.mkdir(parents=True)
+        (sparse / "Heat.mkv").write_bytes(b"\x00" * 1024)
+
+        rich = base / "Heat (1995)"
+        rich.mkdir(parents=True)
+        (rich / "Heat (1995) Multi H265 1080p.mkv").write_bytes(b"\x00" * 1024)
+        (rich / "Heat (1995) Multi H265 2160p.mkv").write_bytes(b"\x00" * 1024)
+
+        result = detector.detect_duplicate(
+            title="Heat", year=1995, video_dir=video_dir, is_series=False
+        )
+
+        assert result is not None
+        assert result.existing_dir.name == "Heat (1995)"
+        assert len(result.existing_files) == 2

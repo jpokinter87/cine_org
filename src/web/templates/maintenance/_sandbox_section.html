@@ -11,6 +11,16 @@
         <button type="button" class="sandbox-filter-btn" data-filter="orphelin" onclick="sandboxFilter(this, 'orphelin')">Orphelins</button>
         <button type="button" class="sandbox-filter-btn" data-filter="ancienne_version" onclick="sandboxFilter(this, 'ancienne_version')">Anciennes versions</button>
         <button type="button" class="sandbox-filter-btn" data-filter="rejet_doublon" onclick="sandboxFilter(this, 'rejet_doublon')">Doublons rejetés</button>
+        {% if sandbox_items | selectattr('category', 'equalto', 'autre') | first %}
+        <button type="button" class="sandbox-filter-btn" data-filter="autre" onclick="sandboxFilter(this, 'autre')">Autre</button>
+        {% endif %}
+        {% if is_local %}
+        <label class="sandbox-select-kept" title="Cocher tous les fichiers « présente » affichés — une copie existe déjà en bibliothèque, suppression sans risque">
+            <input type="checkbox" id="sandbox-select-kept" onchange="sandboxToggleKept(this)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+            Cocher les « présentes »
+        </label>
+        {% endif %}
     </div>
 <form id="sandbox-form">
     <div class="sandbox-table-wrap">

@@ -281,88 +281,135 @@ class DuplicateDetector:
         normalized_new = _normalize_title(title)
         new_name = f"{title} ({year})" if year else title
 
-        return self._scan_directory_recursive(
-            root, normalized_new, new_name, title, year, is_series
+        matches = self._collect_matches(
+            root, normalized_new, new_name, year, is_series
         )
+        if not matches:
+            return None
+        return self._select_best_match(matches, year, is_series)
 
-    def _scan_directory_recursive(
+    def _collect_matches(
         self,
         directory: Path,
         normalized_new: str,
         new_name: str,
-        title: str,
         year: Optional[int],
         is_series: bool,
-    ) -> Optional[DuplicateMatch]:
-        """Scanne récursivement les sous-répertoires à la recherche d'un titre similaire."""
+    ) -> list[DuplicateMatch]:
+        """Collecte tous les dossiers au titre similaire (récursif sur les subdivisions).
+
+        Contrairement à un arrêt au premier match, on rassemble tous les candidats
+        afin de pouvoir ensuite retenir le plus complet (cf. _select_best_match).
+        Cela évite de tomber sur un dossier hérité quasi vide (ex. « Mr. Robot »)
+        alors qu'un dossier complet existe à côté (« Mr. Robot (2015) »).
+        """
+        results: list[DuplicateMatch] = []
         try:
             entries = list(directory.iterdir())
         except PermissionError:
-            return None
+            return results
 
         for subdir in entries:
             if not subdir.is_dir():
                 continue
 
-            dir_name = subdir.name
-            existing_title, existing_year = _extract_title_year(dir_name)
-            normalized_existing = _normalize_title(existing_title)
-
-            if normalized_new == normalized_existing:
-                # Titre similaire trouvé — vérifier qu'il y a des fichiers
-                files_info = self._collect_files_info(subdir, is_series)
-
-                if not files_info and not is_series:
-                    # Dossier vide pour un film — pas un vrai doublon
-                    continue
-
-                # Déterminer la raison
-                if dir_name == new_name:
-                    if not files_info:
-                        continue
-                    reason = "Contenu existant avec le même nom"
-                elif existing_year is None and year is not None:
-                    reason = f"L'existant n'a pas d'année, le nouveau a ({year})"
-                elif existing_year is not None and year is None:
-                    reason = (
-                        f"L'existant a une année ({existing_year}), "
-                        f"le nouveau n'en a pas"
-                    )
-                elif existing_year != year:
-                    reason = (
-                        f"Années différentes : existant ({existing_year}) "
-                        f"vs nouveau ({year})"
-                    )
-                else:
-                    reason = f"Noms différents : '{dir_name}' vs '{new_name}'"
-
-                # Collecter les numéros de saison et épisodes pour les séries
-                existing_seasons = None
-                existing_episodes = None
-                if is_series:
-                    existing_seasons = self._collect_existing_seasons(subdir)
-                    existing_episodes = self._collect_existing_episodes(subdir)
-
-                return DuplicateMatch(
-                    existing_dir=subdir,
-                    existing_title=existing_title,
-                    existing_files=files_info,
-                    similarity_reason=reason,
-                    existing_seasons=existing_seasons,
-                    existing_episodes=existing_episodes,
+            existing_title, existing_year = _extract_title_year(subdir.name)
+            if normalized_new == _normalize_title(existing_title):
+                match = self._build_match(
+                    subdir, existing_title, existing_year, new_name, year, is_series
                 )
+                if match is not None:
+                    results.append(match)
+                # Dossier de contenu : on n'y descend pas
+                continue
 
-            # Descendre dans les sous-répertoires de subdivision (lettres, plages)
+            # Descendre dans les sous-répertoires de subdivision (lettres, plages).
             # Les dossiers de séries (avec Saison) ou de films (avec fichiers vidéo)
-            # ne sont PAS des subdivisions
+            # ne sont PAS des subdivisions.
             if self._is_subdivision_dir(subdir):
-                result = self._scan_directory_recursive(
-                    subdir, normalized_new, new_name, title, year, is_series
+                results.extend(
+                    self._collect_matches(
+                        subdir, normalized_new, new_name, year, is_series
+                    )
                 )
-                if result:
-                    return result
+        return results
 
-        return None
+    def _build_match(
+        self,
+        subdir: Path,
+        existing_title: str,
+        existing_year: Optional[int],
+        new_name: str,
+        year: Optional[int],
+        is_series: bool,
+    ) -> Optional[DuplicateMatch]:
+        """Construit un DuplicateMatch pour un dossier au titre correspondant.
+
+        Retourne None si le dossier n'est pas un vrai doublon (film sans fichier,
+        ou même nom sans fichier).
+        """
+        files_info = self._collect_files_info(subdir, is_series)
+
+        if not files_info and not is_series:
+            # Dossier vide pour un film — pas un vrai doublon
+            return None
+
+        dir_name = subdir.name
+        if dir_name == new_name:
+            if not files_info:
+                return None
+            reason = "Contenu existant avec le même nom"
+        elif existing_year is None and year is not None:
+            reason = f"L'existant n'a pas d'année, le nouveau a ({year})"
+        elif existing_year is not None and year is None:
+            reason = (
+                f"L'existant a une année ({existing_year}), le nouveau n'en a pas"
+            )
+        elif existing_year != year:
+            reason = (
+                f"Années différentes : existant ({existing_year}) "
+                f"vs nouveau ({year})"
+            )
+        else:
+            reason = f"Noms différents : '{dir_name}' vs '{new_name}'"
+
+        existing_seasons = None
+        existing_episodes = None
+        if is_series:
+            existing_seasons = self._collect_existing_seasons(subdir)
+            existing_episodes = self._collect_existing_episodes(subdir)
+
+        return DuplicateMatch(
+            existing_dir=subdir,
+            existing_title=existing_title,
+            existing_files=files_info,
+            similarity_reason=reason,
+            existing_seasons=existing_seasons,
+            existing_episodes=existing_episodes,
+        )
+
+    @staticmethod
+    def _select_best_match(
+        matches: list[DuplicateMatch], year: Optional[int], is_series: bool
+    ) -> DuplicateMatch:
+        """Retient le doublon le plus complet parmi plusieurs candidats.
+
+        Critère principal : nombre d'épisodes (séries) ou de fichiers (films).
+        Départage par correspondance d'année avec le nouveau contenu.
+        """
+
+        def completeness(m: DuplicateMatch) -> int:
+            if is_series:
+                return len(m.existing_episodes or ())
+            return len(m.existing_files or ())
+
+        def year_match(m: DuplicateMatch) -> int:
+            if year is None:
+                return 0
+            _, existing_year = _extract_title_year(m.existing_dir.name)
+            return 1 if existing_year == year else 0
+
+        return max(matches, key=lambda m: (completeness(m), year_match(m)))
 
     def _is_subdivision_dir(self, directory: Path) -> bool:
         """

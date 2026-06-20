@@ -57,3 +57,15 @@ data/
 
 drame.txt
 player_profiles.json
+
+# Sauvegardes de base de données (locales, volumineuses)
+cineorg.db.bak.*
+*.db.bak.*
+
+# Outillage local Claude Code
+.claude/
+.understand-anything/
+
+# Artefacts de migration et captures d'écran (locaux)
+/migration/
+/sc/

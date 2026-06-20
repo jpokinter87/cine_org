@@ -75,6 +75,9 @@ from src.adapters.cli.commands.hardlink_commands import (
 from src.adapters.cli.commands.rename_canonical_command import (
     rename_canonical,
 )
+from src.adapters.cli.commands.dedupe_series_command import (
+    dedupe_series,
+)
 
 __all__ = [
     # workflow
@@ -122,4 +125,5 @@ __all__ = [
     "check_duplicates",
     "purge_hardlinks",
     "rename_canonical",
+    "dedupe_series",
 ]

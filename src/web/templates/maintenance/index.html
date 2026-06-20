@@ -374,6 +374,18 @@ function sandboxToggleAll(master) {
     sandboxUpdateActions();
 }
 
+function sandboxToggleKept(master) {
+    // Coche/décoche tous les fichiers « présente » (data-kept=yes) visibles
+    // (respecte le filtre de catégorie actif).
+    document.querySelectorAll('.sandbox-row').forEach(function(row) {
+        if (row.style.display === 'none') return;
+        if (row.getAttribute('data-kept') !== 'yes') return;
+        var cb = row.querySelector('.sandbox-cb');
+        if (cb) cb.checked = master.checked;
+    });
+    sandboxUpdateActions();
+}
+
 function sandboxUpdateActions() {
     var checked = document.querySelectorAll('.sandbox-cb:checked');
     var count = checked.length;
@@ -823,6 +835,9 @@ function startFix(type) {
 .sandbox-filter-btn { font-size: 0.75rem; padding: 0.25rem 0.6rem; border-radius: 6px;
     border: 1px solid var(--border-subtle, #333); background: transparent; color: var(--text-muted, #aaa); cursor: pointer; }
 .sandbox-filter-btn.active { background: rgba(168,130,255,0.15); border-color: #a882ff; color: #c9b3ff; }
+.sandbox-select-kept { display: inline-flex; align-items: center; gap: 0.3rem; margin-left: auto;
+    font-size: 0.75rem; color: #4caf78; cursor: pointer; user-select: none; }
+.sandbox-select-kept input { cursor: pointer; accent-color: #4caf78; }
 .sandbox-badge { font-size: 0.7rem; padding: 0.12rem 0.45rem; border-radius: 5px; white-space: nowrap; }
 .sandbox-badge-orphelin { background: rgba(120,160,255,0.15); color: #8fb3ff; }
 .sandbox-badge-ancienne_version { background: rgba(168,130,255,0.15); color: #c9b3ff; }
