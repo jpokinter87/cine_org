@@ -222,3 +222,18 @@ class TestM4SshCommandQuoting:
         assert proc.returncode == 0
         # Le nom du fichier est transmis littéralement sans exécution de $(id)
         assert proc.stdout == str(evil_path)
+
+
+class TestM1GenreHierarchyStability:
+    def test_observed_library_genre_combinations_stay_stable(self):
+        from src.services.organizer import _map_genre_to_folder, get_priority_genre
+
+        cases = [
+            (("Documentaire", "Comédie"), "Documentaire"),
+            (("Comédie", "Crime"), "Policier"),
+            (("Drame", "Mystère", "Comédie"), "Comédie dramatique"),
+            (("Comédie", "Thriller", "Crime", "Mystère"), "Thriller"),
+            (("Familial",), "Films pour enfants"),
+        ]
+        for genres, expected_folder in cases:
+            assert _map_genre_to_folder(get_priority_genre(genres)) == expected_folder

@@ -67,8 +67,10 @@ class TestParsingRenamerOrganizer:
     def test_organizer_french_accents_familial_documentary_and_cycles(
         self, tmp_path: Path
     ):
-        assert get_priority_genre(("Romance", "Comédie")) == "Comedie"
-        assert _map_genre_to_folder(get_priority_genre(("Familial",))) == "Films pour enfants"
+        assert (
+            _map_genre_to_folder(get_priority_genre(("Familial",)))
+            == "Films pour enfants"
+        )
         assert get_series_type(("Documentary",)) == "Series documentaires"
         assert strip_article("L\u2019Odyssée") == "Odyssée"
 
@@ -137,7 +139,9 @@ class TestApisJellyfinCompletenessAndMaintenance:
         fake_client.request = AsyncMock(return_value=resp)
 
         with pytest.raises(RateLimitError) as exc_info:
-            await request_with_retry(fake_client, "GET", "https://example.test", max_attempts=1)
+            await request_with_retry(
+                fake_client, "GET", "https://example.test", max_attempts=1
+            )
         assert exc_info.value.retry_after == 0
 
     def test_nfo_builder_strips_illegal_xml_control_chars(self):

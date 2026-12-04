@@ -120,42 +120,34 @@ def get_priority_genre(genres: tuple[str, ...]) -> str:
     _has_comedie = bool({"comedie", "comédie", "comedy"} & genres_lower)
     _has_drame = bool({"drame", "drama"} & genres_lower)
 
-    # Normalisation accents/casse pour matcher les genres TMDB fr-FR (Comédie, Mystère, Familial…)
-    _GENRE_ALIASES = {"familial": "famille"}
-    genres_norm_map: dict[str, str] = {}
-    for g in genres:
-        key = _normalize_accents(g).lower()
-        key = _GENRE_ALIASES.get(key, key)
-        genres_norm_map.setdefault(key, g)
-
     if _has_comedie and _has_drame:
         # Genres protégés : priment sur la règle combinatoire
-        _PROTECTED_GENRES_NORM = {
-            "animation",
-            "science-fiction",
-            "fantastique",
-            "horreur",
-            "action",
-            "aventure",
-            "guerre",
-            "histoire",
-            "western",
-            "crime",
-            "mystere",
-            "famille",
-            "musique",
-            "documentaire",
+        _PROTECTED_GENRES = {
+            "Animation",
+            "Science-Fiction",
+            "Fantastique",
+            "Horreur",
+            "Action",
+            "Aventure",
+            "Guerre",
+            "Histoire",
+            "Western",
+            "Crime",
+            "Mystere",
+            "Famille",
+            "Musique",
+            "Documentaire",
         }
         for priority_genre in GENRE_HIERARCHY:
-            p_norm = _normalize_accents(priority_genre).lower()
-            if p_norm in genres_norm_map and p_norm in _PROTECTED_GENRES_NORM:
+            if priority_genre in genres and priority_genre in _PROTECTED_GENRES:
                 return priority_genre
         return "Comédie dramatique"
 
-    # Hiérarchie standard pour les autres films
+    # Hiérarchie standard pour les autres films (correspondance exacte préservant
+    # le classement de la vidéothèque existante — toute évolution de hiérarchie
+    # relève d'une décision métier explicite).
     for priority_genre in GENRE_HIERARCHY:
-        p_norm = _normalize_accents(priority_genre).lower()
-        if p_norm in genres_norm_map:
+        if priority_genre in genres:
             return priority_genre
 
     # Aucun genre de la hiérarchie trouvé, retourner le premier
