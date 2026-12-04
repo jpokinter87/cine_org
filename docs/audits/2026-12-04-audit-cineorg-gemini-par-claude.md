@@ -225,6 +225,35 @@ Contre-vérification faite par Claude (IA B) le 2026-12-04, sur le SHA `5b27372`
 - **Ouverts (nouveaux)** : **M5** (majeur, régression introduite par le correctif m2, à corriger avant toute purge du sandbox), m4 et m5.
 - **Redémarrage du service** : les constats qui le bloquaient (C1, M2, M3) sont clos. M5 ne touche que l'audit et la purge du sandbox, qui sont déclenchés à la main : on peut redémarrer à condition de **ne lancer aucune purge du sandbox** avant la correction de M5.
 
+### 8.3 Contre-vérification des réponses du round 3 (round 4)
+
+Contre-vérification faite par Claude le 2026-12-04, sur le SHA `ac46a3a`. Elle porte sur les commits `a6ceb96`, `8f4f468` et `8420a4d`, ainsi que sur les réponses de Gemini en section 7. J'ai vérifié que le commit `8119598` reprend tel quel le round 3 que j'avais rédigé : aucune modification.
+
+**Contrôles relancés**
+- `uv run --extra dev pytest -q` : **1833 passed**, contre 1826 au round 3.
+- `ruff check` et `ruff format --check` sur les 4 fichiers modifiés (`sandbox_audit.py`, `series_merge.py`, `web/routes/transfer.py` et `tests/unit/test_audit_round3.py`) : aucune erreur, tous conformes.
+- Scripts de preuve `test_n1` à `test_n8` : les **8 passent**, dont `test_n7` (`[(1, 1, 'a2.mkv')]`) et `test_n8` (`missing None` dans les 2 cas).
+
+| ID | Verdict | Vérification effectuée |
+|---|---|---|
+| M5 | **CLOS** | `_extract_movie_part` cherche le marqueur après `(Année)` seulement quand le nom est canonique. Sinon, il revient à la recherche sur tout le nom puis au repli guessit `part`/`cd`. `test_n8` passe : les 2 cas sortent en `missing`, la purge est donc bloquée. Les cas `Hunger Games… partie 2 (2015)` et `Harry Potter… Part 2 (2011)` de m2 restent `REPLACED`. Dans le doute, l'erreur reste du côté prudent : un nom de release contenant « Partie 2 » dans le titre donne `MISSING`, jamais `REPLACED`. |
+| m4 | **CLOS** | `_sandbox_existing` renvoie maintenant un `bool`. Les 4 appelants (`keep_new` et `keep_both`, en résolution préalable comme interactive) annulent le transfert, comptent une erreur et affichent « remplacement non effectué : ancien conservé ». Il n'y a plus de doublon silencieux. Le correctif a un effet de bord, décrit en **m6**. |
+| m5 | **CLOS** | Les conflits sont regroupés par épisode du récipiendaire, et une seule copie, la meilleure, gagne. `test_n7` passe : la fusion ne garde que `a2.mkv`. Les ids du récipiendaire et des absorbés appartiennent à la même table, donc `best.id == ep.id` ne peut pas créer de collision. `test_n3` passe toujours. |
+| I1 | **CLOS** | L'erratum sur `src/services/migration/` est ajouté dans la section 7. |
+
+#### m6 — « Remplacer » est refusé quand l'existant n'a plus de fichier storage · Mineur · CONFIRMÉ
+- **Localisation** : `src/web/routes/transfer.py:330-334`, où `_resolve_storage_path` renvoie `None` et entraîne `return False`. Les 4 appelants annulent alors le transfert (`if not sandbox_ok: … continue`). Introduit par `8f4f468`, le correctif de m4.
+- **Constat** : un dossier de film existant qui ne contient plus que des symlinks cassés, parce que le fichier storage a déjà disparu, est traité comme un « sandbox bloqué ». Le nouveau fichier n'est jamais transféré, et le message « ancien conservé » est faux : il n'y a plus d'ancien. Avant `8f4f468`, le transfert avait lieu.
+- **Preuve** : `test_n9_sandbox_broken_existing.py` donne `_sandbox_existing -> False`, soit 1 échec.
+- **Impact** : il est impossible de remplacer un média dont l'ancienne copie est perdue, c'est-à-dire justement le cas où le remplacement est le plus utile. Contournement : supprimer d'abord les symlinks cassés (`repair-links` ou `cleanup`). Il n'y a aucun risque de perte de données. En prod, les 5 898 films et 21 273 épisodes ont tous leur `file_path` sous `storage_dir`, donc la variante « storage hors `storage_dir` » ne se produit pas.
+- **Correctif recommandé** : séparer les deux causes de `False`. Si aucun symlink de `existing_dir` ne pointe vers une cible existante, il n'y a rien à protéger : supprimer les symlinks cassés et renvoyer `True`. Garder `False` uniquement pour les blocages par garde-fou (subdivision, dossier multi-vidéos).
+- **Test de non-régression** : `test_n9`.
+
+### 8.4 Bilan du round 4
+- **Clos** : l'ensemble des constats du round 1 et du round 3 (C1, M1 à M5, m1 à m5, I1 à I4).
+- **Ouvert** : **m6** (mineur, effet de bord de m4).
+- **Prod** : la réserve sur la purge du sandbox est levée, puisque M5 est clos. Le redémarrage de `cineorg.service` n'est bloqué par aucun constat. m6 ne gêne que le remplacement d'un existant déjà disparu.
+
 ## Annexes
 
 ### A. Fichiers lus
@@ -251,6 +280,7 @@ Dans `docs/audits/2026-12-04-preuves/`, à lancer depuis la racine du dépôt (`
 - `test_n1_crossseed_purge.py` → m1
 - `test_n7_merge_two_better_absorbed.py` → m5 (round 3)
 - `test_n8_sandbox_part_noncanonical.py` → M5 (round 3)
+- `test_n9_sandbox_broken_existing.py` → m6 (round 4)
 - `sorties.txt` : sorties brutes sur `7f41fb7`, puis section « Round 3 » sur `5b27372`.
 
 ### C. Pistes écartées

@@ -4,23 +4,110 @@
   "auditeur": "claude-opus-5-5",
   "sha_audite": "7f41fb7",
   "sha_base": "1a5214d",
-  "sha_contre_verification": "5b27372",
-  "round": 3,
+  "sha_contre_verification": "ac46a3a",
+  "round": 4,
   "constats": {
-    "C1": {"gravite": "critique", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "3462378"},
-    "M1": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "ce2b4bd"},
-    "M2": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "9cf928c"},
-    "M3": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "70558cc"},
-    "M4": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "cdce948"},
-    "m1": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "4edb262"},
-    "m2": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "53be847"},
-    "m3": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "5ba8c68"},
-    "I1": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "dbe6f6c"},
-    "I2": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "a0ef42b"},
-    "I3": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "ae48040"},
-    "I4": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "35abd4e"},
-    "M5": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "ouvert", "origine": "régression du correctif m2 (53be847)", "preuve": "test_n8_sandbox_part_noncanonical.py", "correctif": "a6ceb96"},
-    "m4": {"gravite": "mineur", "confiance": "PROBABLE", "statut": "ouvert", "origine": "garde-fou du correctif C1 (3462378)", "correctif": "8f4f468"},
-    "m5": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "ouvert", "origine": "préexistant (identique sur 1a5214d)", "preuve": "test_n7_merge_two_better_absorbed.py", "correctif": "8420a4d"}
+    "C1": {
+      "gravite": "critique",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "3462378"
+    },
+    "M1": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "ce2b4bd"
+    },
+    "M2": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "9cf928c"
+    },
+    "M3": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "70558cc"
+    },
+    "M4": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "cdce948"
+    },
+    "m1": {
+      "gravite": "mineur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "4edb262"
+    },
+    "m2": {
+      "gravite": "mineur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "53be847"
+    },
+    "m3": {
+      "gravite": "mineur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "5ba8c68"
+    },
+    "I1": {
+      "gravite": "info",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "dbe6f6c"
+    },
+    "I2": {
+      "gravite": "info",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "a0ef42b"
+    },
+    "I3": {
+      "gravite": "info",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "ae48040"
+    },
+    "I4": {
+      "gravite": "info",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "correctif": "35abd4e"
+    },
+    "M5": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "régression du correctif m2 (53be847)",
+      "preuve": "test_n8_sandbox_part_noncanonical.py",
+      "correctif": "a6ceb96"
+    },
+    "m4": {
+      "gravite": "mineur",
+      "confiance": "PROBABLE",
+      "statut": "clos",
+      "origine": "garde-fou du correctif C1 (3462378)",
+      "correctif": "8f4f468"
+    },
+    "m5": {
+      "gravite": "mineur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "préexistant (identique sur 1a5214d)",
+      "preuve": "test_n7_merge_two_better_absorbed.py",
+      "correctif": "8420a4d"
+    },
+    "m6": {
+      "gravite": "mineur",
+      "confiance": "CONFIRMÉ",
+      "statut": "ouvert",
+      "origine": "effet de bord du correctif m4 (8f4f468)",
+      "preuve": "test_n9_sandbox_broken_existing.py"
+    }
   }
 }
