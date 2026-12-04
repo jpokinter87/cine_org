@@ -278,7 +278,7 @@ def _sandbox_existing(
     video_dir: Path,
     *,
     episode_key: str | None = None,
-) -> None:
+) -> bool:
     """
     Déplace les fichiers existants (storage + symlinks video) vers le sandbox.
 
@@ -288,6 +288,10 @@ def _sandbox_existing(
     Pour les séries, si episode_key est fourni (ex: "S01E03"), seuls les
     fichiers de cet épisode sont sandboxés au lieu du dossier entier.
     Pour les films, tout le dossier est déplacé (comportement original).
+
+    Retourne True si l'existant a pu être isolé dans le sandbox, False si
+    l'opération a été bloquée (garde-fou anti-subdivision / dossier multi-vidéos
+    ou chemin storage introuvable).
     """
     sandbox_dir.mkdir(parents=True, exist_ok=True)
 
@@ -317,7 +321,7 @@ def _sandbox_existing(
         if existing_dir.is_symlink():
             existing_dir.unlink()
             logger.info("Symlink supprimé : {}", existing_dir)
-        return
+        return True
 
     # 1. Trouver le vrai chemin storage via les symlinks
     storage_path = _resolve_storage_path(existing_dir, storage_dir)
@@ -327,7 +331,7 @@ def _sandbox_existing(
             "Sandbox: impossible de résoudre le chemin storage pour {}",
             existing_dir,
         )
-        return
+        return False
 
     # Garde-fou critique : ne JAMAIS sandboxer un répertoire de subdivision
     if _is_subdivision_path(storage_path):
@@ -337,7 +341,7 @@ def _sandbox_existing(
             storage_path,
             existing_dir,
         )
-        return
+        return False
 
     try:
         relative = storage_path.relative_to(storage_dir)
@@ -367,6 +371,7 @@ def _sandbox_existing(
             logger.warning(
                 "Sandbox: aucun fichier {} trouvé dans {}", episode_key, storage_path
             )
+        return True
     else:
         # Films : garde-fou anti-subdivision — ne jamais déplacer un dossier contenant >1 vidéo
         from ...utils.constants import VIDEO_EXTENSIONS
@@ -383,7 +388,7 @@ def _sandbox_existing(
                 len(video_files),
                 storage_path,
             )
-            return
+            return False
 
         # Déplacer tout le dossier dédié au film unique
         dest = sandbox_dir / relative
@@ -395,6 +400,7 @@ def _sandbox_existing(
         if existing_dir.exists() and existing_dir.is_dir():
             shutil.rmtree(str(existing_dir))
             logger.info("Symlinks supprimés : {}", existing_dir)
+        return True
 
 
 def _write_transfer_log(details: list[dict], storage_dir: Path) -> None:
@@ -798,10 +804,11 @@ async def _run_web_transfer(
                         # ou le dossier entier (films)
                         ep_key = _extract_episode_key(transfer)
                         sandbox_key = f"{duplicate_match.existing_dir}|{ep_key or '*'}"
+                        sandbox_ok = True
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                _sandbox_existing(
+                                sandbox_ok = _sandbox_existing(
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -810,13 +817,24 @@ async def _run_web_transfer(
                                 )
                             except Exception as e:
                                 logger.warning(
-                                    "Échec sandbox %s: %s — transfert quand même",
+                                    "Échec sandbox {} : {}",
                                     duplicate_match.existing_dir,
                                     e,
                                 )
-                            _moved_to_sandbox.add(sandbox_key)
+                                sandbox_ok = False
+                            if sandbox_ok:
+                                _moved_to_sandbox.add(sandbox_key)
 
-                        # Transférer le nouveau fichier (même si sandbox a échoué)
+                        if not sandbox_ok:
+                            progress.errors += 1
+                            progress.error_files.append(
+                                f"{display_name} (remplacement non effectué : ancien conservé, sandbox bloqué)"
+                            )
+                            progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
+                            progress.conflicts_resolved += 1
+                            continue
+
+                        # Transférer le nouveau fichier
                         try:
                             result = transferer.transfer_file(
                                 source,
@@ -855,23 +873,34 @@ async def _run_web_transfer(
                     if not dry_run:
                         ep_key = _extract_episode_key(transfer)
                         sandbox_key = f"{duplicate_match.existing_dir}|{ep_key or '*'}"
+                        sandbox_ok = True
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                _sandbox_existing(
+                                sandbox_ok = _sandbox_existing(
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
                                     video_dir,
                                     episode_key=ep_key,
                                 )
-                                _moved_to_sandbox.add(sandbox_key)
+                                if sandbox_ok:
+                                    _moved_to_sandbox.add(sandbox_key)
                             except Exception as e:
                                 logger.warning(
-                                    "Erreur sandbox %s: %s",
+                                    "Erreur sandbox {} : {}",
                                     duplicate_match.existing_dir,
                                     e,
                                 )
+                                sandbox_ok = False
+                        if not sandbox_ok:
+                            progress.errors += 1
+                            progress.error_files.append(
+                                f"{display_name} (remplacement non effectué : ancien conservé, sandbox bloqué)"
+                            )
+                            progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
+                            progress.conflicts_resolved += 1
+                            continue
                     progress.conflicts_resolved += 1
                     # Le nouveau sera transféré normalement ci-dessous
 
@@ -1008,10 +1037,11 @@ async def _run_web_transfer(
                         # ou le dossier entier (films)
                         ep_key = _extract_episode_key(transfer)
                         sandbox_key = f"{duplicate_match.existing_dir}|{ep_key or '*'}"
+                        sandbox_ok = True
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                _sandbox_existing(
+                                sandbox_ok = _sandbox_existing(
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -1020,11 +1050,21 @@ async def _run_web_transfer(
                                 )
                             except Exception as e:
                                 logger.warning(
-                                    "Échec sandbox %s: %s — transfert quand même",
+                                    "Échec sandbox {} : {}",
                                     duplicate_match.existing_dir,
                                     e,
                                 )
-                            _moved_to_sandbox.add(sandbox_key)
+                                sandbox_ok = False
+                            if sandbox_ok:
+                                _moved_to_sandbox.add(sandbox_key)
+                        if not sandbox_ok:
+                            progress.errors += 1
+                            progress.error_files.append(
+                                f"{display_name} (remplacement non effectué : ancien conservé, sandbox bloqué)"
+                            )
+                            progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
+                            progress.conflicts_resolved += 1
+                            continue
                         # Transférer le nouveau normalement
                         try:
                             result = transferer.transfer_file(
@@ -1052,23 +1092,34 @@ async def _run_web_transfer(
                     if not dry_run:
                         ep_key = _extract_episode_key(transfer)
                         sandbox_key = f"{duplicate_match.existing_dir}|{ep_key or '*'}"
+                        sandbox_ok = True
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                _sandbox_existing(
+                                sandbox_ok = _sandbox_existing(
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
                                     video_dir,
                                     episode_key=ep_key,
                                 )
-                                _moved_to_sandbox.add(sandbox_key)
+                                if sandbox_ok:
+                                    _moved_to_sandbox.add(sandbox_key)
                             except Exception as e:
                                 logger.warning(
-                                    "Erreur sandbox %s: %s",
+                                    "Erreur sandbox {} : {}",
                                     duplicate_match.existing_dir,
                                     e,
                                 )
+                                sandbox_ok = False
+                        if not sandbox_ok:
+                            progress.errors += 1
+                            progress.error_files.append(
+                                f"{display_name} (remplacement non effectué : ancien conservé, sandbox bloqué)"
+                            )
+                            progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
+                            progress.conflicts_resolved += 1
+                            continue
                     # Le nouveau sera transféré normalement ci-dessous
                     progress.conflicts_resolved += 1
 

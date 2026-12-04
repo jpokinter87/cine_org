@@ -67,3 +67,84 @@ class TestM5SandboxNonCanonicalPart:
             audit = auditor.audit(sb)
             assert audit.status == REPLACED
             assert audit.replacement_path == live
+
+
+class TestM4MinorSandboxBlockedFeedback:
+    """m4 : un garde-fou sandbox bloqué doit signaler l'échec et ne pas transférer en double."""
+
+    def test_sandbox_existing_returns_bool(self, tmp_path: Path):
+        from src.web.routes.transfer import _sandbox_existing
+
+        storage, video, sandbox = (
+            tmp_path / "storage",
+            tmp_path / "video",
+            tmp_path / "sandbox",
+        )
+        s_dir = storage / "Films" / "Drame" / "Film Multi (2020)"
+        v_dir = video / "Films" / "Drame" / "Film Multi (2020)"
+        s_dir.mkdir(parents=True)
+        v_dir.mkdir(parents=True)
+        for name in ("Film Multi (2020) Part 1.mkv", "Film Multi (2020) Part 2.mkv"):
+            (s_dir / name).write_bytes(b"data")
+            (v_dir / name).symlink_to(s_dir / name)
+
+        # Dossier multi-vidéos sans episode_key → bloqué (False)
+        assert (
+            _sandbox_existing(v_dir, sandbox, storage, video, episode_key=None) is False
+        )
+        assert len(list(s_dir.glob("*.mkv"))) == 2
+
+        # Fichier plat unique → sandboxé (True)
+        single = v_dir / "Film Multi (2020) Part 1.mkv"
+        assert (
+            _sandbox_existing(single, sandbox, storage, video, episode_key=None) is True
+        )
+        assert not single.exists()
+
+    def test_keep_new_aborts_transfer_when_sandbox_blocked(self, tmp_path: Path):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+
+        from src.web.routes.transfer import TransferProgress, _run_web_transfer
+
+        storage, video = tmp_path / "storage", tmp_path / "video"
+        s_dir = storage / "Films" / "Drame" / "Film Multi (2020)"
+        v_dir = video / "Films" / "Drame" / "Film Multi (2020)"
+        s_dir.mkdir(parents=True)
+        v_dir.mkdir(parents=True)
+        for name in ("Part 1.mkv", "Part 2.mkv"):
+            (s_dir / name).write_bytes(b"old")
+            (v_dir / name).symlink_to(s_dir / name)
+
+        src = tmp_path / "incoming.mkv"
+        src.write_bytes(b"new")
+
+        settings = SimpleNamespace(storage_dir=storage, video_dir=video)
+        transferer = MagicMock()
+        container = MagicMock()
+        container.config.return_value = settings
+        container.transferer_service.return_value = transferer
+
+        duplicate_match = SimpleNamespace(existing_dir=v_dir, quality=None)
+        transfers = [
+            {
+                "source": src,
+                "destination": s_dir / "Film Multi (2020) 1080p.mkv",
+                "symlink_destination": v_dir / "Film Multi (2020) 1080p.mkv",
+                "new_filename": "Film Multi (2020) 1080p.mkv",
+                "is_series": False,
+                "has_duplicate": True,
+                "duplicate_match": duplicate_match,
+                "duplicate_resolution": "keep_new",
+            }
+        ]
+        progress = TransferProgress()
+
+        asyncio.run(_run_web_transfer(container, transfers, progress, dry_run=False))
+
+        transferer.transfer_file.assert_not_called()
+        assert progress.transferred == 0
+        assert progress.errors == 1
+        assert any("remplacement non effectué" in msg for msg in progress.error_files)
+        assert len(list(s_dir.glob("*.mkv"))) == 2
