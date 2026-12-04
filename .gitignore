@@ -44,6 +44,8 @@ logs/
 # Database
 data/
 *.db
+*.db-wal
+*.db-shm
 *.db.bak.*
 
 # Cache
