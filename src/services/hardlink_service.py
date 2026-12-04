@@ -170,6 +170,7 @@ class HardlinkService:
         expired_ids = {h.id for h in expired}
 
         handled: set[str] = set()
+        purged_ids: set[int] = set()
         for hardlink in expired:
             matched_torrents = by_file.get(_norm(hardlink.download_path))
             if not matched_torrents:
@@ -177,9 +178,13 @@ class HardlinkService:
                 if ino is not None:
                     matched_torrents = by_inode.get(ino)
             if not matched_torrents:
+                if hardlink.id in purged_ids:
+                    continue
                 self._unlink_entry(session, hardlink, result, dry_run)
                 if not dry_run:
                     session.commit()
+                if hardlink.id is not None:
+                    purged_ids.add(hardlink.id)
                 continue
 
             for torrent in matched_torrents:
@@ -206,20 +211,25 @@ class HardlinkService:
                     logger.warning("Torrent non retiré {} ({})", torrent.name, reason)
                     continue
 
+                new_entries = [h for h in entries if h.id not in purged_ids]
                 if not dry_run:
                     try:
                         self._torrent_client.remove(torrent.id)
                     except TorrentClientUnavailable as e:
                         result.errors.append(f"{torrent.name}: {e}")
                         continue
-                    for h in entries:
+                    for h in new_entries:
                         session.delete(h)
-                    session.commit()
+                    if new_entries:
+                        session.commit()
                     logger.info("Torrent retiré avec ses données : {}", torrent.name)
 
+                for h in new_entries:
+                    if h.id is not None:
+                        purged_ids.add(h.id)
                 result.removed_torrents.append(torrent.name)
-                result.freed_paths.extend(h.download_path for h in entries)
-                result.purged += len(entries)
+                result.freed_paths.extend(h.download_path for h in new_entries)
+                result.purged += len(new_entries)
 
     @staticmethod
     def _single_copies(torrent: TorrentInfo) -> list[str]:
@@ -263,9 +273,7 @@ class HardlinkService:
             if nlink < 2:
                 reason = f"copie unique (st_nlink={nlink})"
                 result.blocked.append((download_path.name, reason))
-                logger.warning(
-                    "Hardlink non purgé {} ({})", download_path.name, reason
-                )
+                logger.warning("Hardlink non purgé {} ({})", download_path.name, reason)
                 return
 
         if dry_run:

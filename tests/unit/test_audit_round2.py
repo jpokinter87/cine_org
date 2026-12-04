@@ -237,3 +237,66 @@ class TestM1GenreHierarchyStability:
         ]
         for genres, expected_folder in cases:
             assert _map_genre_to_folder(get_priority_genre(genres)) == expected_folder
+
+
+class TestM1MinorCrossSeedPurge:
+    def test_cross_seed_counts_shared_hardlink_once(self, tmp_path: Path, monkeypatch):
+        import os
+        from datetime import datetime, timedelta
+        from unittest.mock import MagicMock
+
+        from sqlmodel import Session, SQLModel, create_engine
+
+        from src.core.ports.torrent_client import ITorrentClient, TorrentInfo
+        from src.infrastructure.persistence.models import HardlinkModel
+        from src.services.hardlink_service import HardlinkService
+
+        class _FakeClient(ITorrentClient):
+            def __init__(self, torrents):
+                self._torrents = torrents
+                self.removed: list[str] = []
+
+            def list_torrents(self):
+                return self._torrents
+
+            def remove(self, torrent_id: str) -> None:
+                self.removed.append(torrent_id)
+
+        engine = create_engine("sqlite:///:memory:")
+        SQLModel.metadata.create_all(engine)
+        monkeypatch.setattr("src.services.hardlink_service.get_engine", lambda: engine)
+
+        dl = tmp_path / "downloads"
+        st = tmp_path / "storage"
+        dl.mkdir()
+        st.mkdir()
+        target = st / "Film.mkv"
+        target.write_bytes(b"v")
+        link = dl / "Film.mkv"
+        os.link(target, link)
+
+        now = datetime.utcnow()
+        with Session(engine) as session:
+            session.add(
+                HardlinkModel(
+                    download_path=str(link),
+                    storage_path=str(target),
+                    created_at=now - timedelta(days=91),
+                    expires_at=now - timedelta(days=1),
+                )
+            )
+            session.commit()
+
+        settings = MagicMock()
+        settings.downloads_dir = dl
+        client = _FakeClient(
+            [
+                TorrentInfo("t1", "Film-A", (link,)),
+                TorrentInfo("t2", "Film-B", (link,)),
+            ]
+        )
+
+        result = HardlinkService(settings, client).purge_expired()
+        assert client.removed == ["t1", "t2"]
+        assert result.purged == 1
+        assert result.freed_paths == [str(link)]
