@@ -151,12 +151,12 @@ def strip_article(title: str) -> str:
     if not title:
         return title
 
-    title_lower = title.lower()
+    title_norm = title.lower().replace("\u2019", "'")
 
-    # Cas special de l'apostrophe (L'Odyssee, L'Amour, etc.)
+    # Cas special de l'apostrophe (L'Odyssee, L’Odyssee, L'Amour, etc.)
     for article in IGNORED_ARTICLES:
         if article.endswith("'"):
-            if title_lower.startswith(article):
+            if title_norm.startswith(article):
                 rest = title[len(article) :]
                 if rest:
                     return rest

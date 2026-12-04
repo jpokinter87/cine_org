@@ -213,13 +213,17 @@ class TMDBClient(IMediaAPIClient):
         data = response.json()
 
         # Extract year from release_date
-        release_date = data.get("release_date", "")
-        year = int(release_date[:4]) if release_date else None
+        release_date = data.get("release_date") or ""
+        try:
+            year = int(release_date[:4]) if len(release_date) >= 4 else None
+        except ValueError:
+            year = None
 
         # Extract genres (French names from API, fallback to mapping)
         genres = tuple(
-            genre.get("name", TMDB_GENRE_MAPPING.get(genre["id"], "Inconnu"))
-            for genre in data.get("genres", [])
+            genre.get("name") or TMDB_GENRE_MAPPING.get(genre.get("id"), "Inconnu")
+            for genre in (data.get("genres") or [])
+            if isinstance(genre, dict)
         )
 
         # Build poster URL
@@ -233,16 +237,16 @@ class TMDBClient(IMediaAPIClient):
         # Extract credits: director and main cast
         director = None
         cast: tuple[str, ...] = ()
-        credits_data = data.get("credits", {})
+        credits_data = data.get("credits") or {}
 
         # Find director in crew
-        for crew_member in credits_data.get("crew", []):
+        for crew_member in credits_data.get("crew") or []:
             if crew_member.get("job") == "Director":
                 director = crew_member.get("name")
                 break
 
         # Get top 4 actors from cast
-        cast_list = credits_data.get("cast", [])[:4]
+        cast_list = (credits_data.get("cast") or [])[:4]
         cast = tuple(actor.get("name", "") for actor in cast_list if actor.get("name"))
 
         # Extract vote data
@@ -251,8 +255,10 @@ class TMDBClient(IMediaAPIClient):
 
         # Extract collection (saga)
         collection = data.get("belongs_to_collection")
-        collection_id = collection["id"] if collection else None
-        collection_name = collection["name"] if collection else None
+        collection_id = collection.get("id") if isinstance(collection, dict) else None
+        collection_name = (
+            collection.get("name") if isinstance(collection, dict) else None
+        )
 
         details = MediaDetails(
             id=str(data["id"]),

@@ -426,10 +426,10 @@ class RepairService:
                     return candidate_path
             return None
 
-        # Fallback: rglob (plus lent)
+        # Fallback: parcours direct par égalité exacte sur le nom (immunisé contre [ ] * ?)
         if search_dir.exists():
-            for f in search_dir.rglob(target_name):
-                if f.is_file() and not f.is_symlink():
+            for f in search_dir.rglob("*"):
+                if f.name == target_name and f.is_file() and not f.is_symlink():
                     return f
 
         return None

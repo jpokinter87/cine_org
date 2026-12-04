@@ -202,7 +202,14 @@ class JellyfinSyncService:
         series_only: bool,
         expected: set[Path],
     ) -> None:
-        """Supprime les dossiers de l'arbre Jellyfin absents de la base."""
+        """Supprime les dossiers de l'arbre Jellyfin absents de la base.
+
+        Garde-fou : si des erreurs ont empêché la synchro complète (ex. NAS
+        momentanément démonté), la purge est annulée pour ne pas raser la
+        médiathèque.
+        """
+        if report.errors:
+            return
         roots = []
         if not series_only:
             roots.append(self._root / "Films")
@@ -212,6 +219,6 @@ class JellyfinSyncService:
             if not root.exists():
                 continue
             for entry in root.iterdir():
-                if entry.is_dir() and entry not in expected:
+                if not entry.is_symlink() and entry.is_dir() and entry not in expected:
                     shutil.rmtree(entry)
                     report.pruned.append(str(entry))

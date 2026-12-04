@@ -357,15 +357,18 @@ async def workflow_progress_sse(request: Request):
 
         last_sent = ""
         while not progress.complete:
-            # Construire les données de progression
-            data = (
-                f'{{"step": "{progress.step}", '
-                f'"step_number": {progress.step_number}, '
-                f'"total_steps": {progress.total_steps}, '
-                f'"current": {progress.current}, '
-                f'"total": {progress.total}, '
-                f'"filename": "{_escape_json(progress.filename)}", '
-                f'"message": "{_escape_json(progress.message)}"}}'
+            # Construire les données de progression via json.dumps (échappe \r, \t, contrôles)
+            data = json.dumps(
+                {
+                    "step": progress.step,
+                    "step_number": progress.step_number,
+                    "total_steps": progress.total_steps,
+                    "current": progress.current,
+                    "total": progress.total,
+                    "filename": progress.filename,
+                    "message": progress.message,
+                },
+                ensure_ascii=False,
             )
 
             # N'envoyer que si les données ont changé
@@ -377,10 +380,8 @@ async def workflow_progress_sse(request: Request):
 
         # Envoyer le résultat final
         if progress.error:
-            yield (
-                f"event: error\n"
-                f'data: {{"message": "{_escape_json(progress.error)}"}}\n\n'
-            )
+            err_data = json.dumps({"message": progress.error}, ensure_ascii=False)
+            yield f"event: error\ndata: {err_data}\n\n"
         else:
             complete_data = json.dumps(
                 {

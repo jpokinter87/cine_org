@@ -301,6 +301,11 @@ class ScannerService:
                 continue
             if path.is_symlink():
                 continue
+            try:
+                if path.stat().st_nlink > 1:
+                    continue
+            except OSError:
+                continue
             if path.suffix.lower() not in VIDEO_EXTENSIONS:
                 continue
             filename_lower = path.name.lower()

@@ -87,19 +87,21 @@ def _score_file_info(info: ExistingFileInfo) -> float:
     """
     score = 0.0
 
-    # Résolution (25%)
-    res_map = {"4K": 100, "2160p": 100, "1080p": 75, "720p": 50, "SD": 25}
-    res_label = info.resolution or ""
-    res_score = res_map.get(res_label, 0)
-    # Essayer aussi la hauteur brute (ex: "1920x1080")
-    if not res_score and "x" in res_label:
+    # Résolution (25%) — insensible à la casse + prise en compte largeur (cinémascope)
+    res_map = {"4k": 100, "2160p": 100, "1080p": 75, "720p": 50, "sd": 25}
+    res_label = (info.resolution or "").strip()
+    res_score = res_map.get(res_label.lower(), 0)
+    # Essayer aussi les dimensions brutes (ex: "1920x800", "3840x1600")
+    if not res_score and "x" in res_label.lower():
         try:
-            height = int(res_label.split("x")[1])
-            if height >= 2160:
+            parts = res_label.lower().split("x")
+            width = int(parts[0])
+            height = int(parts[1])
+            if width >= 3840 or height >= 2160:
                 res_score = 100
-            elif height >= 1080:
+            elif width >= 1920 or height >= 1080:
                 res_score = 75
-            elif height >= 720:
+            elif width >= 1280 or height >= 720:
                 res_score = 50
             else:
                 res_score = 25
@@ -271,19 +273,25 @@ class DuplicateDetector:
             DuplicateMatch si un doublon est trouvé, None sinon.
         """
         if is_series:
-            root = video_dir / "Series"
+            roots = [
+                video_dir / "Series",
+                video_dir / "Documentaires" / "Series documentaires",
+            ]
         else:
-            root = video_dir / "Films"
-
-        if not root.exists():
-            return None
+            roots = [video_dir / "Films"]
 
         normalized_new = _normalize_title(title)
         new_name = f"{title} ({year})" if year else title
 
-        return self._scan_directory_recursive(
-            root, normalized_new, new_name, title, year, is_series
-        )
+        for root in roots:
+            if not root.exists():
+                continue
+            match = self._scan_directory_recursive(
+                root, normalized_new, new_name, title, year, is_series
+            )
+            if match is not None:
+                return match
+        return None
 
     def _scan_directory_recursive(
         self,
@@ -297,13 +305,47 @@ class DuplicateDetector:
         """Scanne récursivement les sous-répertoires à la recherche d'un titre similaire."""
         try:
             entries = list(directory.iterdir())
-        except PermissionError:
+        except OSError:
             return None
 
-        for subdir in entries:
-            if not subdir.is_dir():
+        for entry in entries:
+            # Pour les films rangés directement dans Films/{Genre}/[subdivision]/Titre (Année)...mkv
+            if not is_series and entry.suffix.lower() in VIDEO_EXTENSIONS and (
+                entry.is_file() or entry.is_symlink()
+            ):
+                m = re.match(r"^(.+?)\s*\((\d{4})\)", entry.stem)
+                if m:
+                    existing_title, existing_year = m.group(1).strip(), int(m.group(2))
+                else:
+                    existing_title, existing_year = entry.stem, None
+                if normalized_new == _normalize_title(existing_title):
+                    file_info = self._build_single_file_info(entry)
+                    if existing_year is None and year is not None:
+                        reason = f"L'existant n'a pas d'année, le nouveau a ({year})"
+                    elif existing_year is not None and year is None:
+                        reason = (
+                            f"L'existant a une année ({existing_year}), "
+                            f"le nouveau n'en a pas"
+                        )
+                    elif existing_year != year:
+                        reason = (
+                            f"Années différentes : existant ({existing_year}) "
+                            f"vs nouveau ({year})"
+                        )
+                    else:
+                        reason = "Contenu existant avec le même nom"
+                    return DuplicateMatch(
+                        existing_dir=directory,
+                        existing_title=existing_title,
+                        existing_files=[file_info],
+                        similarity_reason=reason,
+                    )
                 continue
 
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+
+            subdir = entry
             dir_name = subdir.name
             existing_title, existing_year = _extract_title_year(dir_name)
             normalized_existing = _normalize_title(existing_title)
@@ -352,10 +394,8 @@ class DuplicateDetector:
                     existing_episodes=existing_episodes,
                 )
 
-            # Descendre dans les sous-répertoires de subdivision (lettres, plages)
-            # Les dossiers de séries (avec Saison) ou de films (avec fichiers vidéo)
-            # ne sont PAS des subdivisions
-            if self._is_subdivision_dir(subdir):
+            # Descendre dans les sous-répertoires de subdivision (lettres, plages, genres)
+            if self._is_subdivision_dir(subdir) or not is_series:
                 result = self._scan_directory_recursive(
                     subdir, normalized_new, new_name, title, year, is_series
                 )
@@ -363,6 +403,24 @@ class DuplicateDetector:
                     return result
 
         return None
+
+    def _build_single_file_info(self, video_file: Path) -> ExistingFileInfo:
+        """Construit ExistingFileInfo pour un fichier vidéo (film en répertoire plat)."""
+        resolved = video_file.resolve() if video_file.is_symlink() else video_file
+        try:
+            size_bytes = resolved.stat().st_size if resolved.exists() else 0
+        except OSError:
+            size_bytes = 0
+        resolution, video_codec, audio_codec = _extract_metadata_from_filename(
+            video_file.name
+        )
+        return ExistingFileInfo(
+            path=video_file,
+            size_bytes=size_bytes,
+            resolution=resolution,
+            video_codec=video_codec,
+            audio_codec=audio_codec,
+        )
 
     def _is_subdivision_dir(self, directory: Path) -> bool:
         """

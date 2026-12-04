@@ -47,10 +47,17 @@ class MoviePartLinker:
             if part_number < 2:
                 continue
 
+            # Ignorer les symlinks cassés
+            if not symlink.exists():
+                continue
+
             name_p1 = _PART_RE.sub("Partie 1", symlink.name)
+            escaped_p1 = (
+                name_p1.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
             movie = self._session.exec(
                 select(MovieModel).where(
-                    MovieModel.symlink_path.like(f"%/{name_p1}")  # type: ignore[union-attr]
+                    MovieModel.symlink_path.like(f"%/{escaped_p1}", escape="\\")  # type: ignore[union-attr]
                 )
             ).first()
             if not movie:

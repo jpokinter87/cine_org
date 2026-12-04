@@ -220,65 +220,32 @@ class GuessitFilenameParser(IFilenameParser):
             return episode[-1]
         return None
 
-    def _extract_video_codec(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait le codec video depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Codec video normalise, ou None
-        """
-        codec = result.get("video_codec")
-        if codec is None:
+    @staticmethod
+    def _first_scalar(value: Any) -> Optional[str]:
+        """Déballe une liste éventuelle retournée par guessit en premier élément scalaire."""
+        if value is None:
             return None
-        return str(codec)
+        if isinstance(value, list):
+            if not value:
+                return None
+            value = value[0]
+        return str(value)
+
+    def _extract_video_codec(self, result: dict[str, Any]) -> Optional[str]:
+        """Extrait le codec video depuis le resultat guessit."""
+        return self._first_scalar(result.get("video_codec"))
 
     def _extract_audio_codec(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait le codec audio depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Codec audio, ou None
-        """
-        codec = result.get("audio_codec")
-        if codec is None:
-            return None
-        return str(codec)
+        """Extrait le codec audio depuis le resultat guessit."""
+        return self._first_scalar(result.get("audio_codec"))
 
     def _extract_resolution(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait la resolution depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Resolution (ex: "1080p"), ou None
-        """
-        screen_size = result.get("screen_size")
-        if screen_size is None:
-            return None
-        return str(screen_size)
+        """Extrait la resolution depuis le resultat guessit."""
+        return self._first_scalar(result.get("screen_size"))
 
     def _extract_source(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait la source depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Source (ex: "Blu-ray", "HDTV"), ou None
-        """
-        source = result.get("source")
-        if source is None:
-            return None
-        return str(source)
+        """Extrait la source depuis le resultat guessit."""
+        return self._first_scalar(result.get("source"))
 
     def _extract_language(self, result: dict[str, Any]) -> Optional[str]:
         """

@@ -214,6 +214,19 @@ def title_has_part_indicator(title: str) -> bool:
     return False
 
 
+def _truncate_utf8(text: str, max_bytes: int) -> str:
+    """Tronque une chaîne pour que son encodage UTF-8 ne dépasse pas max_bytes."""
+    if max_bytes <= 0:
+        return ""
+    encoded = text.encode("utf-8")
+    if len(encoded) <= max_bytes:
+        return text
+    return encoded[:max_bytes].decode("utf-8", errors="ignore").rstrip(" -")
+
+
+_MAX_FILENAME_BYTES = 255
+
+
 def generate_movie_filename(
     movie: Movie,
     media_info: Optional[MediaInfo],
@@ -228,43 +241,25 @@ def generate_movie_filename(
     Format : Titre (Année) [Partie N] Langue [VOSTFR] Codec Résolution.ext
 
     Chaque élément est omis s'il est absent.
-
-    Args:
-        movie: Métadonnées du film.
-        media_info: Informations techniques du fichier (optionnel).
-        extension: Extension du fichier (avec le point).
-        fallback_language: Code langue de fallback (depuis guessit)
-                          si mediainfo ne détecte pas de langue.
-        fallback_subtitle_language: Code langue des sous-titres (depuis guessit).
-        part: Numero de partie (pour films decoupes par le rippeur).
-
-    Returns:
-        Nom de fichier formaté et nettoyé.
+    Respecte la limite POSIX de 255 octets UTF-8.
     """
-    parts: list[str] = []
-
-    # Titre (nettoyé)
     title = sanitize_for_filesystem(movie.title)
-    parts.append(title)
+    tail_parts: list[str] = []
 
-    # Année
     if movie.year:
-        parts.append(f"({movie.year})")
-
-    # Partie (découpage rippeur)
+        tail_parts.append(f"({movie.year})")
     if part is not None:
-        parts.append(f"Partie {part}")
+        tail_parts.append(f"Partie {part}")
 
-    # Suffixe technique
     tech_suffix = _build_tech_suffix(media_info, fallback_language, fallback_subtitle_language)
     if tech_suffix:
-        parts.append(tech_suffix)
+        tail_parts.append(tech_suffix)
 
-    # Assemblage
-    filename_base = " ".join(parts)
+    tail = (" " + " ".join(tail_parts)) if tail_parts else ""
+    budget = _MAX_FILENAME_BYTES - len(tail.encode("utf-8")) - len(extension.encode("utf-8"))
+    title = _truncate_utf8(title, budget)
 
-    # Ajout de l'extension
-    return f"{filename_base}{extension}"
+    return f"{title}{tail}{extension}"
 
 
 def generate_series_filename(
@@ -279,59 +274,47 @@ def generate_series_filename(
     """
     Génère le nom de fichier standardisé pour un épisode de série.
 
-    Format : Titre (Année) - SxxExx - TitreEpisode - Langue [VOSTFR] Codec Résolution.ext
+    Format : Titre (Année) - SxxExx [Partie N] - TitreEpisode - Langue [VOSTFR] Codec Résolution.ext
 
     Les éléments absents (année, titre d'épisode) sont omis.
-
-    Args:
-        series: Métadonnées de la série.
-        episode: Métadonnées de l'épisode.
-        media_info: Informations techniques du fichier (optionnel).
-        extension: Extension du fichier (avec le point).
-        fallback_language: Code langue de fallback (depuis guessit)
-                          si mediainfo ne détecte pas de langue.
-        fallback_subtitle_language: Code langue des sous-titres (depuis guessit).
-        part: Numero de partie (pour fichiers decoupes par le rippeur).
-
-    Returns:
-        Nom de fichier formaté et nettoyé.
+    Respecte la limite POSIX de 255 octets UTF-8 (tronque le titre d'épisode d'abord).
     """
-    parts: list[str] = []
-
-    # Titre de la série (nettoyé)
     title = sanitize_for_filesystem(series.title)
-    parts.append(title)
-
-    # Année
-    if series.year:
-        parts.append(f"({series.year})")
-
-    # Séparateur
-    parts.append("-")
-
-    # Numéro d'épisode (SxxExx, ou SxxExx-Exx si le fichier en regroupe plusieurs)
+    year_str = f" ({series.year})" if series.year else ""
     episode_code = f"S{episode.season_number:02d}E{episode.episode_number:02d}"
     if episode.episode_end and episode.episode_end > episode.episode_number:
         episode_code += f"-E{episode.episode_end:02d}"
-    parts.append(episode_code)
+    part_str = f" Partie {part}" if part is not None else ""
 
-    # Titre de l'épisode
-    if episode.title:
-        episode_title = sanitize_for_filesystem(episode.title)
-        parts.append("-")
-        parts.append(episode_title)
-
-    # Suffixe technique
+    episode_title = sanitize_for_filesystem(episode.title) if episode.title else ""
     tech_suffix = _build_tech_suffix(media_info, fallback_language, fallback_subtitle_language)
-    if tech_suffix:
-        parts.append("-")
-        parts.append(tech_suffix)
+    tech_part = f" - {tech_suffix}" if tech_suffix else ""
 
-    # Assemblage
-    filename_base = " ".join(parts)
+    def _assemble(s_title: str, ep_title: str) -> str:
+        ep_part = f" - {ep_title}" if ep_title else ""
+        return f"{s_title}{year_str} - {episode_code}{part_str}{ep_part}{tech_part}{extension}"
 
-    # Ajout de l'extension
-    return f"{filename_base}{extension}"
+    candidate = _assemble(title, episode_title)
+    if len(candidate.encode("utf-8")) <= _MAX_FILENAME_BYTES:
+        return candidate
+
+    # 1. Tronquer d'abord le titre d'épisode pour préserver titre série + SxxExx + tech
+    if episode_title:
+        fixed_no_ep = _assemble(title, "")
+        ep_budget = _MAX_FILENAME_BYTES - len(fixed_no_ep.encode("utf-8")) - len(b" - ")
+        if ep_budget >= 8:
+            episode_title = _truncate_utf8(episode_title, ep_budget)
+        else:
+            episode_title = ""
+        candidate = _assemble(title, episode_title)
+        if len(candidate.encode("utf-8")) <= _MAX_FILENAME_BYTES:
+            return candidate
+
+    # 2. Si toujours trop long, tronquer aussi le titre de la série
+    fixed_no_title = _assemble("", episode_title)
+    title_budget = _MAX_FILENAME_BYTES - len(fixed_no_title.encode("utf-8"))
+    title = _truncate_utf8(title, title_budget)
+    return _assemble(title, episode_title)
 
 
 class RenamerService:

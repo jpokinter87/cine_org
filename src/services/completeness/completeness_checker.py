@@ -103,6 +103,16 @@ class CompletenessChecker:
         missing_seasons.sort()
         missing_episodes.sort(key=lambda m: (m.season, m.episode))
 
+        if not all_episodes:
+            return CompletenessResult(
+                status="unverifiable",
+                missing_seasons=[],
+                missing_episodes=[],
+                expected_aired=0,
+                owned=0,
+                source="tvdb",
+            )
+
         status = "incomplete" if (missing_seasons or missing_episodes) else "complete"
 
         return CompletenessResult(

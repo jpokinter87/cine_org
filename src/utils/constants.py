@@ -169,6 +169,7 @@ GENRE_FOLDER_MAPPING = {
     "documentaire": "Documentaire",
     "drame": "Drame",
     "famille": "Films pour enfants",
+    "familial": "Films pour enfants",
     "fantastique": "Fantastique",
     "histoire": "Historique",
     "horreur": "Horreur",

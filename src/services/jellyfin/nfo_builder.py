@@ -5,6 +5,7 @@ absents sont omis (pas de balise vide). Les valeurs surchargées (`*_override`)
 priment sur les valeurs d'origine.
 """
 
+import re
 import xml.etree.ElementTree as ET
 
 from src.infrastructure.persistence.models import (
@@ -14,13 +15,15 @@ from src.infrastructure.persistence.models import (
 )
 
 _XML_DECL = '<?xml version="1.0" encoding="utf-8" standalone="yes"?>\n'
+# Caractères de contrôle interdits en XML 1.0 (provoquent ParseError dans Jellyfin)
+_XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def _text(parent: ET.Element, tag: str, value: object) -> None:
-    """Ajoute <tag>value</tag> si value est non vide/non None."""
+    """Ajoute <tag>value</tag> si value est non vide/non None (nettoyé XML 1.0)."""
     if value is None:
         return
-    s = str(value).strip()
+    s = _XML_ILLEGAL_RE.sub("", str(value)).strip()
     if s == "":
         return
     ET.SubElement(parent, tag).text = s

@@ -114,7 +114,22 @@ async def request_with_retry(
         response = await client.request(method, url, **kwargs)
         if response.status_code == 429:
             retry_after_header = response.headers.get("Retry-After")
-            retry_after = int(retry_after_header) if retry_after_header else None
+            retry_after: Optional[int] = None
+            if retry_after_header:
+                try:
+                    retry_after = max(0, int(float(retry_after_header.strip())))
+                except ValueError:
+                    from datetime import datetime, timezone
+                    from email.utils import parsedate_to_datetime
+
+                    try:
+                        dt = parsedate_to_datetime(retry_after_header.strip())
+                        if dt.tzinfo is None:
+                            dt = dt.replace(tzinfo=timezone.utc)
+                        delta = int((dt - datetime.now(timezone.utc)).total_seconds())
+                        retry_after = max(0, delta)
+                    except (TypeError, ValueError):
+                        retry_after = None
             raise RateLimitError(retry_after)
         response.raise_for_status()
         return response

@@ -6,6 +6,8 @@ re-analyser le repertoire video a chaque commande.
 """
 
 import json
+import os
+import tempfile
 import time
 from pathlib import Path
 from typing import Optional
@@ -13,6 +15,7 @@ from typing import Optional
 from .dataclasses import (
     BrokenSymlinkInfo,
     CleanupReport,
+    CrossGenreDuplicate,
     DuplicateSymlink,
     MisplacedSymlink,
     SubdivisionPlan,
@@ -79,9 +82,30 @@ def save_report_cache(report: CleanupReport, cache_dir: Optional[Path] = None) -
             }
             for d in report.duplicate_symlinks
         ],
+        "cross_genre_duplicates": [
+            {
+                "target_path": str(d.target_path),
+                "keep": str(d.keep),
+                "keep_genre": d.keep_genre,
+                "remove": [str(r) for r in d.remove],
+                "remove_genres": list(d.remove_genres),
+            }
+            for d in report.cross_genre_duplicates
+        ],
     }
 
-    cache_file.write_text(json.dumps(data, ensure_ascii=False, indent=2))
+    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    fd, tmp_name = tempfile.mkstemp(dir=str(cache_dir), prefix=".cleanup_report.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+        os.replace(tmp_name, cache_file)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def load_report_cache(
@@ -170,11 +194,23 @@ def load_report_cache(
         for d in data.get("duplicate_symlinks", [])
     ]
 
+    cross_genre = [
+        CrossGenreDuplicate(
+            target_path=Path(d["target_path"]),
+            keep=Path(d["keep"]),
+            keep_genre=d["keep_genre"],
+            remove=[Path(r) for r in d["remove"]],
+            remove_genres=list(d["remove_genres"]),
+        )
+        for d in data.get("cross_genre_duplicates", [])
+    ]
+
     return CleanupReport(
         video_dir=Path(data["video_dir"]),
         broken_symlinks=broken,
         misplaced_symlinks=misplaced,
         duplicate_symlinks=duplicates,
+        cross_genre_duplicates=cross_genre,
         oversized_dirs=oversized,
         empty_dirs=empty,
         not_in_db_count=data.get("not_in_db_count", 0),

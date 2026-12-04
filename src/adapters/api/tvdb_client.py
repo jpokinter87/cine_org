@@ -77,38 +77,55 @@ class TVDBClient(IMediaAPIClient):
 
         Utilise un client unique pour beneficier du connection pooling.
         """
-        if self._client is None:
+        if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
                 base_url=self.BASE_URL,
                 timeout=httpx.Timeout(30.0, connect=10.0),
             )
         return self._client
 
-    async def _ensure_token(self) -> str:
+    def _get_token_lock(self):
+        import asyncio
+
+        if not hasattr(self, "_token_lock") or self._token_lock is None:
+            self._token_lock = asyncio.Lock()
+        return self._token_lock
+
+    async def _ensure_token(self, force_refresh: bool = False) -> str:
         """
         S'assure qu'un token JWT valide est disponible.
 
-        Obtient un nouveau token si aucun n'existe ou s'il est proche
-        de l'expiration. Le token TVDB est valide 1 mois, on le rafraichit
-        avec une semaine de marge.
-
-        Returns:
-            Token JWT valide
+        Obtient un nouveau token si aucun n'existe, s'il est proche
+        de l'expiration ou si ``force_refresh`` est vrai (après un 401).
         """
-        if self._token and self._token_expiry and datetime.now() < self._token_expiry:
+        if (
+            not force_refresh
+            and self._token
+            and self._token_expiry
+            and datetime.now() < self._token_expiry
+        ):
             return self._token
 
-        client = await self._get_client()
-        response = await client.post(
-            "/login",
-            json={"apikey": self._api_key},
-        )
-        response.raise_for_status()
-        data = response.json()
+        async with self._get_token_lock():
+            if (
+                not force_refresh
+                and self._token
+                and self._token_expiry
+                and datetime.now() < self._token_expiry
+            ):
+                return self._token
 
-        self._token = data["data"]["token"]
-        self._token_expiry = datetime.now() + timedelta(days=23)
-        return self._token
+            client = await self._get_client()
+            response = await client.post(
+                "/login",
+                json={"apikey": self._api_key},
+            )
+            response.raise_for_status()
+            data = response.json()
+
+            self._token = data["data"]["token"]
+            self._token_expiry = datetime.now() + timedelta(days=23)
+            return self._token
 
     def _get_auth_headers(self) -> dict[str, str]:
         """
@@ -139,20 +156,27 @@ class TVDBClient(IMediaAPIClient):
         await self._ensure_token()
         client = await self._get_client()
 
-        try:
-            response = await request_with_retry(
-                client,
-                "GET",
-                url,
-                params=params,
-                headers=self._get_auth_headers(),
-            )
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 404:
-                return None
-            raise
+        for attempt in range(2):
+            try:
+                response = await request_with_retry(
+                    client,
+                    "GET",
+                    url,
+                    params=params,
+                    headers=self._get_auth_headers(),
+                )
+                return response.json().get("data")
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 404:
+                    return None
+                if e.response.status_code == 401 and attempt == 0:
+                    self._token = None
+                    self._token_expiry = None
+                    await self._ensure_token(force_refresh=True)
+                    continue
+                raise
 
-        return response.json().get("data")
+        return None
 
     async def search(
         self,
@@ -348,9 +372,19 @@ class TVDBClient(IMediaAPIClient):
             if base_name:
                 collected.append(base_name)
 
-            # ``nameTranslations`` arrive parfois en une chaine « eng,jpn,… ».
-            langs = ",".join(season.get("nameTranslations") or [])
-            if self.LANG_EN in langs and season.get("id"):
+            # ``nameTranslations`` arrive en liste (["eng", "jpn"]), chaîne ("eng,jpn")
+            # ou liste de chaînes concaténées (["eng,jpn"]).
+            raw_langs = season.get("nameTranslations")
+            lang_list: list[str] = []
+            if isinstance(raw_langs, str):
+                lang_list = [x.strip() for x in raw_langs.split(",") if x.strip()]
+            elif isinstance(raw_langs, list):
+                for item in raw_langs:
+                    if item:
+                        lang_list.extend(
+                            x.strip() for x in str(item).split(",") if x.strip()
+                        )
+            if self.LANG_EN in lang_list and season.get("id"):
                 translation = await self._get_json(
                     f"/seasons/{season['id']}/translations/{self.LANG_EN}"
                 )
@@ -416,7 +450,9 @@ class TVDBClient(IMediaAPIClient):
                 )
             )
 
-        await self._cache.set_details(cache_key, episodes)
+        # Ne pas mettre en cache 7 jours une liste vide (404 ou erreur transitoire)
+        if episodes:
+            await self._cache.set_details(cache_key, episodes)
         return episodes
 
     async def _fetch_episodes_raw(
@@ -443,19 +479,29 @@ class TVDBClient(IMediaAPIClient):
         page = 0
 
         while True:
-            try:
-                response = await request_with_retry(
-                    client,
-                    "GET",
-                    f"/series/{series_id}/episodes/{self.SEASON_TYPE}/{language}",
-                    params={"page": str(page)},
-                    headers=self._get_auth_headers(),
-                )
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code == 404:
-                    return all_episodes
-                raise
+            response = None
+            for attempt in range(2):
+                try:
+                    response = await request_with_retry(
+                        client,
+                        "GET",
+                        f"/series/{series_id}/episodes/{self.SEASON_TYPE}/{language}",
+                        params={"page": str(page)},
+                        headers=self._get_auth_headers(),
+                    )
+                    break
+                except httpx.HTTPStatusError as e:
+                    if e.response.status_code == 404:
+                        return all_episodes
+                    if e.response.status_code == 401 and attempt == 0:
+                        self._token = None
+                        self._token_expiry = None
+                        await self._ensure_token(force_refresh=True)
+                        continue
+                    raise
 
+            if response is None:
+                break
             payload = response.json()
             all_episodes.extend((payload.get("data") or {}).get("episodes") or [])
 

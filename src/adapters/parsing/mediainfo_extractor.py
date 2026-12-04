@@ -78,18 +78,20 @@ class MediaInfoExtractor(IMediaInfoExtractor):
     }
 
     # Mapping des codecs audio vers noms normalises
+    # IMPORTANT : les clés les plus spécifiques DOIVENT précéder les sous-chaînes génériques
+    # (sinon "ac-3" masque "e-ac-3" et "dts" masque "dts-hd ma" / "dts-hd")
     AUDIO_CODEC_MAPPING: dict[str, str] = {
+        "dts-hd master audio": "DTS-HD",
+        "dts-hd ma": "DTS-HD",
+        "dts-hd": "DTS-HD",
+        "e-ac-3": "E-AC3",
+        "eac3": "E-AC3",
+        "mlp fba": "TrueHD",
+        "truehd": "TrueHD",
         "aac": "AAC",
         "ac-3": "AC3",
         "ac3": "AC3",
-        "e-ac-3": "E-AC3",
-        "eac3": "E-AC3",
         "dts": "DTS",
-        "dts-hd ma": "DTS-HD",
-        "dts-hd": "DTS-HD",
-        "dts-hd master audio": "DTS-HD",
-        "truehd": "TrueHD",
-        "mlp fba": "TrueHD",
         "flac": "FLAC",
         "pcm": "PCM",
         "opus": "Opus",
@@ -97,6 +99,46 @@ class MediaInfoExtractor(IMediaInfoExtractor):
         "mp3": "MP3",
         "mpeg audio": "MP3",
     }
+
+    # Correspondance ISO 639-2 (3 lettres) → ISO 639-1 (2 lettres) pour les langues
+    # dont les 2 premières lettres ne correspondent pas au code ISO 639-1
+    ISO639_2_TO_1: dict[str, str] = {
+        "fre": "fr",
+        "fra": "fr",
+        "eng": "en",
+        "ger": "de",
+        "deu": "de",
+        "spa": "es",
+        "ita": "it",
+        "jpn": "ja",
+        "por": "pt",
+        "rus": "ru",
+        "chi": "zh",
+        "zho": "zh",
+        "kor": "ko",
+        "dut": "nl",
+        "nld": "nl",
+        "swe": "sv",
+        "cze": "cs",
+        "ces": "cs",
+        "gre": "el",
+        "ell": "el",
+        "pol": "pl",
+        "ara": "ar",
+        "heb": "he",
+        "hin": "hi",
+        "tur": "tr",
+        "dan": "da",
+        "nor": "no",
+        "fin": "fi",
+        "hun": "hu",
+        "rum": "ro",
+        "ron": "ro",
+        "ukr": "uk",
+        "vie": "vi",
+        "tha": "th",
+    }
+    IGNORED_LANG_CODES: frozenset[str] = frozenset({"und", "zxx", "mis", "mul", "qaa"})
 
     def extract(self, file_path: Path) -> Optional[MediaInfo]:
         """
@@ -171,7 +213,15 @@ class MediaInfoExtractor(IMediaInfoExtractor):
         if width is None or height is None:
             return None
 
-        return Resolution(width=int(width), height=int(height))
+        try:
+            w = int(float(width))
+            h = int(float(height))
+        except (ValueError, TypeError):
+            return None
+        if w <= 0 or h <= 0:
+            return None
+
+        return Resolution(width=w, height=h)
 
     def _extract_video_codec(self, video_tracks: list) -> Optional[VideoCodec]:
         """
@@ -265,18 +315,26 @@ class MediaInfoExtractor(IMediaInfoExtractor):
         # Retourner le codec original si pas de mapping
         return codec
 
-    def _format_channels(self, channel_count: Optional[int]) -> Optional[str]:
+    def _format_channels(self, channel_count: Optional[int | str]) -> Optional[str]:
         """
         Formate le nombre de canaux audio en notation standard.
 
         Args:
-            channel_count: Nombre de canaux (2, 6, 8, etc.)
+            channel_count: Nombre de canaux (2, 6, 8, "6", "Object Based / 8", etc.)
 
         Returns:
             Notation standard (2.0, 5.1, 7.1, etc.) ou None
         """
         if channel_count is None:
             return None
+
+        if not isinstance(channel_count, int):
+            import re
+
+            m = re.search(r"\d+", str(channel_count))
+            if not m:
+                return None
+            channel_count = int(m.group(0))
 
         # Mapping nombre de canaux -> notation standard
         channel_mapping = {
@@ -306,11 +364,19 @@ class MediaInfoExtractor(IMediaInfoExtractor):
         for track in audio_tracks:
             # pymediainfo peut fournir la langue en ISO 639-1 ou 639-2
             lang_code = track.language
-            if lang_code is None:
+            if not lang_code:
                 continue
 
-            # Normaliser le code (prendre les 2 premiers caracteres pour ISO 639-1)
-            code = lang_code.lower()[:2]
+            raw = str(lang_code).strip().lower()
+            # Extraire le code principal avant éventuel sous-tag (ex: fr-FR → fr)
+            base = raw.split("-")[0].split("_")[0]
+            if base in self.IGNORED_LANG_CODES or not base:
+                continue
+
+            if base in self.ISO639_2_TO_1:
+                code = self.ISO639_2_TO_1[base]
+            else:
+                code = base[:2]
 
             # Eviter les doublons
             if code in seen_codes:
@@ -358,4 +424,7 @@ class MediaInfoExtractor(IMediaInfoExtractor):
             return None
 
         # IMPORTANT: Convertir millisecondes en secondes
-        return int(float(duration_ms) / 1000)
+        try:
+            return int(float(duration_ms) / 1000)
+        except (ValueError, TypeError):
+            return None
