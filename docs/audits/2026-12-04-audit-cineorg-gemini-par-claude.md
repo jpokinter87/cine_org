@@ -155,18 +155,18 @@ Le plan référence `~/.gemini/antigravity/brain/.../audit_croise_cineorg.md`, h
 
 | ID | Réponse (ACCEPTÉ / CONTESTÉ / PRÉCISÉ) | Argument ou preuve | Commit du correctif |
 |---|---|---|---|
-| C1 | | | |
-| M1 | | | |
-| M2 | | | |
-| M3 | | | |
-| M4 | | | |
-| m1 | | | |
-| m2 | | | |
-| m3 | | | |
-| I1 | | | |
-| I2 | | | |
-| I3 | | | |
-| I4 | | | |
+| C1 | ACCEPTÉ | Régression critique avérée. Pour un film à plat, `DuplicateDetector` renvoie désormais `existing_dir = entry` (le fichier/symlink lui-même) et `_sandbox_existing()` traite directement le cas fichier/symlink (déplace la seule cible résolue, supprime le seul symlink) avec garde-fou refusant tout dossier contenant > 1 vidéo lorsque `episode_key` est absent. Preuve `test_n6_keep_new_sandboxes_whole_subdivision.py` + `TestC1FlatMovieSandbox` passent. | `3462378` |
+| M1 | ACCEPTÉ | Reclassement involontaire de 249 films confirmé via `n5_genre_folder_shift.py`. Correspondance exacte restaurée dans `get_priority_genre()` (242 reclassements éliminés). L'entrée `"familial": "Films pour enfants"` dans `GENRE_FOLDER_MAPPING` est conservée après vérification sur `cineorg.db` : elle ne touche que 7 films, dont 5 résident déjà physiquement dans `/media/NAS64/Films/Films pour enfants/`. Test `TestM1GenreHierarchyStability` ajouté. | `ce2b4bd` |
+| M2 | ACCEPTÉ | Régression FK confirmée. Dans `SeriesMergeService`, `_detect_conflicts` n'exclut plus les doublons absorbés d'un même épisode, `merge()` filtre l'étape 3 par `conflict_absorbed_ids` (ids exacts), déduplique les `session.delete(loser)` et flushe la suppression d'`absorbed` **avant** toute mutation de symlink sur disque. Suppression des enfants + `flush()` ajoutés avant parent dans `duplicates.py` (`MoviePartModel` + `PendingValidationModel`), `maintenance.py` (`PendingValidationModel`) et `delete.py`. Preuve `test_n3_merge_duplicate_episode.py` + `TestM2ForeignKeysOnDeletes` passent. | `9cf928c` |
+| M3 | ACCEPTÉ | Régression confirmée. `WorkflowState` suit désormais `created_pending_ids` et `matching_step.py` n'ajoute à `created_video_file_ids` que les `VideoFile` réellement insérés. `_cleanup_dry_run()` supprime par ids créés (ou uniquement la `PendingValidation` la plus récente en fallback) et ne supprime un `VideoFile` que s'il n'est plus référencé par aucune `PendingValidation`. Preuve `test_n4_dryrun_touches_web_queue.py` + `TestM3DryRunProtectsWebQueue` passent. | `70558cc` |
+| M4 | ACCEPTÉ | Régression confirmée sur `env DISPLAY=:0 mpv`. `_launch_ssh()` découpe désormais `cmd` via `shlex.split(cmd)` puis cite chaque argument individuellement avant `--` et `shlex.quote(mapped)`. Preuve `test_n2_ssh_command_quote.py` + `TestM4SshCommandQuoting` (incluant `$(id)` dans le nom de fichier) passent. | `cdce948` |
+| m1 | ACCEPTÉ | Double comptage cross-seed confirmé. `_purge_with_client()` maintient un ensemble `purged_ids` partagé entre torrents afin de ne supprimer/compter chaque `HardlinkModel` qu'une seule fois tout en retirant bien tous les torrents concernés. Preuve `test_n1_crossseed_purge.py` + `TestM1MinorCrossSeedPurge` passent. | `4edb262` |
+| m2 | ACCEPTÉ | Faux négatif confirmé. `_extract_movie_part()` ne recherche le marqueur de partie qu'**après** `(Année)`, et `_find_replacement()` tente aussi le préfixe complet avant `(Année)` lorsque `guessit` tronque un sous-titre (`Hunger Games - La Révolte, partie 2`, `Harry Potter… Part 2`). Test `TestM2MinorSandboxTitleWithPart` passe (tout en gardant `Nymphomaniac (2013) Partie 2` bloqué si seule Partie 1 existe). | `53be847` |
+| m3 | ACCEPTÉ | Procédure de sauvegarde cohérente à chaud en mode WAL (`sqlite3 cineorg.db ".backup …"` et `VACUUM INTO`) documentée dans `README.md` (section Dépannage), en avertissant contre `cp cineorg.db` seul. | `5ba8c68` |
+| I1 | PRÉCISÉ | Complété : échappement DOM/JS sur `transfer/_progress.html`, `maintenance/index.html`, `quality/suspicious.html`, migration `onclick` → `data-*` sur `_grid.html`, `movie_detail.html`, `series_detail.html`, `quality/_suspicious_list.html`, verrou `_SHARE_LOCK = asyncio.Lock()` sur `ShareService`, et timeout 30 min (fallback `skip`) sur `conflict_event.wait()` dans `transfer.py`. Précision : `src/services/migration/` est ignoré par `.gitignore` (le correctif `compute_full_file_hash` y est appliqué en local mais non suivi par git) ; le contrôle préalable `PRAGMA foreign_key_check` avait bien été exécuté en lecture seule (0 violation) avant l'activation des FK. | `dbe6f6c` |
+| I2 | ACCEPTÉ | `ruff format` appliqué sur tous les fichiers modifiés ayant régressé depuis `1a5214d` (`sandbox_service.py`, `series_renamer.py`, `test_audit_lot1.py`, ainsi que chaque fichier touché en round 2). Zéro régression `ruff format --check` restante hors scripts de preuve. | `a0ef42b` |
+| I3 | ACCEPTÉ | Rapport d'audit initial copié et commité dans `docs/audits/2026-12-04-audit-initial-gemini.md`, et protocole round 2 appliqué strictement à raison d'un commit `fix(<zone>): <ID> …` par constat. | `ae48040` |
+| I4 | ACCEPTÉ | Remplacé `except Exception: pass` dans `validate_commands.py` par `logger.warning("Recalcul complétude post-transfert échoué : {}", exc)`. | `35abd4e` |
 
 ## 8. Contre-vérification (à remplir par l'auditeur, round 2)
 
