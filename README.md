@@ -2100,6 +2100,20 @@ Si le bouton « Partager » échoue ou si l'ami n'atteint pas l'URL publique :
 - **Funnel indisponible** : le service doit tourner sous l'utilisateur opérateur Tailscale. Vérifier l'état du Funnel : `tailscale funnel status`. Si la commande échoue, contrôler l'autorisation Funnel dans la console d'administration Tailscale.
 - **L'ami ne voit rien** : s'assurer que le compte invité a bien accès aux bibliothèques *Partage Films* / *Partage Séries* (et à elles seules), et que la séance n'a pas été démontée automatiquement (30 min sans lecture / plafond 6 h) — dans ce cas, relancer « Partager ». Depuis la correction de l'indexation, « Partager » attend que le contenu soit réellement indexé avant de basculer sur « Départager » ; si le bouton reste en attente puis affiche une erreur, c'est que le scan Jellyfin n'a pas abouti dans le délai — vérifier que le scan des médiathèques n'est pas déjà en cours/bloqué (Jellyfin → Tableau de bord → Tâches planifiées → *Analyser la médiathèque*).
 
+### Sauvegarder la base de données (mode WAL)
+
+La base SQLite `cineorg.db` fonctionne en mode **WAL** (`journal_mode=wal`), accompagné des fichiers compagnons `cineorg.db-wal` et `cineorg.db-shm`. Une simple copie `cp cineorg.db …` pendant que le service tourne peut omettre les transactions récentes encore présentes dans `cineorg.db-wal`.
+
+Pour une sauvegarde cohérente à chaud (même serveur actif) :
+
+```bash
+# Méthode recommandée : API de sauvegarde en ligne SQLite
+sqlite3 cineorg.db ".backup 'cineorg.db.bak-$(date +%Y%m%d-%H%M%S)'"
+
+# Alternative compactée (crée une copie propre sans fichiers -wal/-shm)
+sqlite3 cineorg.db "VACUUM INTO 'cineorg.db.bak-$(date +%Y%m%d-%H%M%S)';"
+```
+
 ### Base de données corrompue
 
 ```bash
