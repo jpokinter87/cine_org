@@ -19,8 +19,8 @@
     "I2": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "a0ef42b"},
     "I3": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "ae48040"},
     "I4": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "35abd4e"},
-    "M5": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "ouvert", "origine": "régression du correctif m2 (53be847)", "preuve": "test_n8_sandbox_part_noncanonical.py"},
-    "m4": {"gravite": "mineur", "confiance": "PROBABLE", "statut": "ouvert", "origine": "garde-fou du correctif C1 (3462378)"},
-    "m5": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "ouvert", "origine": "préexistant (identique sur 1a5214d)", "preuve": "test_n7_merge_two_better_absorbed.py"}
+    "M5": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "ouvert", "origine": "régression du correctif m2 (53be847)", "preuve": "test_n8_sandbox_part_noncanonical.py", "correctif": "a6ceb96"},
+    "m4": {"gravite": "mineur", "confiance": "PROBABLE", "statut": "ouvert", "origine": "garde-fou du correctif C1 (3462378)", "correctif": "8f4f468"},
+    "m5": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "ouvert", "origine": "préexistant (identique sur 1a5214d)", "preuve": "test_n7_merge_two_better_absorbed.py", "correctif": "8420a4d"}
   }
 }
