@@ -10,7 +10,9 @@ from .dataclasses import WorkflowConfig, WorkflowState
 class TransferStepMixin:
     """Mixin pour l'etape de transfert et resume."""
 
-    async def _batch_transfer(self, config: WorkflowConfig, state: WorkflowState) -> None:
+    async def _batch_transfer(
+        self, config: WorkflowConfig, state: WorkflowState
+    ) -> None:
         """
         Construit et exécute le batch de transferts.
 
@@ -22,10 +24,16 @@ class TransferStepMixin:
         validated_list = self._validation_service.list_validated()
 
         # Filtrer pour ne traiter que les fichiers de cette session
-        session_validated = [
-            v for v in validated_list
-            if v.video_file and v.video_file.id in state.created_video_file_ids
-        ]
+        if state.created_pending_ids:
+            session_validated = [
+                v for v in validated_list if v.id in state.created_pending_ids
+            ]
+        else:
+            session_validated = [
+                v
+                for v in validated_list
+                if v.video_file and v.video_file.id in state.created_video_file_ids
+            ]
 
         if not session_validated:
             return
@@ -45,7 +53,9 @@ class TransferStepMixin:
         else:
             await self._execute_transfers(config, state)
 
-    async def _display_dry_run(self, config: WorkflowConfig, state: WorkflowState) -> None:
+    async def _display_dry_run(
+        self, config: WorkflowConfig, state: WorkflowState
+    ) -> None:
         """Affiche le résultat en mode dry-run."""
         from src.adapters.cli.helpers import _display_transfer_tree
 
@@ -61,12 +71,17 @@ class TransferStepMixin:
                 state.transfers, config.storage_dir, config.video_dir
             )
 
-    async def _execute_transfers(self, config: WorkflowConfig, state: WorkflowState) -> None:
+    async def _execute_transfers(
+        self, config: WorkflowConfig, state: WorkflowState
+    ) -> None:
         """Exécute les transferts après confirmation."""
-        from src.adapters.cli.validation import display_batch_summary, execute_batch_transfer
+        from src.adapters.cli.validation import (
+            display_batch_summary,
+            execute_batch_transfer,
+        )
         from rich.prompt import Confirm
 
-        self._console.print(f"\n[bold cyan]Transfert des fichiers valides[/bold cyan]\n")
+        self._console.print("\n[bold cyan]Transfert des fichiers valides[/bold cyan]\n")
 
         display_batch_summary(state.transfers)
 
@@ -224,7 +239,9 @@ class TransferStepMixin:
         self._console.print(f"  Auto-validés: {state.auto_validated_count}")
 
         if state.manual_validated_count > 0:
-            self._console.print(f"  Validés manuellement: {state.manual_validated_count}")
+            self._console.print(
+                f"  Validés manuellement: {state.manual_validated_count}"
+            )
 
         validated_total = state.auto_validated_count + state.manual_validated_count
         if validated_total > 0:
@@ -234,26 +251,59 @@ class TransferStepMixin:
         """
         Nettoie les données temporaires créées pendant le dry-run.
 
-        Supprime les PendingValidation et VideoFile créés pendant
-        l'exécution du workflow en mode dry-run.
+        Ne supprime que les PendingValidation et VideoFile créés par ce dry-run
+        sans jamais toucher aux validations en cours dans la file Web ni violer
+        les contraintes FK.
         """
-        if not state.created_video_file_ids:
+        if not state.created_video_file_ids and not state.created_pending_ids:
             return
+
+        from sqlmodel import select
+
+        from src.infrastructure.persistence.models import PendingValidationModel
 
         pending_repo = self._container.pending_validation_repository()
         video_file_repo = self._container.video_file_repository()
+        cleaned = 0
 
-        # Supprimer d'abord les PendingValidation
-        for vf_id in state.created_video_file_ids:
-            pv = pending_repo.get_by_video_file_id(vf_id)
-            if pv and pv.id:
-                pending_repo.delete(pv.id)
+        # 1. Supprimer d'abord les PendingValidation créées par ce dry-run
+        if state.created_pending_ids:
+            for pv_id in state.created_pending_ids:
+                if pending_repo.delete(pv_id):
+                    cleaned += 1
+        else:
+            # Fallback si seuls created_video_file_ids ont été renseignés :
+            # si plusieurs PendingValidation pointent vers le même VideoFile
+            # (ex. une validation web préexistante + celle du dry-run), ne
+            # supprimer que la plus récente (id max) et préserver la file web.
+            repo_session = getattr(pending_repo, "_session", None)
+            for vf_id in state.created_video_file_ids:
+                if repo_session is not None:
+                    rows = list(
+                        repo_session.exec(
+                            select(PendingValidationModel)
+                            .where(PendingValidationModel.video_file_id == int(vf_id))
+                            .order_by(PendingValidationModel.id)
+                        ).all()
+                    )
+                    if rows:
+                        target_id = str(rows[-1].id)
+                        if pending_repo.delete(target_id):
+                            cleaned += 1
+                else:
+                    pv = pending_repo.get_by_video_file_id(vf_id)
+                    if pv and pv.id:
+                        if pending_repo.delete(pv.id):
+                            cleaned += 1
 
-        # Puis supprimer les VideoFile
+        # 2. Ne supprimer un VideoFile que s'il n'est plus référencé par aucune
+        #    PendingValidation (évite IntegrityError FK et protège la file web).
         for vf_id in state.created_video_file_ids:
-            video_file_repo.delete(vf_id)
+            still_referenced = pending_repo.get_by_video_file_id(vf_id) is not None
+            if not still_referenced:
+                video_file_repo.delete(vf_id)
 
         self._console.print(
-            f"\n[dim]Dry-run: {len(state.created_video_file_ids)} enregistrement(s) "
+            f"\n[dim]Dry-run: {cleaned} enregistrement(s) "
             f"temporaire(s) nettoyé(s)[/dim]"
         )

@@ -136,3 +136,54 @@ class TestM2ForeignKeysOnDeletes:
                 select(EpisodeModel).where(EpisodeModel.series_id == absb.id)
             ).all()
             assert orphans == []
+
+
+class TestM3DryRunProtectsWebQueue:
+    def test_cleanup_dry_run_preserves_web_pending_and_avoids_fk_error(
+        self, tmp_path: Path
+    ):
+        import asyncio
+        from unittest.mock import MagicMock
+
+        from sqlmodel import Session, SQLModel, create_engine, select
+
+        from src.core.entities.video import PendingValidation, VideoFile
+        from src.infrastructure.persistence.models import PendingValidationModel
+        from src.infrastructure.persistence.repositories.pending_validation_repository import (
+            SQLModelPendingValidationRepository,
+        )
+        from src.infrastructure.persistence.repositories.video_file_repository import (
+            SQLModelVideoFileRepository,
+        )
+        from src.services.workflow.dataclasses import WorkflowState
+        from src.services.workflow.transfer_step import TransferStepMixin
+
+        engine = create_engine(f"sqlite:///{tmp_path}/dryrun.db")
+        SQLModel.metadata.create_all(engine)
+        with Session(engine) as session:
+            vrepo = SQLModelVideoFileRepository(session)
+            prepo = SQLModelPendingValidationRepository(session)
+            path = Path("/downloads/Film.2020.mkv")
+
+            vf = vrepo.save(VideoFile(path=path, filename=path.name))
+            web = prepo.save(PendingValidation(video_file=vf, candidates=[{"id": "1"}]))
+
+            # Dry-run crée une 2e PendingValidation sur le même VideoFile
+            dry_pv = prepo.save(PendingValidation(video_file=vf, candidates=[]))
+            state = WorkflowState(
+                created_video_file_ids=[],
+                created_pending_ids=[dry_pv.id],
+            )
+            helper = TransferStepMixin()
+            container = MagicMock()
+            container.pending_validation_repository.return_value = prepo
+            container.video_file_repository.return_value = vrepo
+            helper._container = container
+            helper._console = MagicMock()
+
+            asyncio.run(helper._cleanup_dry_run(state))
+
+            remaining_ids = [
+                p.id for p in session.exec(select(PendingValidationModel)).all()
+            ]
+            assert remaining_ids == [int(web.id)]

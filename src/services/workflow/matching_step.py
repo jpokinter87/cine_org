@@ -77,12 +77,18 @@ class MatchingStepMixin:
                     result, max_ep, series_cache, session=pending_repo._session
                 )
 
+                existed = (
+                    video_file.path is not None
+                    and video_file_repo.get_by_path(video_file.path) is not None
+                )
                 saved_vf = video_file_repo.save(video_file)
-                if saved_vf.id:
+                if saved_vf.id and not existed:
                     state.created_video_file_ids.append(saved_vf.id)
 
                 pending.video_file = saved_vf
-                pending_repo.save(pending)
+                saved_pending = pending_repo.save(pending)
+                if saved_pending and saved_pending.id:
+                    state.created_pending_ids.append(saved_pending.id)
 
                 progress.advance(match_task)
 
