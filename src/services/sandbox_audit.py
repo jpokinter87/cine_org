@@ -200,22 +200,33 @@ class SandboxAuditor:
 
     @staticmethod
     def _extract_movie_part(filename: str, guessit_info: dict) -> Optional[int]:
-        """Extrait un numéro de partie uniquement APRÈS `(Année)` (format canonique).
+        """Extrait un numéro de partie d'un fichier film.
 
-        Évite les faux positifs sur les titres contenant « Partie 2 » / « Part 2 »
-        avant l'année (ex. « Hunger Games - La Révolte, partie 2 (2015) »).
+        - Format canonique (contient ``(Année)``) : cherche uniquement APRÈS
+          ``(Année)`` pour éviter les faux positifs sur les titres contenant
+          « Partie 2 » / « Part 2 » (ex. « Hunger Games - La Révolte, partie 2 (2015) »).
+        - Format non canonique (sans ``(Année)``, ex. nom de release
+          ``Kill.Bill.2003.CD2.avi``) : conserve la recherche complète et le repli
+          guessit ``part`` / ``cd`` pour ne jamais déclarer la partie 2 remplacée
+          par la partie 1.
         """
-        year_match = re.search(r"\(\d{4}\)", filename)
-        if not year_match:
-            return None
-        after_year = filename[year_match.end() :]
-        m = re.search(
-            r"(?:^|[\s._\-(])(?:partie|part|pt|cd|disc|disk)\s*(\d{1,2})(?:[\s._\-)]|$)",
-            after_year,
-            re.IGNORECASE,
+        part_pattern = (
+            r"(?:^|[\s._\-(])(?:partie|part|pt|cd|disc|disk)"
+            r"[\s._-]*(\d{1,2})(?:[\s._\-)]|$)"
         )
+        year_match = re.search(r"\(\d{4}\)", filename)
+        if year_match:
+            after_year = filename[year_match.end() :]
+            m = re.search(part_pattern, after_year, re.IGNORECASE)
+            return int(m.group(1)) if m else None
+
+        m = re.search(part_pattern, filename, re.IGNORECASE)
         if m:
             return int(m.group(1))
+        for key in ("part", "cd"):
+            val = guessit_info.get(key)
+            if isinstance(val, int):
+                return val
         return None
 
     def _series_title(self, path: Path) -> str:
