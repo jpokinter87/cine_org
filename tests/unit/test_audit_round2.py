@@ -187,3 +187,38 @@ class TestM3DryRunProtectsWebQueue:
                 p.id for p in session.exec(select(PendingValidationModel)).all()
             ]
             assert remaining_ids == [int(web.id)]
+
+
+class TestM4SshCommandQuoting:
+    def test_ssh_command_with_env_args_and_shell_metachars_in_filename(self):
+        import subprocess
+        from unittest.mock import patch
+
+        from src.web.routes.library import player
+
+        captured: dict[str, list[str]] = {}
+
+        def fake_popen(args, **kw):
+            captured["args"] = args
+
+            class _P:
+                pid = 1
+
+            return _P()
+
+        profile = {
+            "ssh_user": "jp",
+            "ssh_host": "salon",
+            "command": "env DISPLAY=:0 printf %s",
+            "remote_path_prefix": None,
+            "local_path_prefix": None,
+        }
+        evil_path = Path("/media/Films/L'Été $(id) (2020).mkv")
+        with patch.object(player.subprocess, "Popen", fake_popen):
+            player._launch_ssh(profile, evil_path)
+
+        remote_cmd = captured["args"][-1]
+        proc = subprocess.run(["sh", "-c", remote_cmd], capture_output=True, text=True)
+        assert proc.returncode == 0
+        # Le nom du fichier est transmis littéralement sans exécution de $(id)
+        assert proc.stdout == str(evil_path)

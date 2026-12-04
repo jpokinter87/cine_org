@@ -45,7 +45,9 @@ def _resolve_video_path(file_path: str | None) -> Path | None:
 
 _SSH_USER_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 _SSH_HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.-]*$")
-_VALID_ENTITY_TYPES = frozenset({"movie", "episode", "movie-part", "movies", "episodes", "movie-parts"})
+_VALID_ENTITY_TYPES = frozenset(
+    {"movie", "episode", "movie-part", "movies", "episodes", "movie-parts"}
+)
 
 
 def _prune_active_players() -> None:
@@ -83,7 +85,7 @@ def _map_path(local_path: Path, profile: dict) -> str:
         return str(local_path)
     path_str = str(local_path)
     if path_str.startswith(local_prefix):
-        mapped = remote_prefix + path_str[len(local_prefix):]
+        mapped = remote_prefix + path_str[len(local_prefix) :]
         # Chemins UNC Windows : convertir les / en \
         if remote_prefix.startswith("\\\\"):
             mapped = mapped.replace("/", "\\")
@@ -115,7 +117,11 @@ def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
         # Windows : SCP du chemin dans le fichier queue lu par mpv_watcher.ps1
         # (SSH echo corrompt les accents, SCP préserve l'UTF-8)
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", prefix="cineorg_mpv_", suffix=".txt", delete=False
+            mode="w",
+            encoding="utf-8",
+            prefix="cineorg_mpv_",
+            suffix=".txt",
+            delete=False,
         ) as f:
             f.write(mapped)
             tmp_path = Path(f.name)
@@ -137,7 +143,9 @@ def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
         proc._cineorg_tmp_file = tmp_path  # type: ignore[attr-defined]
         return proc
     cmd = (profile.get("command") or "mpv").strip()
-    remote_cmd = f"{shlex.quote(cmd)} -- {shlex.quote(mapped)}"
+    cmd_parts = shlex.split(cmd) if cmd else ["mpv"]
+    quoted_cmd = " ".join(shlex.quote(arg) for arg in cmd_parts)
+    remote_cmd = f"{quoted_cmd} -- {shlex.quote(mapped)}"
     return subprocess.Popen(
         [
             "ssh",
@@ -316,7 +324,9 @@ def _play_button_html(entity_type: str, entity_id: int) -> str:
         f"{icon_phone} Sur ce téléphone (VLC)</button>"
     )
 
-    wrapper_class = "play-wrapper play-wrapper-episode" if is_episode else "play-wrapper"
+    wrapper_class = (
+        "play-wrapper play-wrapper-episode" if is_episode else "play-wrapper"
+    )
     return (
         f'<span class="{wrapper_class}">'
         f'<button class="{btn_class} play-btn-launch"'
@@ -384,9 +394,7 @@ async def play_status(
         _active_players.pop(pid, None)
         error = _dunehd_errors.pop(pid, None)
         if error:
-            return HTMLResponse(
-                _error_html(f"DuneHD : {error}", safe_type, entity_id)
-            )
+            return HTMLResponse(_error_html(f"DuneHD : {error}", safe_type, entity_id))
         return HTMLResponse(_play_button_html(safe_type, entity_id))
 
     if proc.poll() is None:
@@ -411,7 +419,10 @@ async def play_status(
             proc.stderr.close()
 
     if is_remote and proc.returncode != 0:
-        if "Connection refused" in stderr_output or "Connection timed out" in stderr_output:
+        if (
+            "Connection refused" in stderr_output
+            or "Connection timed out" in stderr_output
+        ):
             msg = "Connexion SSH refusée"
         elif "Permission denied" in stderr_output:
             msg = "Authentification SSH refusée"
@@ -425,9 +436,7 @@ async def play_status(
 
 
 @router.post("/movies/{movie_id}/play")
-async def movie_play(
-    request: Request, movie_id: int, profile: Optional[str] = None
-):
+async def movie_play(request: Request, movie_id: int, profile: Optional[str] = None):
     """Lance le lecteur pour visionner un film."""
     session = next(get_session())
     try:
@@ -451,7 +460,9 @@ async def movie_play(
             symlink_path = symlink_path or file_info.get("symlink_path")
 
     if not resolved:
-        return HTMLResponse(_error_html("Fichier vidéo introuvable", "movies", movie_id))
+        return HTMLResponse(
+            _error_html("Fichier vidéo introuvable", "movies", movie_id)
+        )
 
     pid, _, pname = _launch_player(
         resolved, profile_name=profile, symlink_path=symlink_path
@@ -514,9 +525,7 @@ async def episode_play(
 
 
 @router.post("/series/{series_id}/play")
-async def series_play(
-    request: Request, series_id: int, profile: Optional[str] = None
-):
+async def series_play(request: Request, series_id: int, profile: Optional[str] = None):
     """Lance le lecteur pour le premier episode disponible d'une serie."""
     session = next(get_session())
     try:
@@ -574,7 +583,11 @@ def _entity_video_file(entity_type: str, entity_id: int) -> Path | None:
             return resolved
         if entity_type == "movie-parts":
             part = session.get(MoviePartModel, entity_id)
-            return _resolve_video_path(part.file_path or part.symlink_path) if part else None
+            return (
+                _resolve_video_path(part.file_path or part.symlink_path)
+                if part
+                else None
+            )
         if entity_type == "episodes":
             episode = session.get(EpisodeModel, entity_id)
             return _resolve_video_path(episode.file_path) if episode else None
