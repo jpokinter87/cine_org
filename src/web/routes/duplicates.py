@@ -244,16 +244,45 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
                 )
 
             if other_with_same_path == 0 and movie.file_path:
-                # Fichiers distincts : supprimer symlink + VideoFileModel
+                # Fichiers distincts : supprimer symlink + PendingValidation + VideoFileModel
+                from ...infrastructure.persistence.models import PendingValidationModel
+
                 vf = session.exec(
                     select(VideoFileModel).where(VideoFileModel.path == movie.file_path)
                 ).first()
                 if vf:
                     if vf.symlink_path:
                         file_system.remove_symlink(Path(vf.symlink_path))
+                    pvs = session.exec(
+                        select(PendingValidationModel).where(
+                            PendingValidationModel.video_file_id == vf.id
+                        )
+                    ).all()
+                    for pv in pvs:
+                        session.delete(pv)
+                    if pvs:
+                        session.flush()
                     session.delete(vf)
             # Sinon doublon DB : ne pas toucher au symlink/VideoFile
             # car l'autre MovieModel en a encore besoin
+
+            # Supprimer les éventuelles MoviePartModel avant le film (FK active)
+            from ...infrastructure.persistence.models import MoviePartModel
+
+            parts = session.exec(
+                select(MoviePartModel).where(MoviePartModel.movie_id == movie.id)
+            ).all()
+            if parts:
+                meta_dict = json.loads(metadata)
+                meta_dict["_movie_parts"] = [
+                    json.loads(_serialize_model(p)) for p in parts
+                ]
+                metadata = json.dumps(meta_dict, ensure_ascii=False)
+                for part in parts:
+                    if other_with_same_path == 0 and part.symlink_path:
+                        file_system.remove_symlink(Path(part.symlink_path))
+                    session.delete(part)
+                session.flush()
 
             # Corbeille
             trash = TrashModel(

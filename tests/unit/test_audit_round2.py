@@ -66,3 +66,73 @@ class TestC1FlatMovieSandbox:
             "Film B (2001).mkv",
         ]
         assert list(sandbox.rglob("*.mkv")) == []
+
+
+class TestM2ForeignKeysOnDeletes:
+    def test_merge_with_duplicate_absorbed_episode_succeeds_under_fk(
+        self, tmp_path: Path
+    ):
+        from sqlmodel import Session, SQLModel, create_engine, select
+
+        from src.adapters.file_system import FileSystemAdapter
+        from src.infrastructure.persistence.models import EpisodeModel, SeriesModel
+        from src.infrastructure.persistence.repositories.episode_repository import (
+            SQLModelEpisodeRepository,
+        )
+        from src.infrastructure.persistence.repositories.series_repository import (
+            SQLModelSeriesRepository,
+        )
+        from src.services.duplicate_detector import DuplicateDetector
+        from src.services.organizer import OrganizerService
+        from src.services.renamer import RenamerService
+        from src.services.series_merge import SeriesMergeService
+
+        engine = create_engine("sqlite:///:memory:")
+        SQLModel.metadata.create_all(engine)
+        storage = tmp_path / "storage"
+        video = tmp_path / "video"
+        storage.mkdir()
+        video.mkdir()
+
+        with Session(engine) as session:
+            rec = SeriesModel(title="Doctor Who", year=2005, tmdb_id=57243)
+            absb = SeriesModel(title="Doctor Who (2005)", tvdb_id=78804, tmdb_id=57243)
+            session.add(rec)
+            session.add(absb)
+            session.commit()
+            session.refresh(rec)
+            session.refresh(absb)
+
+            for idx, (sid, name) in enumerate(
+                [(rec.id, "r.mkv"), (absb.id, "a1.mkv"), (absb.id, "a2.mkv")]
+            ):
+                f = storage / name
+                f.write_bytes(b"x")
+                session.add(
+                    EpisodeModel(
+                        series_id=sid,
+                        season_number=1,
+                        episode_number=1,
+                        title=f"Ep {idx}",
+                        file_path=str(f),
+                    )
+                )
+            session.commit()
+
+            svc = SeriesMergeService(
+                session=session,
+                series_repo=SQLModelSeriesRepository(session),
+                episode_repo=SQLModelEpisodeRepository(session),
+                file_system=FileSystemAdapter(),
+                organizer=OrganizerService(),
+                renamer=RenamerService(),
+                duplicate_detector=DuplicateDetector(),
+                video_dir=video,
+            )
+            svc.merge(rec.id, absb.id)
+
+            assert session.get(SeriesModel, absb.id) is None
+            orphans = session.exec(
+                select(EpisodeModel).where(EpisodeModel.series_id == absb.id)
+            ).all()
+            assert orphans == []

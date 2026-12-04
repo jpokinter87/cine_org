@@ -1255,6 +1255,19 @@ def _run_purge_ghosts(container):
                 model = session.exec(stmt).first()
 
             if model:
+                from sqlmodel import select
+
+                from ...infrastructure.persistence.models import PendingValidationModel
+
+                pvs = session.exec(
+                    select(PendingValidationModel).where(
+                        PendingValidationModel.video_file_id == model.id
+                    )
+                ).all()
+                for pv in pvs:
+                    session.delete(pv)
+                if pvs:
+                    session.flush()
                 session.delete(model)
                 purged.append(_relative_from_root(issue.path))
         session.commit()

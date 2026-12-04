@@ -115,9 +115,19 @@ class SeriesMergeService:
 
     # Champs de métadonnées complétables (on ne touche jamais au titre du récipiendaire)
     _FILLABLE_FIELDS = (
-        "tvdb_id", "tmdb_id", "imdb_id", "year", "overview", "poster_path",
-        "director", "genres_json", "cast_json", "vote_average", "vote_count",
-        "imdb_rating", "imdb_votes",
+        "tvdb_id",
+        "tmdb_id",
+        "imdb_id",
+        "year",
+        "overview",
+        "poster_path",
+        "director",
+        "genres_json",
+        "cast_json",
+        "vote_average",
+        "vote_count",
+        "imdb_rating",
+        "imdb_votes",
     )
 
     def _load_models(self, recipient_id, absorbed_id):
@@ -156,7 +166,11 @@ class SeriesMergeService:
     def _compute_warnings(self, recipient, absorbed):
         """Retourne les avertissements sur des incohérences entre les deux fiches."""
         warnings = []
-        if recipient.tmdb_id and absorbed.tmdb_id and recipient.tmdb_id != absorbed.tmdb_id:
+        if (
+            recipient.tmdb_id
+            and absorbed.tmdb_id
+            and recipient.tmdb_id != absorbed.tmdb_id
+        ):
             warnings.append(
                 "Les deux fiches ont des tmdb_id différents — vérifiez qu'il "
                 "s'agit bien de la même série."
@@ -166,16 +180,19 @@ class SeriesMergeService:
         return warnings
 
     def _detect_conflicts(self, recipient_eps, absorbed_eps):
-        """Détecte les épisodes en conflit (même saison, même statut extra, plages qui se chevauchent)."""
+        """Détecte les épisodes en conflit (même saison, même statut extra, plages qui se chevauchent).
+
+        Note : plusieurs épisodes absorbés peuvent entrer en conflit avec le même
+        épisode récipiendaire (doublons internes dans la fiche absorbée). Chacun
+        est listé afin qu'aucun épisode absorbé ne reste orphelin lors de la
+        suppression de la fiche absorbée (FK active).
+        """
         conflicts = []
-        matched_recipient_ids: set[int] = set()
         for ep in absorbed_eps:
             ep_end = ep.episode_end or ep.episode_number
             ep_extra = bool(getattr(ep, "is_extra", False))
             match = None
             for rec in recipient_eps:
-                if rec.id in matched_recipient_ids:
-                    continue
                 if rec.season_number != ep.season_number:
                     continue
                 if bool(getattr(rec, "is_extra", False)) != ep_extra:
@@ -185,7 +202,6 @@ class SeriesMergeService:
                     match = rec
                     break
             if match is not None:
-                matched_recipient_ids.add(match.id)
                 conflicts.append(
                     EpisodeConflict(
                         season_number=ep.season_number,
@@ -302,16 +318,18 @@ class SeriesMergeService:
                     break  # dossier non vide (ou inexistant) → on s'arrête
                 current = current.parent
 
-    def _resolve_conflicts(self, conflicts, recipient_eps, absorbed_eps, recipient_id) -> int:
-        """Conserve la meilleure version de chaque conflit, supprime le perdant.
+    def _resolve_conflicts(
+        self, conflicts, recipient_eps, absorbed_eps, recipient_id
+    ) -> tuple[int, list[Path]]:
+        """Conserve la meilleure version de chaque conflit, supprime le perdant en DB.
 
-        Le perdant perd son symlink (video) et son entrée DB ; le fichier
-        physique storage est conservé (jamais supprimé). Le gagnant issu de la
-        fiche absorbée est rattaché au récipiendaire ; son symlink est régénéré
-        par la suite, dans l'étape de régénération globale de `merge()`.
+        Retourne (nombre de conflits résolus, liste des symlinks perdants à retirer
+        sur disque APRÈS validation/flush DB pour éviter toute désynchronisation).
         """
         recipient_by_id = {e.id: e for e in recipient_eps}
         absorbed_by_id = {e.id: e for e in absorbed_eps}
+        deleted_ids: set[int] = set()
+        symlinks_to_remove: list[Path] = []
         resolved = 0
         for c in conflicts:
             if c.kept == "absorbed":
@@ -321,41 +339,42 @@ class SeriesMergeService:
                     keeper.series_id = recipient_id
             else:  # "recipient"
                 loser = absorbed_by_id.get(c.absorbed_episode_id)
-            if loser is not None:
+            if loser is not None and loser.id not in deleted_ids:
+                deleted_ids.add(loser.id)
                 if loser.symlink_path:
-                    self._fs.remove_symlink(Path(loser.symlink_path))
+                    symlinks_to_remove.append(Path(loser.symlink_path))
                 self._session.delete(loser)
             resolved += 1
         self._session.flush()
-        return resolved
+        return resolved, symlinks_to_remove
 
     def merge(self, recipient_id, absorbed_id) -> MergeResult:
         """Fusionne la fiche absorbée dans la fiche récipiendaire.
 
-        Rattache les épisodes, complète les métadonnées, régénère les symlinks
-        sous le dossier canonique, archive puis supprime la fiche absorbée.
-        Le storage physique n'est jamais modifié.
+        Rattache les épisodes, complète les métadonnées, vérifie la cohérence
+        DB/FK avant toute mutation disque, puis régénère les symlinks sous le
+        dossier canonique. Le storage physique n'est jamais modifié.
         """
         recipient, absorbed = self._load_models(recipient_id, absorbed_id)
         recipient_eps = self._episodes_of(recipient_id)
         absorbed_eps = self._episodes_of(absorbed_id)
         conflicts = self._detect_conflicts(recipient_eps, absorbed_eps)
-        conflict_by_key = {(c.season_number, c.episode_number): c for c in conflicts}
+        conflict_absorbed_ids = {c.absorbed_episode_id for c in conflicts}
 
         # 1. Compléter les métadonnées de R
         self._apply_metadata_completion(
             recipient, self._compute_metadata_completion(recipient, absorbed)
         )
 
-        # 2. Résoudre les conflits (garde la meilleure qualité)
-        resolved = self._resolve_conflicts(
+        # 2. Résoudre les conflits en DB (garde la meilleure qualité)
+        resolved, loser_symlinks = self._resolve_conflicts(
             conflicts, recipient_eps, absorbed_eps, recipient_id
         )
 
-        # 3. Rattacher les épisodes de A sans conflit
+        # 3. Rattacher TOUS les épisodes de A non traités comme conflit (par id)
         attached = 0
         for ep in absorbed_eps:
-            if (ep.season_number, ep.episode_number) in conflict_by_key:
+            if ep.id in conflict_absorbed_ids:
                 continue
             ep.series_id = recipient_id
             attached += 1
@@ -368,16 +387,22 @@ class SeriesMergeService:
             if ep.symlink_path
         }
 
-        # 4. Régénérer les symlinks de TOUS les épisodes désormais sous R
+        # 4. Archiver puis supprimer la fiche A en DB et flusher AVANT toute
+        #    mutation disque : en cas de violation FK/DB, aucun symlink n'est touché.
         self._session.flush()
+        self._archive_series(absorbed)
+        self._session.delete(absorbed)
+        self._session.flush()
+
+        # 5. Appliquer les suppressions/régénérations de symlinks sur disque
+        for old_link in loser_symlinks:
+            self._fs.remove_symlink(old_link)
+
         recipient_entity = self._series_repo._to_entity(recipient)
         regenerated = 0
         for ep in self._episodes_of(recipient_id):
             regenerated += self._regenerate_for_episode(recipient_entity, ep)
 
-        # 5. Archiver puis supprimer la fiche A
-        self._archive_series(absorbed)
-        self._session.delete(absorbed)
         self._session.commit()
 
         # 6. Nettoyer les dossiers de symlinks devenus vides
@@ -407,13 +432,15 @@ class SeriesMergeService:
         conflicts = self._detect_conflicts(recipient_eps, absorbed_eps)
         conflict_keys = {(c.season_number, c.episode_number) for c in conflicts}
         to_attach = sum(
-            1 for e in absorbed_eps
+            1
+            for e in absorbed_eps
             if (e.season_number, e.episode_number) not in conflict_keys
         )
         recipient_entity = self._series_repo._to_entity(recipient)
         folder = (
             f"{recipient_entity.title} ({recipient_entity.year})"
-            if recipient_entity.year else recipient_entity.title
+            if recipient_entity.year
+            else recipient_entity.title
         )
         return MergePreview(
             recipient_id=recipient_id,

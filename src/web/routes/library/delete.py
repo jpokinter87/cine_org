@@ -73,10 +73,21 @@ def _delete_movie_record(session, movie, file_system, reason: str) -> None:
     meta_dict = json.loads(_serialize_model(movie))
     _remove_symlink_for_file_path(session, movie.file_path, file_system)
     if movie.file_path:
+        from ....infrastructure.persistence.models import PendingValidationModel
+
         vf = session.exec(
             select(VideoFileModel).where(VideoFileModel.path == movie.file_path)
         ).first()
         if vf:
+            pvs = session.exec(
+                select(PendingValidationModel).where(
+                    PendingValidationModel.video_file_id == vf.id
+                )
+            ).all()
+            for pv in pvs:
+                session.delete(pv)
+            if pvs:
+                session.flush()
             session.delete(vf)
     # Cascade : archiver puis retirer les parties supplémentaires (storage conservé)
     parts = session.exec(
@@ -123,10 +134,21 @@ def _delete_series_record(session, series, file_system, reason: str) -> None:
 
         _remove_symlink_for_file_path(session, ep.file_path, file_system)
         if ep.file_path:
+            from ....infrastructure.persistence.models import PendingValidationModel
+
             vf = session.exec(
                 select(VideoFileModel).where(VideoFileModel.path == ep.file_path)
             ).first()
             if vf:
+                pvs = session.exec(
+                    select(PendingValidationModel).where(
+                        PendingValidationModel.video_file_id == vf.id
+                    )
+                ).all()
+                for pv in pvs:
+                    session.delete(pv)
+                if pvs:
+                    session.flush()
                 session.delete(vf)
 
         session.add(
