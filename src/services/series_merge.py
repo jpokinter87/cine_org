@@ -183,11 +183,12 @@ class SeriesMergeService:
         """Détecte les épisodes en conflit (même saison, même statut extra, plages qui se chevauchent).
 
         Note : plusieurs épisodes absorbés peuvent entrer en conflit avec le même
-        épisode récipiendaire (doublons internes dans la fiche absorbée). Chacun
-        est listé afin qu'aucun épisode absorbé ne reste orphelin lors de la
-        suppression de la fiche absorbée (FK active).
+        épisode récipiendaire (doublons internes dans la fiche absorbée). Les
+        conflits sont regroupés par épisode récipiendaire afin qu'une seule copie
+        gagnante (la meilleure entre le récipiendaire et toutes les copies
+        absorbées) soit conservée, les autres étant marquées perdantes.
         """
-        conflicts = []
+        grouped: dict[int, tuple[object, list]] = {}
         for ep in absorbed_eps:
             ep_end = ep.episode_end or ep.episode_number
             ep_extra = bool(getattr(ep, "is_extra", False))
@@ -202,13 +203,24 @@ class SeriesMergeService:
                     match = rec
                     break
             if match is not None:
+                entry = grouped.setdefault(match.id, (match, []))
+                entry[1].append(ep)
+
+        conflicts = []
+        for match, eps in grouped.values():
+            best = match
+            for ep in eps:
+                if self._pick_better(best, ep) == "absorbed":
+                    best = ep
+            for ep in eps:
+                kept = "absorbed" if best.id == ep.id else "recipient"
                 conflicts.append(
                     EpisodeConflict(
                         season_number=ep.season_number,
                         episode_number=ep.episode_number,
                         recipient_episode_id=match.id,
                         absorbed_episode_id=ep.id,
-                        kept=self._pick_better(match, ep),
+                        kept=kept,
                     )
                 )
         return conflicts

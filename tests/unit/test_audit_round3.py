@@ -148,3 +148,108 @@ class TestM4MinorSandboxBlockedFeedback:
         assert progress.errors == 1
         assert any("remplacement non effectué" in msg for msg in progress.error_files)
         assert len(list(s_dir.glob("*.mkv"))) == 2
+
+
+class TestM5MinorSeriesMergeMultipleBetterAbsorbed:
+    """m5 : si plusieurs copies absorbées battent le récipiendaire, seule la meilleure est gardée."""
+
+    def test_merge_keeps_only_single_best_copy_among_two_better_absorbed(
+        self, tmp_path: Path
+    ):
+        from sqlalchemy import event
+        from sqlmodel import select
+
+        from src.adapters.file_system import FileSystemAdapter
+        from src.infrastructure.persistence.models import EpisodeModel, SeriesModel
+        from src.infrastructure.persistence.repositories.episode_repository import (
+            SQLModelEpisodeRepository,
+        )
+        from src.infrastructure.persistence.repositories.series_repository import (
+            SQLModelSeriesRepository,
+        )
+        from src.services.duplicate_detector import DuplicateDetector
+        from src.services.organizer import OrganizerService
+        from src.services.renamer import RenamerService
+        from src.services.series_merge import SeriesMergeService
+
+        engine = create_engine("sqlite:///:memory:")
+
+        @event.listens_for(engine, "connect")
+        def _fk_on(dbapi_conn, _):
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA foreign_keys=ON")
+            cur.close()
+
+        SQLModel.metadata.create_all(engine)
+
+        storage, video = tmp_path / "storage", tmp_path / "video"
+        storage.mkdir()
+        video.mkdir()
+        paths = {}
+        for name in ("r.mkv", "a1.mkv", "a2.mkv"):
+            p = storage / name
+            p.write_bytes(b"data")
+            paths[name] = str(p)
+
+        with Session(engine) as session:
+            rec = SeriesModel(title="Doctor Who", tmdb_id=57243)
+            absb = SeriesModel(title="Doctor Who (2005)", tvdb_id=78804, tmdb_id=57243)
+            session.add(rec)
+            session.add(absb)
+            session.flush()
+
+            session.add(
+                EpisodeModel(
+                    series_id=rec.id,
+                    season_number=1,
+                    episode_number=1,
+                    title="Rose",
+                    file_path=paths["r.mkv"],
+                    resolution="720x576",
+                    codec_video="x264",
+                    file_size_bytes=100,
+                )
+            )
+            session.add(
+                EpisodeModel(
+                    series_id=absb.id,
+                    season_number=1,
+                    episode_number=1,
+                    title="Rose",
+                    file_path=paths["a1.mkv"],
+                    resolution="1920x1080",
+                    codec_video="x265",
+                    file_size_bytes=2_000_000_000,
+                )
+            )
+            session.add(
+                EpisodeModel(
+                    series_id=absb.id,
+                    season_number=1,
+                    episode_number=1,
+                    title="Rose",
+                    file_path=paths["a2.mkv"],
+                    resolution="3840x2160",
+                    codec_video="x265",
+                    file_size_bytes=4_000_000_000,
+                )
+            )
+            session.commit()
+
+            svc = SeriesMergeService(
+                session=session,
+                file_system=FileSystemAdapter(),
+                organizer=OrganizerService(),
+                renamer=RenamerService(),
+                duplicate_detector=DuplicateDetector(),
+                series_repo=SQLModelSeriesRepository(session),
+                episode_repo=SQLModelEpisodeRepository(session),
+                video_dir=video,
+            )
+            svc.merge(rec.id, absb.id)
+
+            eps = session.exec(
+                select(EpisodeModel).where(EpisodeModel.series_id == rec.id)
+            ).all()
+            assert len(eps) == 1
+            assert Path(eps[0].file_path).name == "a2.mkv"
