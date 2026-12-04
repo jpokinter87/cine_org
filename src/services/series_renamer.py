@@ -158,9 +158,8 @@ class SeriesRenamer:
                     if not season_re.match(season_dir.name):
                         continue
                     series_dir = season_dir.parent
-                    if (
-                        series_dir.name.lower() in structural_names
-                        or range_re.match(series_dir.name)
+                    if series_dir.name.lower() in structural_names or range_re.match(
+                        series_dir.name
                     ):
                         continue
                     candidates.add(series_dir)

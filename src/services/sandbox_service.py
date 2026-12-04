@@ -232,7 +232,9 @@ class SandboxService:
                 report.refused.append((path, "hors du sandbox"))
                 continue
             if path.is_symlink() or not path.is_file():
-                logger.error("Tentative de suppression non-fichier dans le sandbox : {}", path)
+                logger.error(
+                    "Tentative de suppression non-fichier dans le sandbox : {}", path
+                )
                 report.refused.append((path, "n'est pas un fichier régulier"))
                 continue
 
@@ -283,7 +285,11 @@ class SandboxService:
             if not self._is_inside_sandbox(path):
                 logger.error("Tentative de réinjection hors sandbox : {}", path)
                 continue
-            if path.is_symlink() or not path.is_file() or path.resolve() == self._sandbox_dir.resolve():
+            if (
+                path.is_symlink()
+                or not path.is_file()
+                or path.resolve() == self._sandbox_dir.resolve()
+            ):
                 logger.error("Tentative de réinjection non-fichier : {}", path)
                 continue
 

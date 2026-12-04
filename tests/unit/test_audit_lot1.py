@@ -84,7 +84,9 @@ class TestSandboxFailClosedAndParts:
         assert existing.read_bytes() == b"first"
         assert (sandbox / "orphans" / "Films" / "dup (1).mkv").read_bytes() == b"second"
 
-    def test_sandbox_auditor_does_not_mark_part2_replaced_by_part1(self, tmp_path: Path):
+    def test_sandbox_auditor_does_not_mark_part2_replaced_by_part1(
+        self, tmp_path: Path
+    ):
         engine = create_engine("sqlite:///:memory:")
         SQLModel.metadata.create_all(engine)
 
@@ -340,12 +342,7 @@ class TestLanHardening:
         settings.log_retention_count = 5
 
         sections = _build_field_data(settings)
-        api_fields = [
-            f
-            for s in sections
-            for f in s["fields"]
-            if f["type"] == "secret"
-        ]
+        api_fields = [f for s in sections for f in s["fields"] if f["type"] == "secret"]
         for field in api_fields:
             assert field["value"] == ""
             assert field["masked"].startswith("••••")
