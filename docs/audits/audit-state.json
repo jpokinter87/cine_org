@@ -1,0 +1,22 @@
+{
+  "rapport": "docs/audits/2026-12-04-audit-cineorg-gemini-par-claude.md",
+  "auteur": "gemini",
+  "auditeur": "claude-opus-5-5",
+  "sha_audite": "7f41fb7",
+  "sha_base": "1a5214d",
+  "round": 1,
+  "constats": {
+    "C1": {"gravite": "critique", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "M1": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "M2": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "M3": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "M4": {"gravite": "majeur", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "m1": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "m2": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "m3": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "I1": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "I2": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "I3": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "ouvert"},
+    "I4": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "ouvert"}
+  }
+}

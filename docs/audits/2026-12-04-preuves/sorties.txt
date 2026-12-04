@@ -1,0 +1,54 @@
+# Sorties brutes — HEAD 7f41fb7 — 2026-12-04T22:29:45+01:00
+
+## test_n1_crossseed_purge.py
+E       AssertionError: ['/tmp/pytest-of-jp/pytest-361/test_cross_seed_purge0/downloads/Film.mkv', '/tmp/pytest-of-jp/pytest-361/test_cross_seed_purge0/downloads/Film.mkv']
+1 failed, 1 warning in 0.16s
+
+## test_n2_ssh_command_quote.py
+remote_cmd = 'env DISPLAY=:0 echo' -- '/media/Films/L'"'"'Été (2020).mkv'
+rc = 127 stderr = sh: 1: env DISPLAY=:0 echo: not found
+1 failed in 0.31s
+
+## test_n3_merge_duplicate_episode.py
+E       sqlite3.IntegrityError: FOREIGN KEY constraint failed
+E       sqlalchemy.exc.IntegrityError: (sqlite3.IntegrityError) FOREIGN KEY constraint failed
+1 failed in 0.31s
+
+## test_n4_dryrun_touches_web_queue.py
+réutilisation du VideoFile : True
+exception cleanup : IntegrityError
+pending restants : [2] — pending web id : 1
+E       AssertionError: la validation web a été supprimée par le dry-run
+1 failed in 0.15s
+
+## test_n6_keep_new_sandboxes_whole_subdivision.py
+existing_dir = /tmp/pytest-of-jp/pytest-365/test_keep_new_only_sandboxes_t0/video/Films/Comédie/D
+restés en storage : []
+partis au sandbox : ['Dikkenek (2006) FR AC3 x264 1080p.mkv', 'Le Dernier Métro (1980) FR AC3 x264 720p.mkv', 'Le Dîner de cons (1998) FR AC3 x264 1080p.mkv']
+symlinks restants : dossier supprimé
+E       AssertionError: seul le doublon devait partir au sandbox
+1 failed in 0.20s
+
+## n2b_uow_fk_probe.py
+fk: (1,)
+delete part+movie: IntegrityError (sqlite3.IntegrityError) FOREIGN KEY constraint failed
+delete movie avec partie: IntegrityError (sqlite3.IntegrityError) FOREIGN KEY constraint failed
+
+## n5_genre_folder_shift.py (base 1a5214d vs HEAD, base de prod en lecture seule)
+films changeant de dossier : 249 / 5898
+  Comédie dramatique     -> Comédie                117
+  Policier               -> Comédie                61
+  Thriller               -> Comédie                23
+  Comédie dramatique     -> Films pour enfants     17
+  Comédie dramatique     -> Thriller               7
+  Guerre & espionnage    -> Comédie                7
+  Drame                  -> Comédie                6
+  Historique             -> Comédie                4
+  Documentaire           -> Comédie                3
+  Western                -> Comédie                3
+  Drame                  -> Films pour enfants     1
+  ex: ('Drame', 'Mystère', 'Comédie') Comédie dramatique -> Thriller
+  ex: ('Documentaire', 'Comédie') Documentaire -> Comédie
+  ex: ('Comédie', 'Thriller', 'Crime', 'Mystère') Thriller -> Comédie
+  ex: ('Comédie', 'Crime') Policier -> Comédie
+  ex: ('Comédie', 'Crime') Policier -> Comédie
