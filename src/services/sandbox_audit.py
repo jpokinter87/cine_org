@@ -86,6 +86,7 @@ class SandboxAuditor:
         from src.infrastructure.persistence.models import (
             EpisodeModel,
             MovieModel,
+            MoviePartModel,
             SeriesModel,
         )
 
@@ -102,12 +103,26 @@ class SandboxAuditor:
                 (ep.season_number, ep.episode_number, end, ep.file_path)
             )
 
-        movies: dict[str, list[tuple[Optional[int], str]]] = {}
+        movies: dict[str, list[tuple[Optional[int], int, str]]] = {}
+        movies_by_id: dict[int, tuple[str, Optional[int]]] = {}
         for movie in self._session.exec(select(MovieModel)).all():
+            if movie.id is not None:
+                movies_by_id[movie.id] = (movie.title, movie.year)
             if not movie.file_path:
                 continue
             movies.setdefault(_normalize_title(movie.title), []).append(
-                (movie.year, movie.file_path)
+                (movie.year, 1, movie.file_path)
+            )
+
+        for part in self._session.exec(select(MoviePartModel)).all():
+            if not part.file_path:
+                continue
+            movie_info = movies_by_id.get(part.movie_id)
+            if not movie_info:
+                continue
+            m_title, m_year = movie_info
+            movies.setdefault(_normalize_title(m_title), []).append(
+                (m_year, part.part_number, part.file_path)
             )
 
         self._episodes = episodes
@@ -178,8 +193,24 @@ class SandboxAuditor:
         title = info.get("title")
         year = info.get("year")
         if title and info.get("type") == "movie" and isinstance(year, int):
-            return ("movie", str(title), year)
+            part_num = self._extract_movie_part(path.name, info)
+            return ("movie", str(title), year, part_num)
 
+        return None
+
+    @staticmethod
+    def _extract_movie_part(filename: str, guessit_info: dict) -> Optional[int]:
+        """Extrait un numéro de partie (Partie 2, CD2, Part 2) sur un film."""
+        m = re.search(
+            r"(?:^|[\s._\-(])(?:partie|part|pt|cd|disc|disk)\s*(\d{1,2})(?:[\s._\-)]|$)",
+            filename,
+            re.IGNORECASE,
+        )
+        if m:
+            return int(m.group(1))
+        part = guessit_info.get("part") or guessit_info.get("cd")
+        if isinstance(part, int):
+            return part
         return None
 
     def _series_title(self, path: Path) -> str:
@@ -211,30 +242,41 @@ class SandboxAuditor:
                 if ep_season != season:
                     continue
                 if ep_first <= first and ep_last >= last:
-                    resolved = self._living_file(file_path)
+                    resolved = self._living_file(file_path, source_path=path)
                     if resolved is not None:
                         return resolved
             return None
 
-        _, title, year = identified
+        _, title, year, part_num = identified
+        expected_part = part_num or 1
         candidates = (self._movies or {}).get(_normalize_title(title), [])
-        for movie_year, file_path in candidates:
+        for movie_year, movie_part, file_path in candidates:
             if year is not None and movie_year is not None and movie_year != year:
                 continue
-            resolved = self._living_file(file_path)
+            if movie_part != expected_part:
+                continue
+            resolved = self._living_file(file_path, source_path=path)
             if resolved is not None:
                 return resolved
         return None
 
-    def _living_file(self, file_path: str) -> Optional[Path]:
+    def _living_file(
+        self, file_path: str, source_path: Optional[Path] = None
+    ) -> Optional[Path]:
         """Retourne le chemin s'il désigne un fichier vivant hors sandbox."""
         candidate = Path(file_path)
         try:
-            candidate.relative_to(self._sandbox_dir)
+            candidate.resolve().relative_to(self._sandbox_dir.resolve())
             return None  # la fiche pointe dans le sandbox : pas un remplaçant
         except ValueError:
             pass
         if not candidate.exists():
             logger.debug("Remplaçant déclaré mais absent du disque : {}", candidate)
             return None
+        if source_path is not None:
+            try:
+                if candidate.resolve() == source_path.resolve():
+                    return None
+            except OSError:
+                pass
         return candidate

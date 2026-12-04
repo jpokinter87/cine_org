@@ -32,12 +32,21 @@ class DelugeTorrentClient(ITorrentClient):
         )
 
     def _call(self, method: str, *args: Any) -> Any:
+        rpc = None
         try:
             rpc = self._rpc_factory()
             rpc.connect()
             return rpc.call(method, *args)
         except Exception as e:
             raise TorrentClientUnavailable(f"Deluge injoignable : {e}") from e
+        finally:
+            if rpc is not None:
+                disconnect = getattr(rpc, "disconnect", None)
+                if callable(disconnect):
+                    try:
+                        disconnect()
+                    except Exception:
+                        pass
 
     def list_torrents(self) -> list[TorrentInfo]:
         status = self._call(

@@ -6,7 +6,11 @@ Supporte les lectures simultanées sur différents profils.
 
 import html
 import mimetypes
+import os
+import re
+import shlex
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -36,7 +40,28 @@ def _resolve_video_path(file_path: str | None) -> Path | None:
     path = Path(file_path)
     if path.is_symlink():
         path = path.resolve()
-    return path if path.exists() else None
+    return path if path.is_file() else None
+
+
+_SSH_USER_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
+_SSH_HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.-]*$")
+_VALID_ENTITY_TYPES = frozenset({"movie", "episode", "movie-part", "movies", "episodes", "movie-parts"})
+
+
+def _prune_active_players() -> None:
+    """Nettoie les processus terminés et ferme leurs pipes pour éviter les zombies/fuites FD."""
+    finished = [
+        pid
+        for pid, (proc, _is_remote, _name) in list(_active_players.items())
+        if proc is not None and proc.poll() is not None
+    ]
+    for pid in finished:
+        entry = _active_players.pop(pid, None)
+        if entry and entry[0] is not None and entry[0].stderr is not None:
+            try:
+                entry[0].stderr.close()
+            except OSError:
+                pass
 
 
 # Stockage des processus en cours pour suivi (PID → (Popen|None, is_remote, profile_name))
@@ -68,8 +93,9 @@ def _map_path(local_path: Path, profile: dict) -> str:
 
 def _launch_local(command: str, file_path: Path) -> subprocess.Popen:
     """Lance le lecteur en local."""
+    _prune_active_players()
     return subprocess.Popen(
-        [command, str(file_path)],
+        [command, "--", str(file_path)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -77,23 +103,52 @@ def _launch_local(command: str, file_path: Path) -> subprocess.Popen:
 
 def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
     """Lance le lecteur sur une machine distante via SSH."""
+    _prune_active_players()
+    ssh_user = (profile.get("ssh_user") or "").strip()
+    ssh_host = (profile.get("ssh_host") or "").strip()
+    if not _SSH_USER_RE.match(ssh_user) or not _SSH_HOST_RE.match(ssh_host):
+        raise ValueError("Paramètres SSH invalides (ssh_user ou ssh_host)")
     mapped = _map_path(file_path, profile)
-    user_host = f"{profile['ssh_user']}@{profile['ssh_host']}"
+    user_host = f"{ssh_user}@{ssh_host}"
     remote_prefix = profile.get("remote_path_prefix") or ""
     if remote_prefix.startswith("\\\\"):
         # Windows : SCP du chemin dans le fichier queue lu par mpv_watcher.ps1
         # (SSH echo corrompt les accents, SCP préserve l'UTF-8)
-        tmp = Path("/tmp/mpv_queue.txt")
-        tmp.write_text(mapped, encoding="utf-8")
-        return subprocess.Popen(
-            ["scp", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes",
-             str(tmp), f"{user_host}:C:/Apps/mpv_queue.txt"],
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", prefix="cineorg_mpv_", suffix=".txt", delete=False
+        ) as f:
+            f.write(mapped)
+            tmp_path = Path(f.name)
+        proc = subprocess.Popen(
+            [
+                "scp",
+                "-o",
+                "ConnectTimeout=5",
+                "-o",
+                "BatchMode=yes",
+                "--",
+                str(tmp_path),
+                f"{user_host}:C:/Apps/mpv_queue.txt",
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
-    remote_cmd = f'{profile["command"]} "{mapped}"'
+        # Attacher le fichier temporaire au process pour suppression au nettoyage
+        proc._cineorg_tmp_file = tmp_path  # type: ignore[attr-defined]
+        return proc
+    cmd = (profile.get("command") or "mpv").strip()
+    remote_cmd = f"{shlex.quote(cmd)} -- {shlex.quote(mapped)}"
     return subprocess.Popen(
-        ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", user_host, remote_cmd],
+        [
+            "ssh",
+            "-o",
+            "ConnectTimeout=5",
+            "-o",
+            "BatchMode=yes",
+            "--",
+            user_host,
+            remote_cmd,
+        ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
@@ -281,12 +336,13 @@ def _playing_html(
     pid: int, entity_type: str, entity_id: int, profile_name: str = ""
 ) -> str:
     """Fragment HTML avec polling status pendant la lecture."""
+    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movie"
     label = "Lecture en cours…"
     if profile_name:
         label = f"Lecture en cours… ({html.escape(profile_name)})"
     return (
         f'<span class="play-launched"'
-        f' hx-get="/library/play-status/{pid}?entity_type={entity_type}'
+        f' hx-get="/library/play-status/{pid}?entity_type={safe_type}'
         f'&entity_id={entity_id}"'
         f' hx-trigger="load delay:2s"'
         f' hx-swap="outerHTML">'
@@ -296,13 +352,14 @@ def _playing_html(
 
 def _error_html(message: str, entity_type: str, entity_id: int) -> str:
     """Fragment HTML pour erreur de lecture (SSH échoué, etc.)."""
+    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movie"
     return (
         f'<span class="play-error"'
-        f' hx-get="/library/play-status/0?entity_type={entity_type}'
+        f' hx-get="/library/play-status/0?entity_type={safe_type}'
         f'&entity_id={entity_id}"'
         f' hx-trigger="load delay:4s"'
         f' hx-swap="outerHTML">'
-        f"{message}</span>"
+        f"{html.escape(message)}</span>"
     )
 
 
@@ -311,13 +368,14 @@ async def play_status(
     request: Request, pid: int, entity_type: str = "", entity_id: int = 0
 ):
     """Verifie si le lecteur tourne encore ; sinon retourne le bouton Visionner."""
+    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movie"
     if pid == 0:
         # PID 0 = erreur affichée temporairement, restaurer le bouton
-        return HTMLResponse(_play_button_html(entity_type, entity_id))
+        return HTMLResponse(_play_button_html(safe_type, entity_id))
 
     entry = _active_players.get(pid)
     if not entry:
-        return HTMLResponse(_play_button_html(entity_type, entity_id))
+        return HTMLResponse(_play_button_html(safe_type, entity_id))
 
     proc, is_remote, profile_name = entry
 
@@ -327,22 +385,32 @@ async def play_status(
         error = _dunehd_errors.pop(pid, None)
         if error:
             return HTMLResponse(
-                _error_html(f"DuneHD : {error}", entity_type, entity_id)
+                _error_html(f"DuneHD : {error}", safe_type, entity_id)
             )
-        return HTMLResponse(_play_button_html(entity_type, entity_id))
+        return HTMLResponse(_play_button_html(safe_type, entity_id))
 
     if proc.poll() is None:
         # Processus encore vivant — continuer le polling
-        return HTMLResponse(_playing_html(pid, entity_type, entity_id, profile_name))
+        return HTMLResponse(_playing_html(pid, safe_type, entity_id, profile_name))
 
     # Processus terminé — nettoyer
     _active_players.pop(pid, None)
+    tmp_file = getattr(proc, "_cineorg_tmp_file", None)
+    if tmp_file is not None:
+        try:
+            os.unlink(tmp_file)
+        except OSError:
+            pass
 
     # Vérifier les erreurs SSH
-    if is_remote and proc.returncode != 0:
-        stderr_output = ""
-        if proc.stderr:
+    stderr_output = ""
+    if proc.stderr:
+        try:
             stderr_output = proc.stderr.read().decode("utf-8", errors="replace").strip()
+        finally:
+            proc.stderr.close()
+
+    if is_remote and proc.returncode != 0:
         if "Connection refused" in stderr_output or "Connection timed out" in stderr_output:
             msg = "Connexion SSH refusée"
         elif "Permission denied" in stderr_output:
@@ -351,9 +419,9 @@ async def play_status(
             msg = "Hôte SSH introuvable"
         else:
             msg = f"Erreur lecture (code {proc.returncode})"
-        return HTMLResponse(_error_html(msg, entity_type, entity_id))
+        return HTMLResponse(_error_html(msg, safe_type, entity_id))
 
-    return HTMLResponse(_play_button_html(entity_type, entity_id))
+    return HTMLResponse(_play_button_html(safe_type, entity_id))
 
 
 @router.post("/movies/{movie_id}/play")

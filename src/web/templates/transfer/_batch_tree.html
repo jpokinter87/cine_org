@@ -65,7 +65,9 @@
         {% endif %}
         {% if item.pending_id %}
         <button class="tree-leaf-sendback"
-                onclick="showSendbackDialog('{{ item.pending_id }}', '{{ item.new_filename|e }}')"
+                data-pending-id="{{ item.pending_id }}"
+                data-filename="{{ item.new_filename }}"
+                onclick="showSendbackDialog(this.dataset.pendingId, this.dataset.filename)"
                 title="Renvoyer en validation">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
                 <polyline points="1 4 1 10 7 10"/>

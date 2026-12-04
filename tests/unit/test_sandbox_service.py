@@ -110,12 +110,20 @@ class TestListSandboxed:
 class TestDeleteFiles:
     """Tests pour delete_files()."""
 
-    def test_delete_and_cleanup_empty_dirs(self, service, dirs):
-        """Supprime les fichiers et nettoie les répertoires vides."""
+    def test_delete_and_cleanup_empty_dirs(self, dirs):
+        """Supprime les fichiers confirmés remplacés et nettoie les répertoires vides."""
+        from src.services.sandbox_audit import REPLACED
+
+        svc = SandboxService(
+            sandbox_dir=dirs["sandbox"],
+            storage_dir=dirs["storage"],
+            downloads_dir=dirs["downloads"],
+            auditor=_AuditeurFactice({"film.mkv": REPLACED}),
+        )
         orphans_dir = dirs["sandbox"] / "orphans"
         f = _create_file(orphans_dir / "Films" / "Action" / "film.mkv")
 
-        report = service.delete_files([f])
+        report = svc.delete_files([f])
 
         assert report.deleted == 1
         assert not f.exists()
@@ -303,18 +311,26 @@ class TestSuppressionVerifiee:
 class TestNettoyageRepertoiresVides:
     """Après une purge, aucune arborescence vide ne doit subsister."""
 
-    def test_parent_commun_vide_par_plusieurs_sous_dossiers(self, service, dirs):
+    def test_parent_commun_vide_par_plusieurs_sous_dossiers(self, dirs):
         """Deux dossiers frères vidés : leur parent doit disparaître aussi.
 
         Régression : le parent était marqué « déjà examiné » lors du premier
         fichier, alors qu'il n'était pas encore vide — il n'était donc jamais
         réexaminé une fois le second dossier vidé.
         """
+        from src.services.sandbox_audit import REPLACED
+
+        svc = SandboxService(
+            sandbox_dir=dirs["sandbox"],
+            storage_dir=dirs["storage"],
+            downloads_dir=dirs["downloads"],
+            auditor=_AuditeurFactice({"ep01.mkv": REPLACED}),
+        )
         base = dirs["sandbox"] / "Series" / "Animation" / "S" / "Star Wars"
         f1 = _create_file(base / "Saison 1" / "ep01.mkv")
         f2 = _create_file(base / "Saison 2" / "ep01.mkv")
 
-        service.delete_files([f1, f2])
+        svc.delete_files([f1, f2])
 
         assert not (base / "Saison 1").exists()
         assert not (base / "Saison 2").exists()
@@ -322,13 +338,21 @@ class TestNettoyageRepertoiresVides:
         assert not (dirs["sandbox"] / "Series" / "Animation" / "S").exists()
         assert not (dirs["sandbox"] / "Series" / "Animation").exists()
 
-    def test_parent_conserve_si_encore_occupe(self, service, dirs):
+    def test_parent_conserve_si_encore_occupe(self, dirs):
         """Un dossier qui contient encore un fichier doit être conservé."""
+        from src.services.sandbox_audit import REPLACED
+
+        svc = SandboxService(
+            sandbox_dir=dirs["sandbox"],
+            storage_dir=dirs["storage"],
+            downloads_dir=dirs["downloads"],
+            auditor=_AuditeurFactice({"ep01.mkv": REPLACED}),
+        )
         base = dirs["sandbox"] / "Series" / "Show"
         f1 = _create_file(base / "Saison 1" / "ep01.mkv")
         _create_file(base / "Saison 2" / "ep02.mkv")
 
-        service.delete_files([f1])
+        svc.delete_files([f1])
 
         assert not (base / "Saison 1").exists()
         assert (base / "Saison 2").exists()

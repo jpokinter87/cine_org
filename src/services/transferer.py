@@ -255,10 +255,9 @@ class TransfererService:
         if not self._fs.atomic_move(source, destination):
             return TransferResult(success=False, error="Deplacement atomique echoue")
 
-        # Etape 2b: Hardlink pour seeding BitTorrent
-        self._create_seeding_hardlink(original_source, destination)
-
-        # Etape 3: Creation du symlink (avec rollback si erreur)
+        # Etape 3: Creation du symlink AVANT le hardlink de seeding
+        # (si le hardlink etait cree avant, atomic_move(destination, source) en rollback
+        # serait un no-op POSIX sur deux liens du meme inode et laisserait destination + HardlinkModel)
         symlink_path = None
         if create_symlink:
             try:
@@ -275,6 +274,9 @@ class TransfererService:
                 except Exception:
                     pass  # Le rollback peut echouer, on log l'erreur principale
                 return TransferResult(success=False, error=str(e))
+
+        # Etape 4: Hardlink pour seeding BitTorrent (uniquement apres succes du transfert complet)
+        self._create_seeding_hardlink(original_source, destination)
 
         return TransferResult(
             success=True,
@@ -399,9 +401,13 @@ class TransfererService:
         # Creer les repertoires parents
         symlink_path.parent.mkdir(parents=True, exist_ok=True)
 
-        # Supprimer le symlink existant s'il y en a un
-        if symlink_path.exists() or symlink_path.is_symlink():
+        # Supprimer le symlink existant s'il y en a un (jamais un fichier regulier ou repertoire)
+        if symlink_path.is_symlink():
             symlink_path.unlink()
+        elif symlink_path.exists():
+            raise FileExistsError(
+                f"Impossible de creer le symlink : un fichier ou dossier existe deja a {symlink_path}"
+            )
 
         # Creer le symlink avec un chemin absolu vers la cible
         symlink_path.symlink_to(target_path.resolve())

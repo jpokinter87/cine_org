@@ -137,7 +137,7 @@
         function tooltipHtml(files) {
             if (!files || files.length === 0) return '';
             return '<div class="result-tooltip">' +
-                files.map(function(f) { return '<div class="tooltip-file">' + f + '</div>'; }).join('') +
+                files.map(function(f) { return '<div class="tooltip-file">' + escapeHtml(f) + '</div>'; }).join('') +
                 '</div>';
         }
 

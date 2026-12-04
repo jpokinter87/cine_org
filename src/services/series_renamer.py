@@ -13,6 +13,8 @@ conserve l'inode, donc le hardlink reste valide.
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -134,12 +136,34 @@ class SeriesRenamer:
         seront simplement renommés à l'intérieur.
         """
         wanted = _series_folder_name(series)
+        season_re = re.compile(r"^(?:saison|season)\s*\d+", re.IGNORECASE)
+        structural_names = {
+            "tv",
+            "animation",
+            "mangas",
+            "manga",
+            "series",
+            "séries",
+            "documentaires",
+            "series documentaires",
+            "séries documentaires",
+        }
+        range_re = re.compile(r"^[A-Za-z0-9]{1,2}(?:-[A-Za-z0-9]{1,2})?$")
         candidates: set[Path] = set()
         for ep in episodes:
             for raw in (ep.file_path, ep.symlink_path):
                 if raw:
                     # .../<Série>/<Saison XX>/<fichier>
-                    candidates.add(Path(raw).parent.parent)
+                    season_dir = Path(raw).parent
+                    if not season_re.match(season_dir.name):
+                        continue
+                    series_dir = season_dir.parent
+                    if (
+                        series_dir.name.lower() in structural_names
+                        or range_re.match(series_dir.name)
+                    ):
+                        continue
+                    candidates.add(series_dir)
 
         moves: dict[Path, Path] = {}
         for old_dir in candidates:
@@ -224,7 +248,19 @@ class SeriesRenamer:
         )
         final = self._relocate(original, moves, season_folder).with_name(new_name)
 
-        if final == original:
+        original_symlink = Path(episode.symlink_path) if episode.symlink_path else None
+        current_symlink = (
+            self._relocate(original_symlink, moves)
+            if original_symlink is not None
+            else None
+        )
+        final_symlink = (
+            self._relocate(original_symlink, moves, season_folder).with_name(new_name)
+            if original_symlink is not None
+            else None
+        )
+
+        if final == original and final_symlink == original_symlink:
             return EpisodeRenameOutcome(
                 episode_id=episode.id,
                 status="already_canonical",
@@ -249,28 +285,24 @@ class SeriesRenamer:
                 new_name=new_name,
             )
 
-        current_symlink = (
-            self._relocate(Path(episode.symlink_path), moves)
-            if episode.symlink_path
-            else None
-        )
-        final_symlink = (
-            self._relocate(Path(episode.symlink_path), moves, season_folder).with_name(
-                new_name
-            )
-            if episode.symlink_path
-            else None
-        )
-
         try:
             if final != current:
                 final.parent.mkdir(parents=True, exist_ok=True)
                 current.rename(final)
             if final_symlink is not None:
-                if current_symlink.is_symlink() or current_symlink.exists():
-                    current_symlink.unlink()
                 final_symlink.parent.mkdir(parents=True, exist_ok=True)
-                final_symlink.symlink_to(final)
+                # Remplacement atomique du symlink (évite la perte en cas de collision)
+                tmp_link = final_symlink.with_name(f".{final_symlink.name}.tmp")
+                if tmp_link.is_symlink():
+                    tmp_link.unlink()
+                tmp_link.symlink_to(final)
+                os.replace(tmp_link, final_symlink)
+                if (
+                    current_symlink is not None
+                    and current_symlink != final_symlink
+                    and current_symlink.is_symlink()
+                ):
+                    current_symlink.unlink()
                 episode.symlink_path = str(final_symlink)
             episode.file_path = str(final)
             self._session.add(episode)
@@ -279,6 +311,7 @@ class SeriesRenamer:
             if current_symlink is not None:
                 self._prune_empty_dir(current_symlink.parent)
         except OSError as e:
+            self._session.rollback()
             logger.error("Renommage échoué pour l'épisode {} : {}", episode.id, e)
             return EpisodeRenameOutcome(
                 episode_id=episode.id,

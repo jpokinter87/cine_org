@@ -115,6 +115,13 @@ class SandboxService:
 
             dest = self._orphans_dir / relative
             dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists() or dest.is_symlink():
+                stem = dest.stem
+                suffix = dest.suffix
+                counter = 1
+                while dest.exists() or dest.is_symlink():
+                    dest = dest.parent / f"{stem} ({counter}){suffix}"
+                    counter += 1
             shutil.move(str(src), str(dest))
             moved += 1
             logger.info("Sandboxé : {} → {}", src, dest)
@@ -217,33 +224,38 @@ class SandboxService:
         for index, path in enumerate(paths, start=1):
             if on_progress:
                 on_progress(index, total, path.name)
-            if not path.exists():
+            if not path.exists() and not path.is_symlink():
                 logger.warning("Fichier déjà absent : {}", path)
                 continue
             if not self._is_inside_sandbox(path):
                 logger.error("Tentative de suppression hors sandbox : {}", path)
                 report.refused.append((path, "hors du sandbox"))
                 continue
+            if path.is_symlink() or not path.is_file():
+                logger.error("Tentative de suppression non-fichier dans le sandbox : {}", path)
+                report.refused.append((path, "n'est pas un fichier régulier"))
+                continue
 
             audit = self._audit(path)
-            if audit is not None:
-                if audit.status == MISSING:
-                    logger.warning(
-                        "Suppression refusée (aucun remplaçant en bibliothèque) : {}",
-                        path,
-                    )
-                    report.refused.append((path, "aucun remplaçant en bibliothèque"))
-                    continue
-                if audit.status == UNKNOWN and not allow_unknown:
-                    logger.info("Suppression refusée (statut indéterminé) : {}", path)
-                    report.refused.append((path, "statut indéterminé"))
-                    continue
-                if audit.status not in (REPLACED, UNKNOWN):
-                    report.refused.append((path, f"statut {audit.status}"))
-                    continue
-                gain = audit.reclaimable_bytes
-            else:
-                gain = path.stat().st_size
+            if audit is None:
+                logger.warning("Suppression refusée (audit indisponible) : {}", path)
+                report.refused.append((path, "audit impossible"))
+                continue
+            if audit.status == MISSING:
+                logger.warning(
+                    "Suppression refusée (aucun remplaçant en bibliothèque) : {}",
+                    path,
+                )
+                report.refused.append((path, "aucun remplaçant en bibliothèque"))
+                continue
+            if audit.status == UNKNOWN and not allow_unknown:
+                logger.info("Suppression refusée (statut indéterminé) : {}", path)
+                report.refused.append((path, "statut indéterminé"))
+                continue
+            if audit.status not in (REPLACED, UNKNOWN):
+                report.refused.append((path, f"statut {audit.status}"))
+                continue
+            gain = audit.reclaimable_bytes
 
             path.unlink()
             report.deleted += 1
@@ -271,6 +283,9 @@ class SandboxService:
             if not self._is_inside_sandbox(path):
                 logger.error("Tentative de réinjection hors sandbox : {}", path)
                 continue
+            if path.is_symlink() or not path.is_file() or path.resolve() == self._sandbox_dir.resolve():
+                logger.error("Tentative de réinjection non-fichier : {}", path)
+                continue
 
             # Conserver le sous-répertoire de type (Films/ ou Series/) pour
             # que le scan workflow détecte correctement le type de contenu
@@ -279,7 +294,11 @@ class SandboxService:
                 # Premier segment = Films, Series, Documentaires...
                 type_dir = relative.parts[0] if relative.parts else ""
             except ValueError:
-                type_dir = ""
+                try:
+                    relative = path.relative_to(self._sandbox_dir)
+                    type_dir = relative.parts[0] if len(relative.parts) > 1 else ""
+                except ValueError:
+                    type_dir = ""
 
             if type_dir:
                 dest_dir = self._downloads_dir / type_dir
@@ -301,7 +320,7 @@ class SandboxService:
             reinjected += 1
             logger.info("Réinjecté : {} → {}", path, dest)
 
-        self._cleanup_empty_parents(paths, root=self._orphans_dir)
+        self._cleanup_empty_parents(paths, root=self._sandbox_dir)
         return reinjected
 
     def _is_inside_sandbox(self, path: Path) -> bool:

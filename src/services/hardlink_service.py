@@ -7,6 +7,7 @@ statistiques et listing.
 """
 
 import os
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -24,10 +25,40 @@ from src.core.ports.torrent_client import (
 from src.infrastructure.persistence.database import get_engine
 from src.infrastructure.persistence.models import HardlinkModel
 
+# Extensions autorisées lors du nettoyage automatique des résidus non-vidéo
+# (évite d'effacer des téléchargements en cours .part/.!qB ou des archives)
+_RESIDUAL_EXTENSIONS = frozenset(
+    {
+        ".nfo",
+        ".txt",
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".sfv",
+        ".srr",
+        ".srs",
+        ".srt",
+        ".sub",
+        ".idx",
+        ".ass",
+        ".ssa",
+        ".url",
+    }
+)
+
 
 def _norm(path) -> str:
-    """Chemin normalisé pour comparer les chemins Deluge et ceux de la base."""
-    return os.path.normpath(str(path))
+    """Chemin normalisé (NFC + normpath) pour comparer Deluge et la base."""
+    return unicodedata.normalize("NFC", os.path.normpath(str(path)))
+
+
+def _inode_key(path: Path) -> Optional[tuple[int, int]]:
+    """Retourne (st_dev, st_ino) si le chemin existe sur disque, sinon None."""
+    try:
+        st = path.lstat()
+        return (st.st_dev, st.st_ino)
+    except OSError:
+        return None
 
 
 @dataclass
@@ -124,46 +155,71 @@ class HardlinkService:
         dry_run: bool,
     ) -> None:
         """Retire, reporte ou bloque chaque torrent concerné par une entrée expirée."""
-        by_file = {_norm(f): t for t in torrents for f in t.files}
-        tracked = {_norm(h.download_path): h for h in all_hardlinks}
+        by_file: dict[str, list[TorrentInfo]] = {}
+        by_inode: dict[tuple[int, int], list[TorrentInfo]] = {}
+        for t in torrents:
+            for f in t.files:
+                by_file.setdefault(_norm(f), []).append(t)
+                ino = _inode_key(f)
+                if ino is not None:
+                    by_inode.setdefault(ino, []).append(t)
+
+        tracked: dict[str, list[HardlinkModel]] = {}
+        for h in all_hardlinks:
+            tracked.setdefault(_norm(h.download_path), []).append(h)
         expired_ids = {h.id for h in expired}
 
         handled: set[str] = set()
         for hardlink in expired:
-            torrent = by_file.get(_norm(hardlink.download_path))
-            if torrent is None:
+            matched_torrents = by_file.get(_norm(hardlink.download_path))
+            if not matched_torrents:
+                ino = _inode_key(Path(hardlink.download_path))
+                if ino is not None:
+                    matched_torrents = by_inode.get(ino)
+            if not matched_torrents:
                 self._unlink_entry(session, hardlink, result, dry_run)
-                continue
-            if torrent.id in handled:
-                continue
-            handled.add(torrent.id)
-
-            entries = [tracked[_norm(f)] for f in torrent.files if _norm(f) in tracked]
-            active = [h for h in entries if h.id not in expired_ids]
-            if active:
-                result.deferred.append((torrent.name, len(active)))
+                if not dry_run:
+                    session.commit()
                 continue
 
-            blockers = self._single_copies(torrent)
-            if blockers:
-                reason = "copie unique : " + ", ".join(blockers)
-                result.blocked.append((torrent.name, reason))
-                logger.warning("Torrent non retiré {} ({})", torrent.name, reason)
-                continue
-
-            if not dry_run:
-                try:
-                    self._torrent_client.remove(torrent.id)
-                except TorrentClientUnavailable as e:
-                    result.errors.append(f"{torrent.name}: {e}")
+            for torrent in matched_torrents:
+                if torrent.id in handled:
                     continue
-                for h in entries:
-                    session.delete(h)
-                logger.info("Torrent retiré avec ses données : {}", torrent.name)
+                handled.add(torrent.id)
 
-            result.removed_torrents.append(torrent.name)
-            result.freed_paths.extend(h.download_path for h in entries)
-            result.purged += len(entries)
+                entries: list[HardlinkModel] = []
+                seen_ids: set[int] = set()
+                for f in torrent.files:
+                    for h in tracked.get(_norm(f), ()):
+                        if h.id is not None and h.id not in seen_ids:
+                            seen_ids.add(h.id)
+                            entries.append(h)
+                active = [h for h in entries if h.id not in expired_ids]
+                if active:
+                    result.deferred.append((torrent.name, len(active)))
+                    continue
+
+                blockers = self._single_copies(torrent)
+                if blockers:
+                    reason = "copie unique : " + ", ".join(blockers)
+                    result.blocked.append((torrent.name, reason))
+                    logger.warning("Torrent non retiré {} ({})", torrent.name, reason)
+                    continue
+
+                if not dry_run:
+                    try:
+                        self._torrent_client.remove(torrent.id)
+                    except TorrentClientUnavailable as e:
+                        result.errors.append(f"{torrent.name}: {e}")
+                        continue
+                    for h in entries:
+                        session.delete(h)
+                    session.commit()
+                    logger.info("Torrent retiré avec ses données : {}", torrent.name)
+
+                result.removed_torrents.append(torrent.name)
+                result.freed_paths.extend(h.download_path for h in entries)
+                result.purged += len(entries)
 
     @staticmethod
     def _single_copies(torrent: TorrentInfo) -> list[str]:
@@ -175,13 +231,17 @@ class HardlinkService:
         """
         from src.utils.constants import VIDEO_EXTENSIONS
 
-        return [
-            path.name
-            for path in torrent.files
-            if path.suffix.lower() in VIDEO_EXTENSIONS
-            and path.exists()
-            and path.stat().st_nlink < 2
-        ]
+        blockers: list[str] = []
+        for path in torrent.files:
+            if path.suffix.lower() not in VIDEO_EXTENSIONS:
+                continue
+            try:
+                if path.exists() and path.stat().st_nlink < 2:
+                    blockers.append(path.name)
+            except OSError:
+                # Par précaution, un fichier vidéo illisible bloque le retrait
+                blockers.append(path.name)
+        return blockers
 
     def _unlink_entry(
         self,
@@ -192,6 +252,21 @@ class HardlinkService:
     ) -> None:
         """Supprime le hardlink downloads/ d'une entrée, ses résidus et l'entrée DB."""
         download_path = Path(hardlink.download_path)
+
+        # Vérifier qu'on ne supprime jamais l'unique copie physique sur disque
+        if download_path.exists() and not download_path.is_symlink():
+            try:
+                nlink = download_path.lstat().st_nlink
+            except OSError as e:
+                result.errors.append(f"{download_path.name}: {e}")
+                return
+            if nlink < 2:
+                reason = f"copie unique (st_nlink={nlink})"
+                result.blocked.append((download_path.name, reason))
+                logger.warning(
+                    "Hardlink non purgé {} ({})", download_path.name, reason
+                )
+                return
 
         if dry_run:
             result.freed_paths.append(hardlink.download_path)
@@ -294,14 +369,15 @@ class HardlinkService:
             return 0
 
         removed = 0
-        # Parcours profondeur d'abord : fichiers puis sous-dossiers vidés
+        # Parcours profondeur d'abord : seuls les résidus connus sont supprimés
         for entry in sorted(
             directory.rglob("*"), key=lambda p: len(p.parts), reverse=True
         ):
             try:
                 if entry.is_dir():
-                    entry.rmdir()
-                else:
+                    if not any(entry.iterdir()):
+                        entry.rmdir()
+                elif entry.suffix.lower() in _RESIDUAL_EXTENSIONS:
                     entry.unlink()
                     removed += 1
                     logger.debug("Résidu non-vidéo supprimé : {}", entry.name)

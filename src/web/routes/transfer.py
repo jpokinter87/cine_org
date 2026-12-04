@@ -1130,9 +1130,7 @@ async def _run_web_transfer(
                             )
                         else:
                             try:
-                                trash_dir = getattr(
-                                    settings, "trash_dir", Path("/tmp/cineorg_trash")
-                                )
+                                trash_dir = _get_trash_dir(settings)
                                 transferer.move_to_staging(existing_path, trash_dir)
                                 result = transferer.transfer_file(
                                     source,

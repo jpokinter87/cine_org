@@ -86,8 +86,8 @@
                                    id="field-{{ field.key }}"
                                    name="{{ field.key }}"
                                    class="config-input config-input-secret"
-                                   value="{{ form_data[field.key] if form_data else (field.value if field.is_set else '') }}"
-                                   placeholder="Non configurée"
+                                   value="{{ form_data[field.key] if form_data else (field.masked if field.is_set else '') }}"
+                                   placeholder="{{ 'Configurée — saisir pour remplacer' if field.is_set else 'Non configurée' }}"
                                    autocomplete="off">
                             <button type="button" class="config-secret-toggle" onclick="toggleSecret(this)" title="Afficher/masquer">
                                 <svg class="eye-open" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>

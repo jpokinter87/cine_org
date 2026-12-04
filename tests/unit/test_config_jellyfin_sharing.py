@@ -5,8 +5,14 @@ from pathlib import Path
 from src.config import Settings
 
 
-def test_jellyfin_sharing_defaults():
-    s = Settings()
+def test_jellyfin_sharing_defaults(monkeypatch):
+    for var in (
+        "CINEORG_JELLYFIN_URL",
+        "CINEORG_JELLYFIN_API_KEY",
+        "CINEORG_JELLYFIN_PARTAGE_DIR",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    s = Settings(_env_file=None)
     assert s.jellyfin_url == "http://localhost:8096"
     assert s.jellyfin_api_key is None
     assert s.jellyfin_partage_dir == Path("/media/Serveur/JellyfinLib/Partage")
