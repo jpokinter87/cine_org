@@ -72,7 +72,9 @@ async def _validate_manual_async(container) -> None:
     pending_list = service.list_pending()
 
     if not pending_list:
-        console.print("[yellow]Aucun fichier en attente de validation manuelle.[/yellow]")
+        console.print(
+            "[yellow]Aucun fichier en attente de validation manuelle.[/yellow]"
+        )
         return
 
     # Etape 1: Auto-validation par score, duree et episodes (delegue a auto_validator)
@@ -201,8 +203,10 @@ async def _validate_batch_async(container) -> None:
             await recompute_completeness_for_series(
                 comp_session, container.tvdb_client(), series_ids
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            from loguru import logger
+
+            logger.warning("Recalcul complétude post-transfert échoué : {}", exc)
         finally:
             comp_session.close()
 
