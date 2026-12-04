@@ -289,9 +289,10 @@ def _sandbox_existing(
     fichiers de cet épisode sont sandboxés au lieu du dossier entier.
     Pour les films, tout le dossier est déplacé (comportement original).
 
-    Retourne True si l'existant a pu être isolé dans le sandbox, False si
-    l'opération a été bloquée (garde-fou anti-subdivision / dossier multi-vidéos
-    ou chemin storage introuvable).
+    Retourne True si l'existant a pu être isolé dans le sandbox (ou s'il ne
+    contenait plus aucune cible vivante, ses symlinks cassés étant alors
+    nettoyés), False si l'opération a été bloquée par un garde-fou
+    (anti-subdivision, dossier multi-vidéos ou cible vivante non résolue).
     """
     sandbox_dir.mkdir(parents=True, exist_ok=True)
 
@@ -327,11 +328,57 @@ def _sandbox_existing(
     storage_path = _resolve_storage_path(existing_dir, storage_dir)
 
     if not storage_path or not storage_path.exists() or not storage_path.is_dir():
-        logger.warning(
-            "Sandbox: impossible de résoudre le chemin storage pour {}",
+        if not existing_dir.exists():
+            return True
+
+        # Distinguer un dossier protégé/non résolu contenant encore des cibles
+        # vivantes (subdivision rejetée, fichier hors storage_dir) d'un dossier
+        # ne contenant que des symlinks cassés (rien à protéger).
+        entries = list(existing_dir.rglob("*"))
+        has_live = any(
+            (item.is_symlink() and item.resolve().exists())
+            or (not item.is_symlink() and item.is_file())
+            for item in entries
+        )
+        if has_live:
+            logger.warning(
+                "Sandbox bloqué : {} contient des cibles vivantes non résolues vers storage",
+                existing_dir,
+            )
+            return False
+
+        if episode_key:
+            import re
+
+            pattern = re.compile(re.escape(episode_key), re.IGNORECASE)
+            for item in entries:
+                if item.is_symlink() and pattern.search(item.name):
+                    item.unlink()
+                    logger.info("Symlink cassé supprimé : {}", item)
+        else:
+            for item in entries:
+                if item.is_symlink():
+                    item.unlink()
+                    logger.info("Symlink cassé supprimé : {}", item)
+            # Nettoyer les sous-dossiers devenus vides puis existing_dir
+            for subdir in sorted(
+                (p for p in existing_dir.rglob("*") if p.is_dir()),
+                key=lambda p: len(p.parts),
+                reverse=True,
+            ):
+                try:
+                    subdir.rmdir()
+                except OSError:
+                    pass
+            try:
+                existing_dir.rmdir()
+            except OSError:
+                pass
+        logger.info(
+            "Sandbox : aucun fichier storage vivant pour {} — symlinks cassés nettoyés",
             existing_dir,
         )
-        return False
+        return True
 
     # Garde-fou critique : ne JAMAIS sandboxer un répertoire de subdivision
     if _is_subdivision_path(storage_path):

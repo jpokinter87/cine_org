@@ -253,3 +253,93 @@ class TestM5MinorSeriesMergeMultipleBetterAbsorbed:
             ).all()
             assert len(eps) == 1
             assert Path(eps[0].file_path).name == "a2.mkv"
+
+
+class TestM6MinorSandboxBrokenExisting:
+    """m6 : un existant sans fichier storage vivant ne doit pas bloquer le remplacement."""
+
+    def test_broken_movie_symlinks_are_cleaned_and_return_true(self, tmp_path: Path):
+        from src.web.routes.transfer import _sandbox_existing
+
+        storage, video, sandbox = (
+            tmp_path / "storage",
+            tmp_path / "video",
+            tmp_path / "sandbox",
+        )
+        storage.mkdir()
+        film_dir = video / "Films" / "Drame" / "Amour (2012)"
+        film_dir.mkdir(parents=True)
+        gone = storage / "Films" / "Drame" / "Amour (2012)" / "Amour (2012) FR.mkv"
+        broken = film_dir / gone.name
+        broken.symlink_to(gone)
+
+        assert _sandbox_existing(film_dir, sandbox, storage, video) is True
+        assert not broken.is_symlink()
+        assert not film_dir.exists()
+
+    def test_broken_series_episode_cleans_only_matching_episode(self, tmp_path: Path):
+        from src.web.routes.transfer import _sandbox_existing
+
+        storage, video, sandbox = (
+            tmp_path / "storage",
+            tmp_path / "video",
+            tmp_path / "sandbox",
+        )
+        storage.mkdir()
+        season_dir = video / "Series" / "Show (2020)" / "Saison 01"
+        season_dir.mkdir(parents=True)
+        ep1 = season_dir / "Show - S01E01.mkv"
+        ep2 = season_dir / "Show - S01E02.mkv"
+        ep1.symlink_to(storage / "missing_e01.mkv")
+        ep2.symlink_to(storage / "missing_e02.mkv")
+
+        assert (
+            _sandbox_existing(
+                season_dir.parent, sandbox, storage, video, episode_key="S01E02"
+            )
+            is True
+        )
+        assert not ep2.is_symlink()
+        assert ep1.is_symlink()
+
+    def test_subdivision_with_live_targets_still_blocked(self, tmp_path: Path):
+        from src.web.routes.transfer import _sandbox_existing
+
+        storage, video, sandbox = (
+            tmp_path / "storage",
+            tmp_path / "video",
+            tmp_path / "sandbox",
+        )
+        sub_s = storage / "Films" / "Comédie"
+        sub_v = video / "Films" / "Comédie"
+        for film in ("Film A (2001)", "Film B (2002)"):
+            (sub_s / film).mkdir(parents=True)
+            (sub_v / film).mkdir(parents=True)
+            target = sub_s / film / f"{film}.mkv"
+            target.write_bytes(b"live")
+            (sub_v / film / f"{film}.mkv").symlink_to(target)
+
+        assert _sandbox_existing(sub_v, sandbox, storage, video) is False
+        assert (sub_v / "Film A (2001)" / "Film A (2001).mkv").is_symlink()
+        assert (sub_v / "Film B (2002)" / "Film B (2002).mkv").is_symlink()
+
+    def test_live_target_outside_storage_still_blocked(self, tmp_path: Path):
+        from src.web.routes.transfer import _sandbox_existing
+
+        storage, video, sandbox, external = (
+            tmp_path / "storage",
+            tmp_path / "video",
+            tmp_path / "sandbox",
+            tmp_path / "external",
+        )
+        storage.mkdir()
+        external.mkdir()
+        ext_file = external / "Film (2020).mkv"
+        ext_file.write_bytes(b"live")
+        film_dir = video / "Films" / "Drame" / "Film (2020)"
+        film_dir.mkdir(parents=True)
+        link = film_dir / ext_file.name
+        link.symlink_to(ext_file)
+
+        assert _sandbox_existing(film_dir, sandbox, storage, video) is False
+        assert link.is_symlink()
