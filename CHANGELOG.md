@@ -1,3 +1,11 @@
+## v2.27.1 (2026-12-04)
+
+### Fix
+
+- **audit**: lot 3 — parsing, renamer, organizer, APIs, Jellyfin et maintenance
+- **audit**: lot 2 — persistance SQLite, sessions, workflow et multi-parties
+- **audit**: lot 1 — garde-fous anti-perte de données et durcissement LAN
+
 ## v2.27.0 (2026-11-02)
 
 ### Fix
