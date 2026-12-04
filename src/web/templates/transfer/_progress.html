@@ -79,6 +79,15 @@
         conflictZone.style.display = 'none';
     });
 
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     es.addEventListener('conflict', function(e) {
         const d = JSON.parse(e.data);
         msg.textContent = 'Conflit détecté — résolution requise';
@@ -91,13 +100,13 @@
         let html = '<div class="conflict-overlay active">';
         html += '<div class="conflict-card">';
         html += '<h3 class="conflict-title">Conflit détecté</h3>';
-        html += '<p class="conflict-subtitle">' + d.filename + '</p>';
+        html += '<p class="conflict-subtitle">' + esc(d.filename) + '</p>';
 
         // Type de conflit + raison de similarité
         let typeLabel = d.type === 'name_collision' ? 'Collision de nom' : 'Contenu similaire';
         html += '<div class="conflict-type-badge">' + typeLabel + '</div>';
         if (d.similarity_reason) {
-            html += '<p class="conflict-reason">' + d.similarity_reason + '</p>';
+            html += '<p class="conflict-reason">' + esc(d.similarity_reason) + '</p>';
         }
 
         // Scores qualité (si disponibles)
@@ -131,25 +140,25 @@
         html += '<div class="conflict-compare">';
         html += '<div class="conflict-compare-col">';
         html += '<div class="conflict-compare-header conflict-existing">Existant</div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Fichier</span><span class="conflict-value">' + d.existing_name + '</span></div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Taille</span><span class="conflict-value">' + d.existing_size + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Fichier</span><span class="conflict-value">' + esc(d.existing_name) + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Taille</span><span class="conflict-value">' + esc(d.existing_size) + '</span></div>';
         if (d.existing_file_count > 1) {
-            html += '<div class="conflict-compare-row"><span class="conflict-label">Fichiers</span><span class="conflict-value">' + d.existing_file_count + '</span></div>';
+            html += '<div class="conflict-compare-row"><span class="conflict-label">Fichiers</span><span class="conflict-value">' + esc(d.existing_file_count) + '</span></div>';
         }
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Résolution</span><span class="conflict-value">' + (d.existing_resolution || '?') + '</span></div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Vidéo</span><span class="conflict-value">' + (d.existing_video_codec || '?') + '</span></div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Audio</span><span class="conflict-value">' + (d.existing_audio_codec || '?') + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Résolution</span><span class="conflict-value">' + esc(d.existing_resolution || '?') + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Vidéo</span><span class="conflict-value">' + esc(d.existing_video_codec || '?') + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Audio</span><span class="conflict-value">' + esc(d.existing_audio_codec || '?') + '</span></div>';
         html += '</div>';
 
         html += '<div class="conflict-compare-vs">VS</div>';
 
         html += '<div class="conflict-compare-col">';
         html += '<div class="conflict-compare-header conflict-new">Nouveau</div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Fichier</span><span class="conflict-value">' + d.new_name + '</span></div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Taille</span><span class="conflict-value">' + d.new_size + '</span></div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Résolution</span><span class="conflict-value">' + (d.new_resolution || '?') + '</span></div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Vidéo</span><span class="conflict-value">' + (d.new_video_codec || '?') + '</span></div>';
-        html += '<div class="conflict-compare-row"><span class="conflict-label">Audio</span><span class="conflict-value">' + (d.new_audio_codec || '?') + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Fichier</span><span class="conflict-value">' + esc(d.new_name) + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Taille</span><span class="conflict-value">' + esc(d.new_size) + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Résolution</span><span class="conflict-value">' + esc(d.new_resolution || '?') + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Vidéo</span><span class="conflict-value">' + esc(d.new_video_codec || '?') + '</span></div>';
+        html += '<div class="conflict-compare-row"><span class="conflict-label">Audio</span><span class="conflict-value">' + esc(d.new_audio_codec || '?') + '</span></div>';
         html += '</div>';
         html += '</div>';
 
@@ -190,7 +199,7 @@
         function tooltipHtml(files) {
             if (!files || files.length === 0) return '';
             return '<div class="result-tooltip">' +
-                files.map(function(f) { return '<div class="tooltip-file">' + f + '</div>'; }).join('') +
+                files.map(function(f) { return '<div class="tooltip-file">' + esc(f) + '</div>'; }).join('') +
                 '</div>';
         }
 
@@ -235,13 +244,13 @@
                     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="14" height="14">' +
                     '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>' +
                     '<polyline points="14 2 14 8 20 8"/></svg> ' +
-                    item.name + '</div>';
+                    esc(item.name) + '</div>';
                 html += '<div class="detail-paths">';
                 html += '<div class="detail-path"><span class="detail-path-label">Storage</span>' +
-                    '<span class="detail-path-value">' + item.storage + '</span></div>';
+                    '<span class="detail-path-value">' + esc(item.storage) + '</span></div>';
                 if (item.symlink) {
                     html += '<div class="detail-path"><span class="detail-path-label">Symlink</span>' +
-                        '<span class="detail-path-value">' + item.symlink + '</span></div>';
+                        '<span class="detail-path-value">' + esc(item.symlink) + '</span></div>';
                 }
                 html += '</div></div>';
             });

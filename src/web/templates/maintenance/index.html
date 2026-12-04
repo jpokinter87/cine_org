@@ -293,7 +293,10 @@ function startAnalysis(type) {
         // Calculer le pourcentage (phase en cours = phase - 1 complètes)
         var pct = ((d.phase - 1) / d.total) * 100;
         bar.style.width = Math.max(pct, 5) + '%';
-        phase.innerHTML = '<span class="maint-phase-counter">Étape ' + d.phase + '/' + d.total + '</span> ' + d.label;
+        var span = document.createElement('span');
+        span.className = 'maint-phase-counter';
+        span.textContent = 'Étape ' + d.phase + '/' + d.total;
+        phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
     });
 
     es.addEventListener('complete', function(e) {
@@ -354,7 +357,10 @@ function sandboxMoveOrphansConfirmed() {
         var d = JSON.parse(e.data);
         var pct = (d.phase / d.total) * 100;
         bar.style.width = Math.max(pct, 2) + '%';
-        phase.innerHTML = '<span class="maint-phase-counter">' + d.phase + '/' + d.total + '</span> ' + d.label;
+        var span = document.createElement('span');
+        span.className = 'maint-phase-counter';
+        span.textContent = d.phase + '/' + d.total;
+        phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
     });
 
     es.addEventListener('complete', function(e) {
@@ -504,8 +510,10 @@ function sandboxDeleteWithProgress(formData) {
             var d = JSON.parse(e.data);
             var pct = d.total ? (d.phase / d.total) * 100 : 0;
             bar.style.width = Math.max(pct, 2) + '%';
-            phase.innerHTML = '<span class="maint-phase-counter">' + d.phase + '/' + d.total
-                + '</span> ' + d.label;
+            var span = document.createElement('span');
+            span.className = 'maint-phase-counter';
+            span.textContent = d.phase + '/' + d.total;
+            phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
         });
 
         es.addEventListener('complete', function(e) {
@@ -561,7 +569,10 @@ function startFix(type) {
         var d = JSON.parse(e.data);
         var pct = ((d.phase - 1) / d.total) * 100;
         bar.style.width = Math.max(pct, 5) + '%';
-        phase.innerHTML = '<span class="maint-phase-counter">Etape ' + d.phase + '/' + d.total + '</span> ' + d.label;
+        var span = document.createElement('span');
+        span.className = 'maint-phase-counter';
+        span.textContent = 'Etape ' + d.phase + '/' + d.total;
+        phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
     });
 
     es.addEventListener('complete', function(e) {

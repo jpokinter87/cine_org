@@ -25,6 +25,10 @@ from src.services.share.exceptions import ShareConflict, ShareError
 LIB_FILMS = "Partage Films"
 LIB_SERIES = "Partage Séries"
 
+# Verrou asynchrone partagé (processus unique uvicorn --workers 1) pour sérialiser
+# start_share / stop_share / run_monitor_tick sans course sur Partage/ ni Funnel.
+_SHARE_LOCK = asyncio.Lock()
+
 
 class ShareService:
     """Orchestre le partage éphémère : démarrage, arrêt, surveillance idle/plafond."""
@@ -64,15 +68,14 @@ class ShareService:
     async def start_share(
         self, media_type: str, media_id: int, replace: bool = False
     ) -> ShareSessionModel:
-        """Démarre un partage pour le média indiqué.
+        """Démarre un partage pour le média indiqué (sérialisé via _SHARE_LOCK)."""
+        async with _SHARE_LOCK:
+            return await self._start_share_locked(media_type, media_id, replace=replace)
 
-        Si un partage est déjà actif :
-        - sans replace → lève ShareConflict
-        - avec replace → démonte l'existant avant de démarrer
-
-        Ordre des opérations : populate → scan Jellyfin → attendre l'indexation →
-        enable Funnel → persist.
-        """
+    async def _start_share_locked(
+        self, media_type: str, media_id: int, replace: bool = False
+    ) -> ShareSessionModel:
+        """Corps interne de start_share exécuté sous _SHARE_LOCK."""
         active = self._repo.get_active()
         if active is not None:
             if not replace:
@@ -137,13 +140,13 @@ class ShareService:
         return False
 
     async def stop_share(self) -> None:
-        """Arrête le partage actif. Si aucun partage actif, désactive quand même
-        le Funnel par auto-réparation (état incohérent)."""
-        active = self._repo.get_active()
-        if active is None:
-            self._funnel.disable()
-            return
-        await self._teardown(active)
+        """Arrête le partage actif (sérialisé via _SHARE_LOCK)."""
+        async with _SHARE_LOCK:
+            active = self._repo.get_active()
+            if active is None:
+                self._funnel.disable()
+                return
+            await self._teardown(active)
 
     async def _teardown(self, active: ShareSessionModel) -> None:
         """Démonte le partage : coupe le Funnel, vide le dossier, désactive en base,
@@ -162,33 +165,27 @@ class ShareService:
             logger.warning("Rafraîchissement Jellyfin après démontage échoué : {}", exc)
 
     async def run_monitor_tick(self, now: datetime) -> str | None:
-        """Surveillance périodique appelée par le planificateur.
+        """Surveillance périodique appelée par le planificateur (sérialisée via _SHARE_LOCK)."""
+        async with _SHARE_LOCK:
+            active = self._repo.get_active()
+            if active is None:
+                return None
 
-        Logique :
-        1. Aucun partage actif → rien à faire (None).
-        2. Plafond dur dépassé → démontage, retourne "hard_cap".
-        3. Lecture en cours → touche last_played_at, retourne None.
-        4. Idle trop long (dernière lecture ou démarrage + timeout) → démontage, "idle".
-        """
-        active = self._repo.get_active()
-        if active is None:
+            if now - active.started_at >= self._hard_cap:
+                await self._teardown(active)
+                return "hard_cap"
+
+            sessions = await self._jellyfin.get_active_sessions()
+            if self._is_shared_playing(sessions):
+                self._repo.touch_played(active, now)
+                return None
+
+            last = active.last_played_at or active.started_at
+            if now - last >= self._idle_timeout:
+                await self._teardown(active)
+                return "idle"
+
             return None
-
-        if now - active.started_at >= self._hard_cap:
-            await self._teardown(active)
-            return "hard_cap"
-
-        sessions = await self._jellyfin.get_active_sessions()
-        if self._is_shared_playing(sessions):
-            self._repo.touch_played(active, now)
-            return None
-
-        last = active.last_played_at or active.started_at
-        if now - last >= self._idle_timeout:
-            await self._teardown(active)
-            return "idle"
-
-        return None
 
     async def reconcile_on_startup(self) -> None:
         """Réconciliation au démarrage : si le Funnel est allumé sans partage actif,

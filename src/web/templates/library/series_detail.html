@@ -23,7 +23,7 @@
 
     <div class="lib-detail-header">
         <div class="lib-detail-aside">
-            <div class="lib-detail-poster poster-zoomable" {% if effective_poster %}role="button" tabindex="0" aria-label="Agrandir l'affiche" onclick="openPosterLightbox('{{ effective_poster_large or effective_poster }}')"{% endif %}>
+            <div class="lib-detail-poster poster-zoomable" {% if effective_poster %}role="button" tabindex="0" aria-label="Agrandir l'affiche" data-poster-url="{{ effective_poster_large or effective_poster }}" onclick="openPosterLightbox(this.dataset.posterUrl)"{% endif %}>
                 {% if effective_poster %}
                 <img src="{{ effective_poster_large or effective_poster }}" alt="{{ series.title }}">
                 <div class="poster-zoom-hint">

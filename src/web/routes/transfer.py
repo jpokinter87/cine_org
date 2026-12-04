@@ -971,7 +971,14 @@ async def _run_web_transfer(
                 progress.message = (
                     f"Doublon détecté : {display_name} — en attente de résolution"
                 )
-                await progress.conflict_event.wait()
+                try:
+                    await asyncio.wait_for(progress.conflict_event.wait(), timeout=1800)
+                except asyncio.TimeoutError:
+                    logger.warning(
+                        "Timeout attente résolution conflit doublon pour {} — passé",
+                        display_name,
+                    )
+                    progress.conflict_choice = "skip"
 
                 choice = progress.conflict_choice
                 progress.conflict_pending = False
@@ -1142,7 +1149,16 @@ async def _run_web_transfer(
                     progress.message = (
                         f"Conflit : {display_name} — en attente de résolution"
                     )
-                    await progress.conflict_event.wait()
+                    try:
+                        await asyncio.wait_for(
+                            progress.conflict_event.wait(), timeout=1800
+                        )
+                    except asyncio.TimeoutError:
+                        logger.warning(
+                            "Timeout attente résolution conflit pour {} — passé",
+                            display_name,
+                        )
+                        progress.conflict_choice = "skip"
 
                     choice = progress.conflict_choice
                     progress.conflict_pending = False

@@ -174,12 +174,15 @@ document.addEventListener('visibilitychange', function() {
                 var yearEl = card.querySelector('.quality-card-year');
                 if (yearEl && item.year) yearEl.textContent = item.year;
 
-                // Mettre à jour le poster
+                // Mettre à jour le poster (DOM natif, pas d'interpolation HTML)
                 if (item.poster_path) {
                     var posterDiv = card.querySelector('.quality-card-poster');
                     if (posterDiv) {
-                        posterDiv.innerHTML = '<img src="https://image.tmdb.org/t/p/w154'
-                            + item.poster_path + '" alt="' + (item.title || '') + '" loading="lazy">';
+                        var img = document.createElement('img');
+                        img.src = 'https://image.tmdb.org/t/p/w154' + item.poster_path;
+                        img.alt = item.title || '';
+                        img.loading = 'lazy';
+                        posterDiv.replaceChildren(img);
                     }
                 }
 
