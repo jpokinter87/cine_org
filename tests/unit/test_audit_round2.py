@@ -300,3 +300,47 @@ class TestM1MinorCrossSeedPurge:
         assert client.removed == ["t1", "t2"]
         assert result.purged == 1
         assert result.freed_paths == [str(link)]
+
+
+class TestM2MinorSandboxTitleWithPart:
+    def test_titles_containing_partie_or_part_before_year_are_replaced(
+        self, tmp_path: Path
+    ):
+        from sqlmodel import Session, SQLModel, create_engine
+
+        from src.infrastructure.persistence.models import MovieModel
+        from src.services.sandbox_audit import REPLACED, SandboxAuditor
+
+        engine = create_engine("sqlite:///:memory:")
+        SQLModel.metadata.create_all(engine)
+
+        storage = tmp_path / "storage"
+        sandbox = tmp_path / ".sandbox"
+        storage.mkdir()
+        sandbox.mkdir()
+
+        cases = [
+            (
+                "Hunger Games - La Révolte, partie 2",
+                2015,
+                "Hunger Games - La Révolte, partie 2 (2015) FR 1080p.mkv",
+            ),
+            (
+                "Harry Potter and the Deathly Hallows Part 2",
+                2011,
+                "Harry Potter and the Deathly Hallows Part 2 (2011) EN 1080p.mkv",
+            ),
+        ]
+
+        with Session(engine) as session:
+            for title, year, fname in cases:
+                live = storage / fname
+                live.write_bytes(b"live")
+                session.add(MovieModel(title=title, year=year, file_path=str(live)))
+            session.commit()
+
+            auditor = SandboxAuditor(session, sandbox).prime()
+            for _title, _year, fname in cases:
+                sb = sandbox / fname
+                sb.write_bytes(b"old")
+                assert auditor.audit(sb).status == REPLACED

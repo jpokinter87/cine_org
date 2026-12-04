@@ -200,17 +200,22 @@ class SandboxAuditor:
 
     @staticmethod
     def _extract_movie_part(filename: str, guessit_info: dict) -> Optional[int]:
-        """Extrait un numéro de partie (Partie 2, CD2, Part 2) sur un film."""
+        """Extrait un numéro de partie uniquement APRÈS `(Année)` (format canonique).
+
+        Évite les faux positifs sur les titres contenant « Partie 2 » / « Part 2 »
+        avant l'année (ex. « Hunger Games - La Révolte, partie 2 (2015) »).
+        """
+        year_match = re.search(r"\(\d{4}\)", filename)
+        if not year_match:
+            return None
+        after_year = filename[year_match.end() :]
         m = re.search(
             r"(?:^|[\s._\-(])(?:partie|part|pt|cd|disc|disk)\s*(\d{1,2})(?:[\s._\-)]|$)",
-            filename,
+            after_year,
             re.IGNORECASE,
         )
         if m:
             return int(m.group(1))
-        part = guessit_info.get("part") or guessit_info.get("cd")
-        if isinstance(part, int):
-            return part
         return None
 
     def _series_title(self, path: Path) -> str:
@@ -249,7 +254,16 @@ class SandboxAuditor:
 
         _, title, year, part_num = identified
         expected_part = part_num or 1
-        candidates = (self._movies or {}).get(_normalize_title(title), [])
+        candidates = list((self._movies or {}).get(_normalize_title(title), []))
+        # Si le nom de fichier suit le schéma canonique « Titre complet (Année) … »,
+        # guessit peut tronquer le sous-titre ou « Part 2 » : tenter aussi le préfixe avant (Année).
+        year_match = re.search(r"\(\d{4}\)", path.name)
+        if year_match:
+            prefix_title = path.name[: year_match.start()].strip()
+            if prefix_title:
+                norm_prefix = _normalize_title(prefix_title)
+                if norm_prefix != _normalize_title(title):
+                    candidates.extend((self._movies or {}).get(norm_prefix, []))
         for movie_year, movie_part, file_path in candidates:
             if year is not None and movie_year is not None and movie_year != year:
                 continue
