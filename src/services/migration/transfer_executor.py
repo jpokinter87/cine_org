@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Optional, Protocol
 
-from src.infrastructure.persistence.hash_service import compute_file_hash
+from src.infrastructure.persistence.hash_service import compute_full_file_hash
 from src.services.migration.dataclasses import (
     Bucket,
     MigrationItem,
@@ -109,7 +109,7 @@ class MigrationTransferExecutor:
         state_store: MigrationStateStore,
         rsync_runner: Optional[RsyncRunner] = None,
         bandwidth_steps_mbps: tuple[int, ...] = _DEFAULT_BANDWIDTH_STEPS_MBPS,
-        hash_fn: Callable[[Path], str] = compute_file_hash,
+        hash_fn: Callable[[Path], str] = compute_full_file_hash,
     ) -> None:
         self._plan = plan
         self._store = state_store

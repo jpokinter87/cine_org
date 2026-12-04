@@ -31,18 +31,19 @@ def test_transfert_cree_les_movie_parts():
     session.commit()
     session.refresh(movie)
 
+    movie_id = movie.id
     holder = _Holder(_FakeContainer(session))
 
     transfers = [
         {  # Partie 1 : primaire
-            "movie_id": movie.id,
+            "movie_id": movie_id,
             "destination": Path("/storage/Nos meilleures années (2003) Partie 1.mkv"),
             "symlink_destination": Path(
                 "/video/Nos meilleures années (2003) Partie 1.mkv"
             ),
         },
         {  # Partie 2 : MoviePart
-            "movie_id": movie.id,
+            "movie_id": movie_id,
             "movie_part_number": 2,
             "destination": Path("/storage/Nos meilleures années (2003) Partie 2.mkv"),
             "symlink_destination": Path(
@@ -54,13 +55,14 @@ def test_transfert_cree_les_movie_parts():
 
     holder._update_file_paths(transfers, results)
 
-    movie = session.get(MovieModel, movie.id)
-    assert movie.file_path.endswith("Partie 1.mkv")
+    with Session(engine) as check_session:
+        movie = check_session.get(MovieModel, movie_id)
+        assert movie.file_path.endswith("Partie 1.mkv")
 
-    parts = session.exec(
-        select(MoviePartModel).where(MoviePartModel.movie_id == movie.id)
-    ).all()
-    assert len(parts) == 1
-    assert parts[0].part_number == 2
-    assert parts[0].file_path.endswith("Partie 2.mkv")
-    assert parts[0].symlink_path.endswith("Partie 2.mkv")
+        parts = check_session.exec(
+            select(MoviePartModel).where(MoviePartModel.movie_id == movie_id)
+        ).all()
+        assert len(parts) == 1
+        assert parts[0].part_number == 2
+        assert parts[0].file_path.endswith("Partie 2.mkv")
+        assert parts[0].symlink_path.endswith("Partie 2.mkv")

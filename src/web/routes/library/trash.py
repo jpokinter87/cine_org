@@ -112,9 +112,17 @@ async def restore_item(request: Request, trash_id: int):
         meta = trash.entity_metadata
 
         if trash.entity_type == "movie":
+            from ....infrastructure.persistence.models import MoviePartModel
+
             movie = MovieModel()
-            _apply_metadata(movie, meta, exclude={"id"})
+            _apply_metadata(movie, meta, exclude={"id", "_movie_parts"})
             session.add(movie)
+            session.flush()
+            for part_meta in meta.get("_movie_parts") or []:
+                part = MoviePartModel()
+                _apply_metadata(part, part_meta, exclude={"id", "movie_id"})
+                part.movie_id = movie.id
+                session.add(part)
 
         elif trash.entity_type == "series":
             # Restaurer la série
@@ -172,18 +180,44 @@ async def empty_trash(request: Request):
     file_system = container.file_system()
 
     try:
+        from ....infrastructure.persistence.models import MoviePartModel
+
         all_trash = session.exec(select(TrashModel)).all()
+        # Recenser tous les file_path encore référencés par des fiches actives
+        active_paths: set[str] = set()
+        for m_path in session.exec(select(MovieModel.file_path)).all():
+            if m_path:
+                active_paths.add(m_path)
+        for p_path in session.exec(select(MoviePartModel.file_path)).all():
+            if p_path:
+                active_paths.add(p_path)
+        for e_path in session.exec(select(EpisodeModel.file_path)).all():
+            if e_path:
+                active_paths.add(e_path)
+
         deleted_files = 0
 
         for trash in all_trash:
             meta = trash.entity_metadata
-            file_path = meta.get("file_path")
-            if file_path:
+            candidate_paths = []
+            if meta.get("file_path"):
+                candidate_paths.append(meta["file_path"])
+            for part_meta in meta.get("_movie_parts") or []:
+                if part_meta.get("file_path"):
+                    candidate_paths.append(part_meta["file_path"])
+
+            all_removed = True
+            for file_path in candidate_paths:
+                if file_path in active_paths:
+                    continue
                 path = Path(file_path)
                 if path.exists():
-                    file_system.delete(path)
-                    deleted_files += 1
-            session.delete(trash)
+                    if file_system.delete(path):
+                        deleted_files += 1
+                    else:
+                        all_removed = False
+            if all_removed:
+                session.delete(trash)
 
         session.commit()
 

@@ -94,21 +94,7 @@ async def _validate_manual_async(container) -> None:
     )
 
     validated = []
-    auto_in_manual = 0
     for pending in result.remaining:
-        # Auto-validation si un seul candidat avec score >= 85%
-        if service.should_auto_validate(service._parse_candidates(pending.candidates)):
-            candidates = service._parse_candidates(pending.candidates)
-            candidate = candidates[0]
-            details = await service.validate_candidate(pending, candidate)
-            validated.append({"pending": pending, "details": details})
-            filename = pending.video_file.filename if pending.video_file else "?"
-            console.print(
-                f"[green]Auto:[/green] {filename} -> {details.title} ({candidate.score:.0f}%)"
-            )
-            auto_in_manual += 1
-            continue
-
         result_loop = await validation_loop(pending, service)
 
         if result_loop == "quit":
@@ -130,10 +116,9 @@ async def _validate_manual_async(container) -> None:
             console.print(f"[green]Valide:[/green] {filename} -> {details.title}")
 
     total_validated = len(result.auto_validated) + len(validated)
-    manual_count = len(validated) - auto_in_manual
     console.print(
         f"\n[bold]Resume:[/bold] {total_validated} fichier(s) valide(s) "
-        f"({len(result.auto_validated) + auto_in_manual} auto, {manual_count} manuel)"
+        f"({len(result.auto_validated)} auto, {len(validated)} manuel)"
     )
 
 
@@ -193,6 +178,33 @@ async def _validate_batch_async(container) -> None:
     # Executer le batch
     console.print("\n[bold]Transfert en cours...[/bold]\n")
     results = await execute_batch_transfer(transfers, transferer)
+
+    # Mettre à jour file_path / symlink_path et complétude en DB après transfert
+    from src.services.workflow.transfer_step import TransferStepMixin
+
+    helper = TransferStepMixin()
+    helper._container = container
+    helper._update_file_paths(transfers, results)
+
+    series_ids = {
+        t.get("series_id")
+        for t, r in zip(transfers, results)
+        if r.get("success") and t.get("series_id")
+    }
+    if series_ids:
+        from src.services.completeness.recompute import (
+            recompute_completeness_for_series,
+        )
+
+        comp_session = container.session()
+        try:
+            await recompute_completeness_for_series(
+                comp_session, container.tvdb_client(), series_ids
+            )
+        except Exception:
+            pass
+        finally:
+            comp_session.close()
 
     # Afficher le bilan
     success_count = sum(1 for r in results if r.get("success", False))

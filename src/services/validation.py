@@ -103,15 +103,22 @@ class ValidationService:
         if not candidates:
             return False
 
-        best_score = candidates[0].score
-
         # Cas 1: Candidat unique avec score >= 85%
         if len(candidates) == 1:
-            return best_score >= THRESHOLD
+            return candidates[0].score >= THRESHOLD
 
-        # Cas 2: Plusieurs candidats mais score tres eleve (>= 95%)
+        # Cas 2: Plusieurs candidats — évaluer les 2 meilleurs scores sur toute la liste
+        # (pour les films, candidates peut être triée par proximité de durée et non par score)
+        sorted_by_score = sorted(candidates, key=lambda c: c.score, reverse=True)
+        best_score = sorted_by_score[0].score
+        second_score = sorted_by_score[1].score
+
+        # Ne pas auto-valider candidates[0] s'il n'est pas réellement le meilleur score
+        if candidates[0].score < best_score:
+            return False
+
         if best_score >= HIGH_CONFIDENCE_THRESHOLD:
-            return best_score - candidates[1].score >= AMBIGUITY_MARGIN
+            return best_score - second_score >= AMBIGUITY_MARGIN
 
         return False
 

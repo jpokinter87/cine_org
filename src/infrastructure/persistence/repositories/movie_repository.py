@@ -211,6 +211,10 @@ class SQLModelMovieRepository(IMovieRepository):
 
         if existing:
             # Mise a jour
+            from datetime import datetime
+
+            if movie.tmdb_id is not None:
+                existing.tmdb_id = movie.tmdb_id
             existing.title = movie.title
             existing.original_title = movie.original_title
             existing.year = movie.year
@@ -218,17 +222,18 @@ class SQLModelMovieRepository(IMovieRepository):
                 json.dumps(list(movie.genres)) if movie.genres else None
             )
             existing.duration_seconds = movie.duration_seconds
-            existing.overview = movie.overview
-            existing.poster_path = movie.poster_path
+            if not getattr(existing, "preserve_overrides", False):
+                existing.overview = movie.overview
+                existing.poster_path = movie.poster_path
+                existing.cast_json = (
+                    json.dumps(list(movie.cast)) if movie.cast else None
+                )
             existing.vote_average = movie.vote_average
             existing.vote_count = movie.vote_count
             existing.imdb_id = movie.imdb_id
             existing.imdb_rating = movie.imdb_rating
             existing.imdb_votes = movie.imdb_votes
             existing.director = movie.director
-            existing.cast_json = (
-                json.dumps(list(movie.cast)) if movie.cast else None
-            )
             if movie.collection_id is not None:
                 existing.collection_id = movie.collection_id
             if movie.collection_name is not None:
@@ -245,6 +250,7 @@ class SQLModelMovieRepository(IMovieRepository):
                 existing.languages_json = json.dumps(list(movie.languages))
             if movie.file_size_bytes is not None:
                 existing.file_size_bytes = movie.file_size_bytes
+            existing.updated_at = datetime.utcnow()
             self._session.add(existing)
             self._session.commit()
             self._session.refresh(existing)

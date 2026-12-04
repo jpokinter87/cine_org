@@ -18,9 +18,6 @@ class TransferStepMixin:
         En mode normal: exécute les transferts après confirmation
         """
         from src.adapters.cli.batch_builder import build_transfers_batch
-        from src.adapters.cli.helpers import _display_transfer_tree
-        from src.adapters.cli.validation import display_batch_summary, execute_batch_transfer
-        from rich.prompt import Confirm
 
         validated_list = self._validation_service.list_validated()
 
@@ -33,12 +30,13 @@ class TransferStepMixin:
         if not session_validated:
             return
 
-        # Construire les transferts
+        # Construire les transferts (sans persister Movie/Series/Episode en dry-run)
         transfers = await build_transfers_batch(
             session_validated,
             self._container,
             config.storage_dir,
             config.video_dir,
+            dry_run=config.dry_run,
         )
         state.transfers = transfers
 
@@ -123,63 +121,65 @@ class TransferStepMixin:
 
         session = self._container.session()
         updated = 0
+        try:
+            for transfer, result in zip(transfers, results):
+                if not result.get("success"):
+                    continue
 
-        for transfer, result in zip(transfers, results):
-            if not result.get("success"):
-                continue
+                storage_path = transfer.get("destination")
+                symlink_path = transfer.get("symlink_destination")
+                if not storage_path:
+                    continue
 
-            storage_path = transfer.get("destination")
-            symlink_path = transfer.get("symlink_destination")
-            if not storage_path:
-                continue
+                storage_str = str(storage_path)
+                symlink_str = str(symlink_path) if symlink_path else None
 
-            storage_str = str(storage_path)
-            symlink_str = str(symlink_path) if symlink_path else None
-
-            movie_id = transfer.get("movie_id")
-            part_number = transfer.get("movie_part_number")
-            if movie_id and part_number is not None:
-                # Partie non primaire : enregistrer une MoviePart, ne pas
-                # ecraser le file_path de la fiche (porte par la Partie 1).
-                existing_part = session.exec(
-                    select(MoviePartModel).where(
-                        MoviePartModel.movie_id == int(movie_id),
-                        MoviePartModel.part_number == int(part_number),
-                    )
-                ).first()
-                if existing_part:
-                    existing_part.file_path = storage_str
-                    existing_part.symlink_path = symlink_str
-                    session.add(existing_part)
-                else:
-                    session.add(
-                        MoviePartModel(
-                            movie_id=int(movie_id),
-                            part_number=int(part_number),
-                            file_path=storage_str,
-                            symlink_path=symlink_str,
+                movie_id = transfer.get("movie_id")
+                part_number = transfer.get("movie_part_number")
+                if movie_id and part_number is not None:
+                    # Partie non primaire : enregistrer une MoviePart, ne pas
+                    # ecraser le file_path de la fiche (porte par la Partie 1).
+                    existing_part = session.exec(
+                        select(MoviePartModel).where(
+                            MoviePartModel.movie_id == int(movie_id),
+                            MoviePartModel.part_number == int(part_number),
                         )
-                    )
-                updated += 1
-            elif movie_id:
-                movie = session.get(MovieModel, int(movie_id))
-                if movie:
-                    movie.file_path = storage_str
-                    movie.symlink_path = symlink_str
-                    session.add(movie)
+                    ).first()
+                    if existing_part:
+                        existing_part.file_path = storage_str
+                        existing_part.symlink_path = symlink_str
+                        session.add(existing_part)
+                    else:
+                        session.add(
+                            MoviePartModel(
+                                movie_id=int(movie_id),
+                                part_number=int(part_number),
+                                file_path=storage_str,
+                                symlink_path=symlink_str,
+                            )
+                        )
                     updated += 1
+                elif movie_id:
+                    movie = session.get(MovieModel, int(movie_id))
+                    if movie:
+                        movie.file_path = storage_str
+                        movie.symlink_path = symlink_str
+                        session.add(movie)
+                        updated += 1
 
-            episode_id = transfer.get("episode_id")
-            if episode_id:
-                ep = session.get(EpisodeModel, int(episode_id))
-                if ep:
-                    ep.file_path = storage_str
-                    ep.symlink_path = symlink_str
-                    session.add(ep)
-                    updated += 1
+                episode_id = transfer.get("episode_id")
+                if episode_id:
+                    ep = session.get(EpisodeModel, int(episode_id))
+                    if ep:
+                        ep.file_path = storage_str
+                        ep.symlink_path = symlink_str
+                        session.add(ep)
+                        updated += 1
 
-        if updated:
-            session.commit()
+            if updated:
+                session.commit()
+        finally:
+            session.close()
 
     def _write_transfer_log(
         self, transfers: list[dict], results: list[dict], storage_dir: object

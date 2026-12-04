@@ -145,10 +145,14 @@ class SQLModelEpisodeRepository(IEpisodeRepository):
 
         if existing:
             # Mise a jour
-            existing.series_id = int(episode.series_id) if episode.series_id else 0
+            from datetime import datetime
+
+            if episode.series_id is not None:
+                existing.series_id = int(episode.series_id)
             existing.season_number = episode.season_number
             existing.episode_number = episode.episode_number
             existing.episode_end = episode.episode_end
+            existing.is_extra = bool(episode.is_extra)
             existing.title = episode.title
             existing.air_date = episode.air_date
             existing.duration_seconds = episode.duration_seconds
@@ -165,6 +169,7 @@ class SQLModelEpisodeRepository(IEpisodeRepository):
                 existing.languages_json = json.dumps(list(episode.languages))
             if episode.file_size_bytes is not None:
                 existing.file_size_bytes = episode.file_size_bytes
+            existing.updated_at = datetime.utcnow()
             self._session.add(existing)
             self._session.commit()
             self._session.refresh(existing)

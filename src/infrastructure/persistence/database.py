@@ -12,6 +12,7 @@ La base de donnees est configuree via CINEORG_DATABASE_URL (defaut: sqlite:///ci
 import json
 import sqlite3
 from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -54,6 +55,19 @@ def _register_sqlite_udfs(dbapi_connection, connection_record) -> None:
         # Ancienne version : signature sans deterministic
         dbapi_connection.create_function("unaccent", 1, _safe_unaccent)
 
+    # Configuration SQLite robuste pour concurrence web/CLI et intégrité FK
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+    except sqlite3.OperationalError:
+        # Ex. base ouverte en lecture seule
+        pass
+    finally:
+        cursor.close()
+
 
 def get_engine() -> Engine:
     """
@@ -95,12 +109,19 @@ def get_session() -> Generator[Session, None, None]:
             session.close()
 
     Ou avec context manager :
-        with Session(get_engine()) as session:
+        with session_scope() as session:
             # operations
 
     Yields:
         Session SQLModel connectee a l'engine SQLite
     """
+    with Session(get_engine()) as session:
+        yield session
+
+
+@contextmanager
+def session_scope() -> Generator[Session, None, None]:
+    """Context manager garantissant la fermeture de la session SQLModel."""
     with Session(get_engine()) as session:
         yield session
 
@@ -486,7 +507,6 @@ def _run_migrations() -> None:
                     "ON series(has_missing_seasons)"
                 )
             )
-            conn.commit()
             _backfill_completeness_flags(conn)
             conn.commit()
 
@@ -498,6 +518,5 @@ def _run_migrations() -> None:
             conn.execute(
                 text("ALTER TABLE episodes ADD COLUMN episode_end INTEGER")
             )
-            conn.commit()
             _backfill_episode_end(conn)
             conn.commit()

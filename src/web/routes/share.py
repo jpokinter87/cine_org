@@ -91,6 +91,9 @@ async def start_share(
             _share_button(entity_type, entity_id)
             + f'<div class="action-msg play-error">{html.escape(str(exc))}</div>'
         )
+    finally:
+        if hasattr(service, "close"):
+            service.close()
     # HX-Trigger : le bandeau global se rafraîchit immédiatement (sans attendre
     # son poll de 60 s) pour afficher « Partage en cours ».
     return HTMLResponse(
@@ -105,7 +108,11 @@ async def stop_share(
 ):
     """Arrête le partage actif et renvoie le bouton Partager."""
     service = _service(request)
-    await service.stop_share()
+    try:
+        await service.stop_share()
+    finally:
+        if hasattr(service, "close"):
+            service.close()
     # HX-Trigger : le bandeau global disparaît immédiatement (sans attendre son
     # poll de 60 s).
     return HTMLResponse(
@@ -118,7 +125,11 @@ async def stop_share(
 async def share_status(request: Request):
     """Bandeau de statut auto-rafraîchi (poll toutes les 60 s)."""
     service = _service(request)
-    active = service.get_active_share()
+    try:
+        active = service.get_active_share()
+    finally:
+        if hasattr(service, "close"):
+            service.close()
     # Le bandeau se rafraîchit sur poll (filet de sécurité) ET immédiatement sur
     # l'évènement `shareChanged` émis par Partager/Départager (HX-Trigger).
     poll = (

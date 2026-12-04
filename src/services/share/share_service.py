@@ -52,6 +52,11 @@ class ShareService:
         self._repo = ShareSessionRepository(session)
         self._builder = JellyfinShareBuilder(session, partage_dir)
 
+    def close(self) -> None:
+        """Ferme proprement la session SQLModel détenue par le service."""
+        if self._session is not None:
+            self._session.close()
+
     def get_active_share(self) -> ShareSessionModel | None:
         """Retourne le partage actif, ou None si aucun."""
         return self._repo.get_active()

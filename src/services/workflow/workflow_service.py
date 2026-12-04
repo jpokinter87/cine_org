@@ -103,8 +103,10 @@ class WorkflowService(ScanStepMixin, MatchingStepMixin, TransferStepMixin):
         state = WorkflowState()
 
         try:
-            # Etape 1: Nettoyage des orphelins
-            await self._cleanup_orphans(state)
+            # Etape 1: Nettoyage des orphelins (jamais en dry-run pour ne pas
+            # détruire les validations en attente de l'interface Web)
+            if not config.dry_run:
+                await self._cleanup_orphans(state)
 
             # Etape 2: Scan des telechargements
             await self._scan_downloads(config, state)
@@ -129,15 +131,15 @@ class WorkflowService(ScanStepMixin, MatchingStepMixin, TransferStepMixin):
             # Etape 7: Resume final
             self._print_summary(state)
 
-            # Etape 8: Nettoyage dry-run
-            if config.dry_run:
-                await self._cleanup_dry_run(state)
-
             return WorkflowResult(success=True, state=state)
 
         except Exception as e:
             logger.exception(f"Erreur lors du workflow: {e}")
             return WorkflowResult(success=False, state=state, errors=[str(e)])
+        finally:
+            # Etape 8: Nettoyage dry-run garanti même en cas d'exception
+            if config.dry_run:
+                await self._cleanup_dry_run(state)
 
     def _initialize_services(self, config: WorkflowConfig) -> None:
         """Initialise les services necessaires depuis le container ou utilise ceux injectes."""

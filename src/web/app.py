@@ -50,11 +50,20 @@ async def lifespan(app: FastAPI):
             await monitor_task
         except asyncio.CancelledError:
             pass
-        # Ferme proprement le client HTTP Jellyfin (best-effort au shutdown).
+        # Ferme proprement les clients HTTP externes et le cache disque (best-effort au shutdown).
+        for client_attr in ("jellyfin_client", "tmdb_client", "tvdb_client"):
+            try:
+                client = getattr(app.state.container, client_attr)()
+                if hasattr(client, "close"):
+                    await client.close()
+            except Exception as exc:  # container mocké en test / client déjà fermé
+                logger.debug("Fermeture {} ignorée : {}", client_attr, exc)
         try:
-            await app.state.container.jellyfin_client().close()
-        except Exception as exc:  # container mocké en test / client déjà fermé
-            logger.debug("Fermeture du client Jellyfin ignorée : {}", exc)
+            cache = app.state.container.api_cache()
+            if hasattr(cache, "close"):
+                cache.close()
+        except Exception as exc:
+            logger.debug("Fermeture api_cache ignorée : {}", exc)
 
 
 app = FastAPI(title="CineOrg", lifespan=lifespan)

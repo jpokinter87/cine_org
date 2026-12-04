@@ -70,7 +70,7 @@ def _remove_symlink_for_file_path(session, file_path: str | None, file_system) -
 
 def _delete_movie_record(session, movie, file_system, reason: str) -> None:
     """Supprime un film vers la corbeille (symlink retiré, storage conservé)."""
-    metadata = _serialize_model(movie)
+    meta_dict = json.loads(_serialize_model(movie))
     _remove_symlink_for_file_path(session, movie.file_path, file_system)
     if movie.file_path:
         vf = session.exec(
@@ -78,19 +78,23 @@ def _delete_movie_record(session, movie, file_system, reason: str) -> None:
         ).first()
         if vf:
             session.delete(vf)
-    # Cascade : parties supplementaires (storage conserve, symlink retire)
+    # Cascade : archiver puis retirer les parties supplémentaires (storage conservé)
     parts = session.exec(
         select(MoviePartModel).where(MoviePartModel.movie_id == movie.id)
     ).all()
+    if parts:
+        meta_dict["_movie_parts"] = [json.loads(_serialize_model(p)) for p in parts]
     for part in parts:
         if part.symlink_path:
             file_system.remove_symlink(Path(part.symlink_path))
         session.delete(part)
+    if parts:
+        session.flush()
     session.add(
         TrashModel(
             entity_type="movie",
             original_id=movie.id,
-            metadata_json=metadata,
+            metadata_json=json.dumps(meta_dict, ensure_ascii=False),
             deletion_reason=reason,
         )
     )
@@ -135,6 +139,8 @@ def _delete_series_record(session, series, file_system, reason: str) -> None:
         )
         session.delete(ep)
 
+    if episodes:
+        session.flush()
     session.delete(series)
 
 

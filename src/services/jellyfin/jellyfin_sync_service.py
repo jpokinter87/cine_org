@@ -109,16 +109,18 @@ class JellyfinSyncService:
     def _movie_sources(
         self, movie: MovieModel, parts: list[MoviePartModel]
     ) -> list[Path]:
-        """Liste ordonnée des fichiers physiques à lier (gère le multi-parties)."""
-        if parts:
-            resolved = []
-            for part in sorted(parts, key=lambda p: p.part_number):
-                src = resolve_source(part.symlink_path, part.file_path)
-                if src:
-                    resolved.append(src)
-            return resolved
-        src = resolve_source(movie.symlink_path, movie.file_path)
-        return [src] if src else []
+        """Liste ordonnée des fichiers physiques à lier (Partie 1 + parties supplémentaires)."""
+        resolved: list[Path] = []
+        has_part_one = any(p.part_number == 1 for p in parts)
+        if not has_part_one:
+            primary = resolve_source(movie.symlink_path, movie.file_path)
+            if primary:
+                resolved.append(primary)
+        for part in sorted(parts, key=lambda p: p.part_number):
+            src = resolve_source(part.symlink_path, part.file_path)
+            if src and src not in resolved:
+                resolved.append(src)
+        return resolved
 
     # --- Séries (étape B) --------------------------------------------------
 

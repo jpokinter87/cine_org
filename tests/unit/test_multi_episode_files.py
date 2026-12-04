@@ -77,6 +77,9 @@ def test_episode_repository_roundtrips_episode_end():
     """episode_end fait l'aller-retour entité ↔ modèle."""
     engine = _make_engine()
     with Session(engine) as session:
+        series = SeriesModel(id=1, title="S", tvdb_id=1)
+        session.add(series)
+        session.commit()
         repo = SQLModelEpisodeRepository(session)
         saved = repo.save(
             Episode(
@@ -95,6 +98,9 @@ def test_episode_repository_updates_episode_end():
     """La mise à jour d'un épisode existant écrit episode_end."""
     engine = _make_engine()
     with Session(engine) as session:
+        series = SeriesModel(id=1, title="S", tvdb_id=1)
+        session.add(series)
+        session.commit()
         repo = SQLModelEpisodeRepository(session)
         saved = repo.save(
             Episode(series_id="1", season_number=1, episode_number=1, title="e1")
@@ -346,6 +352,8 @@ def test_backfill_episode_end_from_file_paths():
     """Le backfill remplit episode_end depuis les noms de fichiers existants."""
     engine = _make_engine()
     with Session(engine) as session:
+        session.add(SeriesModel(id=1, title="S", tvdb_id=1))
+        session.flush()
         session.add_all(
             [
                 EpisodeModel(
@@ -405,6 +413,8 @@ def test_backfill_episode_end_preserves_existing_values():
     """Une valeur déjà renseignée n'est pas écrasée par le backfill."""
     engine = _make_engine()
     with Session(engine) as session:
+        session.add(SeriesModel(id=1, title="S", tvdb_id=1))
+        session.flush()
         session.add(
             EpisodeModel(
                 series_id=1,

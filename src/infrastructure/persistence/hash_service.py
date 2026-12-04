@@ -49,12 +49,16 @@ def compute_file_hash(file_path: Path, sample_size: int = SAMPLE_SIZE) -> str:
     file_size = file_path.stat().st_size
 
     with open(file_path, "rb") as f:
-        # Hash le debut du fichier
-        start_data = f.read(sample_size)
-        hasher.update(start_data)
+        if file_size <= 2 * sample_size:
+            # Fichier <= 2 Mo : lire et hasher l'intégralité (pas d'angle mort entre 1 et 2 Mo)
+            while chunk := f.read(sample_size):
+                hasher.update(chunk)
+        else:
+            # Hash le debut du fichier
+            start_data = f.read(sample_size)
+            hasher.update(start_data)
 
-        # Si fichier assez grand, hash aussi la fin
-        if file_size > 2 * sample_size:
+            # Hash la fin du fichier
             f.seek(-sample_size, os.SEEK_END)
             end_data = f.read(sample_size)
             hasher.update(end_data)
@@ -62,4 +66,13 @@ def compute_file_hash(file_path: Path, sample_size: int = SAMPLE_SIZE) -> str:
         # Hash la taille du fichier pour ajouter une dimension
         hasher.update(str(file_size).encode())
 
+    return hasher.hexdigest()
+
+
+def compute_full_file_hash(file_path: Path, chunk_size: int = SAMPLE_SIZE) -> str:
+    """Calcule un hash XXH3-64 intégral (streaming) pour la vérification de copie NAS."""
+    hasher = xxhash.xxh3_64()
+    with open(file_path, "rb") as f:
+        while chunk := f.read(chunk_size):
+            hasher.update(chunk)
     return hasher.hexdigest()

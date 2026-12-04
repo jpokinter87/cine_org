@@ -166,12 +166,26 @@ class SeriesMergeService:
         return warnings
 
     def _detect_conflicts(self, recipient_eps, absorbed_eps):
-        """Détecte les épisodes présents dans les deux fiches (même saison/numéro)."""
-        by_key = {(e.season_number, e.episode_number): e for e in recipient_eps}
+        """Détecte les épisodes en conflit (même saison, même statut extra, plages qui se chevauchent)."""
         conflicts = []
+        matched_recipient_ids: set[int] = set()
         for ep in absorbed_eps:
-            match = by_key.get((ep.season_number, ep.episode_number))
+            ep_end = ep.episode_end or ep.episode_number
+            ep_extra = bool(getattr(ep, "is_extra", False))
+            match = None
+            for rec in recipient_eps:
+                if rec.id in matched_recipient_ids:
+                    continue
+                if rec.season_number != ep.season_number:
+                    continue
+                if bool(getattr(rec, "is_extra", False)) != ep_extra:
+                    continue
+                rec_end = rec.episode_end or rec.episode_number
+                if rec.episode_number <= ep_end and ep.episode_number <= rec_end:
+                    match = rec
+                    break
             if match is not None:
+                matched_recipient_ids.add(match.id)
                 conflicts.append(
                     EpisodeConflict(
                         season_number=ep.season_number,
@@ -184,7 +198,7 @@ class SeriesMergeService:
         return conflicts
 
     def _pick_better(self, recipient_ep, absorbed_ep):
-        """Choisit l'épisode de meilleure qualité entre le récipiendaire et l'absorbé."""
+        """Choisit l'épisode de meilleure qualité (conserve le récipiendaire en cas d'égalité)."""
         from src.services.transferer import ExistingFileInfo
 
         def info(model):
@@ -200,6 +214,9 @@ class SeriesMergeService:
         comparison = self._dup.compare_quality(
             existing_files=[info(recipient_ep)], new_file=info(absorbed_ep)
         )
+        # À égalité de score (ou métadonnées absentes), privilégier la fiche récipiendaire
+        if comparison.new_score <= comparison.existing_score:
+            return "recipient"
         return "absorbed" if comparison.recommended == "new" else "recipient"
 
     def _serialize_series(self, model) -> str:
@@ -240,13 +257,18 @@ class SeriesMergeService:
         """Régénère le symlink d'un épisode ; retourne 1 si créé, 0 sinon."""
         from datetime import datetime
 
+        from sqlmodel import select
+
+        from src.infrastructure.persistence.models import VideoFileModel
+
         if not ep_model.file_path:
             return 0
         storage_path = Path(ep_model.file_path)
         if not storage_path.exists():
             return 0
-        if ep_model.symlink_path:
-            self._fs.remove_symlink(Path(ep_model.symlink_path))
+        old_link = Path(ep_model.symlink_path) if ep_model.symlink_path else None
+        if old_link is not None:
+            self._fs.remove_symlink(old_link)
         ep_entity = self._episode_repo._to_entity(ep_model)
         media_info = build_media_info_from_episode(ep_model)
         new_link = self.regenerate_symlink(
@@ -254,6 +276,13 @@ class SeriesMergeService:
         )
         ep_model.symlink_path = str(new_link)
         ep_model.updated_at = datetime.utcnow()
+        # Synchroniser également VideoFileModel.symlink_path pour éviter les orphelins
+        vf = self._session.exec(
+            select(VideoFileModel).where(VideoFileModel.path == str(storage_path))
+        ).first()
+        if vf is not None:
+            vf.symlink_path = str(new_link)
+            self._session.add(vf)
         return 1
 
     def _cleanup_empty_dirs(self, dirs) -> None:
@@ -417,5 +446,7 @@ class SeriesMergeService:
             series=series, episode=episode, media_info=media_info, extension=extension
         )
         new_link = dest_dir / filename
-        self._fs.create_symlink(storage_path, new_link)
+        ok = self._fs.create_symlink(storage_path, new_link)
+        if ok is False:
+            raise OSError(f"Échec création symlink {new_link} → {storage_path}")
         return new_link

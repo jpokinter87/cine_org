@@ -94,7 +94,12 @@ async def movie_detail(request: Request, movie_id: int):
     # Partage Jellyfin : ce film est-il le partage actif ?
     share_is_active = False
     if hasattr(request.app.state, "container"):
-        active_share = request.app.state.container.share_service().get_active_share()
+        share_svc = request.app.state.container.share_service()
+        try:
+            active_share = share_svc.get_active_share()
+        finally:
+            if hasattr(share_svc, "close"):
+                share_svc.close()
         share_is_active = bool(
             active_share
             and active_share.media_type == "movie"
@@ -265,7 +270,12 @@ async def series_detail(request: Request, series_id: int):
     # Partage Jellyfin : cette série est-elle le partage actif ?
     share_is_active = False
     if hasattr(request.app.state, "container"):
-        active_share = request.app.state.container.share_service().get_active_share()
+        share_svc = request.app.state.container.share_service()
+        try:
+            active_share = share_svc.get_active_share()
+        finally:
+            if hasattr(share_svc, "close"):
+                share_svc.close()
         share_is_active = bool(
             active_share
             and active_share.media_type == "series"

@@ -123,13 +123,15 @@ class JellyfinShareBuilder:
     def _movie_sources(
         self, movie: MovieModel, parts: list[MoviePartModel]
     ) -> list[Path]:
-        """Résout les fichiers physiques d'un film (simple ou multi-parties)."""
-        if parts:
-            out: list[Path] = []
-            for part in parts:
-                s = resolve_source(part.symlink_path, part.file_path)
-                if s is not None:
-                    out.append(s)
-            return out
-        s = resolve_source(movie.symlink_path, movie.file_path)
-        return [s] if s is not None else []
+        """Résout les fichiers physiques d'un film (Partie 1 + parties supplémentaires)."""
+        out: list[Path] = []
+        has_part_one = any(p.part_number == 1 for p in parts)
+        if not has_part_one:
+            primary = resolve_source(movie.symlink_path, movie.file_path)
+            if primary is not None:
+                out.append(primary)
+        for part in sorted(parts, key=lambda p: p.part_number):
+            s = resolve_source(part.symlink_path, part.file_path)
+            if s is not None and s not in out:
+                out.append(s)
+        return out

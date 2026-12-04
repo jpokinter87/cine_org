@@ -150,23 +150,40 @@ class SQLModelSeriesRepository(ISeriesRepository):
                 existing = self._session.exec(statement).first()
 
         if existing:
-            # Mise a jour
-            existing.tmdb_id = series.tmdb_id
+            # Mise a jour (conserver les champs enrichis existants si la nouvelle entite ne les fournit pas)
+            from datetime import datetime
+
+            if series.tvdb_id is not None:
+                existing.tvdb_id = series.tvdb_id
+            if series.tmdb_id is not None:
+                existing.tmdb_id = series.tmdb_id
             existing.title = series.title
-            existing.original_title = series.original_title
-            existing.year = series.year
-            existing.genres_json = (
-                json.dumps(list(series.genres)) if series.genres else None
-            )
-            existing.overview = series.overview
-            existing.poster_path = series.poster_path
-            existing.vote_average = series.vote_average
-            existing.vote_count = series.vote_count
-            existing.imdb_id = series.imdb_id
-            existing.imdb_rating = series.imdb_rating
-            existing.imdb_votes = series.imdb_votes
-            existing.director = series.director
-            existing.cast_json = json.dumps(list(series.cast)) if series.cast else None
+            if series.original_title is not None:
+                existing.original_title = series.original_title
+            if series.year is not None:
+                existing.year = series.year
+            if series.genres:
+                existing.genres_json = json.dumps(list(series.genres))
+            if not getattr(existing, "preserve_overrides", False):
+                if series.overview is not None:
+                    existing.overview = series.overview
+                if series.poster_path is not None:
+                    existing.poster_path = series.poster_path
+                if series.cast:
+                    existing.cast_json = json.dumps(list(series.cast))
+            if series.vote_average is not None:
+                existing.vote_average = series.vote_average
+            if series.vote_count is not None:
+                existing.vote_count = series.vote_count
+            if series.imdb_id is not None:
+                existing.imdb_id = series.imdb_id
+            if series.imdb_rating is not None:
+                existing.imdb_rating = series.imdb_rating
+            if series.imdb_votes is not None:
+                existing.imdb_votes = series.imdb_votes
+            if series.director is not None:
+                existing.director = series.director
+            existing.updated_at = datetime.utcnow()
             self._session.add(existing)
             self._session.commit()
             self._session.refresh(existing)

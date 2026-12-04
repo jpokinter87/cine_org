@@ -235,12 +235,15 @@ async def _enrich_movie_metadata(
 
                 cache_dir = Path(".cache/imdb")
                 imdb_session = container.session()
-                imdb_importer = IMDbDatasetImporter(
-                    cache_dir=cache_dir, session=imdb_session
-                )
-                rating_data = imdb_importer.get_rating(imdb_id)
-                if rating_data:
-                    imdb_rating, imdb_votes = rating_data
+                try:
+                    imdb_importer = IMDbDatasetImporter(
+                        cache_dir=cache_dir, session=imdb_session
+                    )
+                    rating_data = imdb_importer.get_rating(imdb_id)
+                    if rating_data:
+                        imdb_rating, imdb_votes = rating_data
+                finally:
+                    imdb_session.close()
 
         except Exception:
             pass  # Garder les valeurs par defaut en cas d'erreur
@@ -317,12 +320,15 @@ async def _enrich_series_metadata(
             from src.adapters.imdb.dataset_importer import IMDbDatasetImporter
 
             imdb_session = container.session()
-            imdb_importer = IMDbDatasetImporter(
-                cache_dir=Path(".cache/imdb"), session=imdb_session
-            )
-            rating_data = imdb_importer.get_rating(imdb_id)
-            if rating_data:
-                imdb_rating, imdb_votes = rating_data
+            try:
+                imdb_importer = IMDbDatasetImporter(
+                    cache_dir=Path(".cache/imdb"), session=imdb_session
+                )
+                rating_data = imdb_importer.get_rating(imdb_id)
+                if rating_data:
+                    imdb_rating, imdb_votes = rating_data
+            finally:
+                imdb_session.close()
 
     except Exception:
         # Workflow resilient : un echec d'enrichissement ne bloque pas le transfert.
@@ -512,6 +518,7 @@ async def build_transfers_batch(
     storage_dir: Path,
     video_dir: Path,
     on_progress: "Callable[[int, int, str], None] | None" = None,
+    dry_run: bool = False,
 ) -> list[dict]:
     """
     Construit la liste des transferts pour les fichiers valides.
@@ -710,14 +717,32 @@ async def build_transfers_batch(
                 tmdb_id=s_tmdb_id,
                 imdb_id=s_imdb_id,
                 title=candidate_title,
+                original_title=(
+                    (series_details.original_title if series_details else None)
+                    or (existing_series.original_title if existing_series else None)
+                ),
                 year=candidate_year,
-                genres=series_genres,
-                overview=series_details.overview if series_details else None,
-                poster_path=series_details.poster_url if series_details else None,
+                genres=series_genres or (existing_series.genres if existing_series else ()),
+                overview=(
+                    (series_details.overview if series_details else None)
+                    or (existing_series.overview if existing_series else None)
+                ),
+                poster_path=(
+                    (series_details.poster_url if series_details else None)
+                    or (existing_series.poster_path if existing_series else None)
+                ),
                 vote_average=s_vote_avg,
                 vote_count=s_vote_count,
                 imdb_rating=s_imdb_rating,
                 imdb_votes=s_imdb_votes,
+                director=(
+                    (series_details.director if series_details else None)
+                    or (existing_series.director if existing_series else None)
+                ),
+                cast=(
+                    (series_details.cast if series_details and series_details.cast else ())
+                    or (existing_series.cast if existing_series else ())
+                ),
             )
             is_extra = (
                 canonical_count is not None and episode_num > canonical_count
@@ -755,23 +780,32 @@ async def build_transfers_batch(
                 video_dir=video_dir,
             )
 
-            # Sauvegarder la serie en base (ou recuperer si existante)
-            saved_series = series_repo.save(series)
+            # En dry-run : ne rien persister en base de données
+            if dry_run:
+                saved_series_id = existing_series.id if existing_series else None
+                saved_episode_id = None
+                created_episode = False
+            else:
+                # Sauvegarder la serie en base (ou recuperer si existante)
+                saved_series = series_repo.save(series)
+                saved_series_id = saved_series.id
 
-            # Sauvegarder l'episode en base
-            episode.series_id = saved_series.id
-            # Verifier si l'episode existe deja
-            existing_eps = episode_repo.get_by_series(
-                saved_series.id, season=season_num, episode=episode_num
-            )
-            if existing_eps:
-                episode.id = existing_eps[0].id
-            saved_episode = episode_repo.save(episode)
+                # Sauvegarder l'episode en base
+                episode.series_id = saved_series.id
+                # Verifier si l'episode existe deja
+                existing_eps = episode_repo.get_by_series(
+                    saved_series.id, season=season_num, episode=episode_num
+                )
+                if existing_eps:
+                    episode.id = existing_eps[0].id
+                saved_episode = episode_repo.save(episode)
+                saved_episode_id = saved_episode.id
+                created_episode = not existing_eps
 
             year_str = f" ({series.year})" if series.year else ""
             console.print(
                 f"  [green]✓[/green] [bold]{series.title}[/bold]{year_str} "
-                f"S{season_num:02d}E{episode_num:02d} sauvegardé"
+                f"S{season_num:02d}E{episode_num:02d} {'simulé' if dry_run else 'sauvegardé'}"
             )
 
             transfer_data = {
@@ -784,11 +818,11 @@ async def build_transfers_batch(
                 "is_series": True,
                 "title": candidate_title,
                 "year": candidate_year,
-                "series_id": saved_series.id,
-                "episode_id": saved_episode.id,
+                "series_id": saved_series_id,
+                "episode_id": saved_episode_id,
                 # Episode cree par cette preparation (et non pre-existant) :
                 # a retirer si l'element est renvoye en validation.
-                "created_episode": not existing_eps,
+                "created_episode": created_episode,
                 "season_num": season_num,
                 "episode_num": episode_num,
             }
@@ -840,8 +874,8 @@ async def build_transfers_batch(
                 file_size_bytes=file_size_bytes,
             )
 
-            # Sauvegarder le film dans la base de donnees
-            saved_movie = movie_repo.save(movie)
+            # Sauvegarder le film dans la base de donnees (sauf en dry-run)
+            saved_movie = movie if dry_run else movie_repo.save(movie)
 
             # Afficher le feedback de sauvegarde avec les notes
             year_str = f" ({movie.year})" if movie.year else ""

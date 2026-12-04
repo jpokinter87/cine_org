@@ -45,8 +45,8 @@ class Settings(BaseSettings):
         default=Path("/media/Serveur/JellyfinLib/Partage")
     )
 
-    # Base de données
-    database_url: str = Field(default="sqlite:///cineorg.db")
+    # Base de données (ancrée sur la racine du projet pour éviter les bases parasites selon le CWD)
+    database_url: str = Field(default=f"sqlite:///{_PROJECT_ROOT / 'cineorg.db'}")
 
     # Clés API (OPTIONNELLES - fonctionnalités API désactivées si non définies)
     tmdb_api_key: Optional[str] = Field(default=None)
@@ -109,14 +109,14 @@ class Settings(BaseSettings):
     @property
     def tmdb_enabled(self) -> bool:
         """Vérifie si l'API TMDB est configurée."""
-        return self.tmdb_api_key is not None
+        return bool(self.tmdb_api_key and self.tmdb_api_key.strip())
 
     @property
     def tvdb_enabled(self) -> bool:
         """Vérifie si l'API TVDB est configurée."""
-        return self.tvdb_api_key is not None
+        return bool(self.tvdb_api_key and self.tvdb_api_key.strip())
 
     @property
     def jellyfin_api_enabled(self) -> bool:
         """Vérifie si la clé API Jellyfin est configurée (partage SP3b)."""
-        return self.jellyfin_api_key is not None
+        return bool(self.jellyfin_api_key and self.jellyfin_api_key.strip())

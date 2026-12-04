@@ -370,7 +370,8 @@ async def auto_validate_files(
     pending_list = [p for p in pending_list if p.id not in season_remaps]
 
     # Etape 1: Filtrage par score de confiance
-    auto_validated, remaining = _filter_by_score_confidence(pending_list)
+    score_validated, remaining = _filter_by_score_confidence(pending_list)
+    extra_validated: list["PendingValidation"] = []
 
     # Etape 2: Filtrage par compatibilite de duree (TMDB)
     if remaining and tmdb_client:
@@ -395,7 +396,7 @@ async def auto_validate_files(
                     f"[green]{filename}[/green] -> {details.title} (duree compatible)"
                 )
 
-        auto_validated.extend(duration_validated)
+        extra_validated.extend(duration_validated)
         remaining = still_remaining
 
     # Etape 3: Filtrage par compatibilite nombre d'episodes (TVDB)
@@ -424,16 +425,17 @@ async def auto_validate_files(
                     f"[green]{filename}[/green] -> {details.title} (episode compatible)"
                 )
 
-        auto_validated.extend(episode_validated)
+        extra_validated.extend(episode_validated)
         remaining = still_remaining
 
-    # Valider automatiquement les cas evidents par score
-    if auto_validated:
+    # Valider automatiquement uniquement les cas evidents par score
+    # (ne pas ecraser les candidats deja valides aux etapes 2 et 3 !)
+    if score_validated:
         console.print(
             f"[bold cyan]Auto-validation[/bold cyan]: "
-            f"{len(auto_validated)} fichier(s) (haute confiance)\n"
+            f"{len(score_validated)} fichier(s) (haute confiance)\n"
         )
-        for pending in auto_validated:
+        for pending in score_validated:
             candidate = pending.candidates[0]
             filename = pending.video_file.filename if pending.video_file else "?"
 
@@ -450,5 +452,6 @@ async def auto_validate_files(
     # Les arcs a numerotation decalee n'ont traverse aucune etape
     # d'auto-validation : ils rejoignent le lot manuel en fin de parcours.
     return ValidationResult(
-        auto_validated=auto_validated, remaining=remapped + remaining
+        auto_validated=score_validated + extra_validated,
+        remaining=remapped + remaining,
     )

@@ -173,10 +173,14 @@ class SQLModelVideoFileRepository(IVideoFileRepository):
 
         if existing:
             # Mise a jour
+            from datetime import datetime
+
+            if video_file.path is not None:
+                existing.path = str(video_file.path)
             existing.filename = video_file.filename
             existing.size_bytes = video_file.size_bytes
             existing.file_hash = video_file.file_hash
-            if video_file.symlink_path:
+            if video_file.symlink_path is not None:
                 existing.symlink_path = str(video_file.symlink_path)
             if video_file.media_info:
                 mi = video_file.media_info
@@ -193,6 +197,7 @@ class SQLModelVideoFileRepository(IVideoFileRepository):
                     )
                 if mi.duration_seconds:
                     existing.duration_seconds = mi.duration_seconds
+            existing.updated_at = datetime.utcnow()
             self._session.add(existing)
             self._session.commit()
             self._session.refresh(existing)
