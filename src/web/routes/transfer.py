@@ -291,6 +291,34 @@ def _sandbox_existing(
     """
     sandbox_dir.mkdir(parents=True, exist_ok=True)
 
+    # Cas 0 : film rangé à plat (existing_dir pointe vers le fichier/symlink lui-même)
+    if existing_dir.is_symlink() or existing_dir.is_file():
+        storage_file = (
+            existing_dir.resolve() if existing_dir.is_symlink() else existing_dir
+        )
+        if storage_file.exists() and storage_file.is_file():
+            try:
+                rel = storage_file.relative_to(storage_dir.resolve())
+            except ValueError:
+                try:
+                    rel = storage_file.relative_to(storage_dir)
+                except ValueError:
+                    rel = Path(storage_file.name)
+            dest = sandbox_dir / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if dest.exists() or dest.is_symlink():
+                counter = 1
+                stem, suffix = dest.stem, dest.suffix
+                while dest.exists() or dest.is_symlink():
+                    dest = dest.parent / f"{stem} ({counter}){suffix}"
+                    counter += 1
+            shutil.move(str(storage_file), str(dest))
+            logger.info("Sandbox (fichier) : {} → {}", storage_file, dest)
+        if existing_dir.is_symlink():
+            existing_dir.unlink()
+            logger.info("Symlink supprimé : {}", existing_dir)
+        return
+
     # 1. Trouver le vrai chemin storage via les symlinks
     storage_path = _resolve_storage_path(existing_dir, storage_dir)
 
@@ -340,7 +368,24 @@ def _sandbox_existing(
                 "Sandbox: aucun fichier {} trouvé dans {}", episode_key, storage_path
             )
     else:
-        # Films : déplacer tout le dossier (comportement original)
+        # Films : garde-fou anti-subdivision — ne jamais déplacer un dossier contenant >1 vidéo
+        from ...utils.constants import VIDEO_EXTENSIONS
+
+        video_files = [
+            f
+            for f in storage_path.rglob("*")
+            if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS
+        ]
+        if len(video_files) > 1:
+            logger.error(
+                "BLOQUÉ: tentative de sandbox sur un dossier contenant {} vidéos ({}). "
+                "Opération annulée pour protéger la vidéothèque.",
+                len(video_files),
+                storage_path,
+            )
+            return
+
+        # Déplacer tout le dossier dédié au film unique
         dest = sandbox_dir / relative
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(storage_path), str(dest))
@@ -938,9 +983,7 @@ async def _run_web_transfer(
                     _maybe_trash_source(transfer, choice, settings, dry_run)
                     settled.append(transfer)
                     suffix = (
-                        " + source en corbeille"
-                        if choice == "keep_old_trash"
-                        else ""
+                        " + source en corbeille" if choice == "keep_old_trash" else ""
                     )
                     progress.message = (
                         f"Doublon résolu : ancien conservé{suffix} pour {display_name}"
@@ -1261,9 +1304,7 @@ async def _run_web_transfer(
                         session, container.tvdb_client(), series_ids
                     )
                 except Exception as e:
-                    logger.warning(
-                        "Recalcul complétude post-transfert échoué : %s", e
-                    )
+                    logger.warning("Recalcul complétude post-transfert échoué : %s", e)
                 finally:
                     session.close()
 

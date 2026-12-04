@@ -310,8 +310,10 @@ class DuplicateDetector:
 
         for entry in entries:
             # Pour les films rangés directement dans Films/{Genre}/[subdivision]/Titre (Année)...mkv
-            if not is_series and entry.suffix.lower() in VIDEO_EXTENSIONS and (
-                entry.is_file() or entry.is_symlink()
+            if (
+                not is_series
+                and entry.suffix.lower() in VIDEO_EXTENSIONS
+                and (entry.is_file() or entry.is_symlink())
             ):
                 m = re.match(r"^(.+?)\s*\((\d{4})\)", entry.stem)
                 if m:
@@ -335,7 +337,7 @@ class DuplicateDetector:
                     else:
                         reason = "Contenu existant avec le même nom"
                     return DuplicateMatch(
-                        existing_dir=directory,
+                        existing_dir=entry,
                         existing_title=existing_title,
                         existing_files=[file_info],
                         similarity_reason=reason,
