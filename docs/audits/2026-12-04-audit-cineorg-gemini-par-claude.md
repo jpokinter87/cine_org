@@ -255,6 +255,27 @@ Contre-vérification faite par Claude le 2026-12-04, sur le SHA `ac46a3a`. Elle 
 - **Ouvert** : **m6** (mineur, effet de bord de m4).
 - **Prod** : la réserve sur la purge du sandbox est levée, puisque M5 est clos. Le redémarrage de `cineorg.service` n'est bloqué par aucun constat. m6 ne gêne que le remplacement d'un existant déjà disparu.
 
+### 8.5 Contre-vérification de m6 (round 5)
+
+Contre-vérification faite par Claude le 2026-12-04, sur le SHA `72cf74d` (correctif `ac3f1d9`).
+
+**Contrôles relancés**
+- `uv run --extra dev pytest -q` : **1837 passed**, contre 1833 au round 4.
+- `ruff check` et `ruff format --check` sur `web/routes/transfer.py` et `tests/unit/test_audit_round3.py` : aucune erreur, tous deux conformes.
+- Scripts de preuve `test_n1` à `test_n9` : les **9 passent**. `test_n9` donne `_sandbox_existing -> True`.
+
+| ID | Verdict | Vérification effectuée |
+|---|---|---|
+| m6 | **CLOS** | Quand `_resolve_storage_path` ne trouve rien, `_sandbox_existing` distingue désormais deux cas. S'il reste une cible vivante (symlink résolu, ou fichier ordinaire), il renvoie `False` et le blocage est maintenu. Sinon, il supprime les symlinks cassés (seulement ceux de l'épisode visé pour une série) et les dossiers devenus vides, puis renvoie `True`. Ce nettoyage ne peut supprimer que des symlinks et des dossiers vides : un fichier ordinaire fait passer `has_live` à vrai et bloque l'opération. Les blocages des correctifs C1 et m4 restent intacts : ils sont couverts par `TestM6MinorSandboxBrokenExisting`, qui teste une subdivision vivante et une cible hors `storage_dir`. |
+
+**Remarques sans constat**
+- Un fichier ordinaire non vidéo présent dans le dossier `video/`, par exemple un `.nfo` écrit par un media center, suffit à maintenir le blocage. Le comportement reste donc prudent, identique à celui d'avant m6.
+- Une boucle de symlinks fait lever une exception à `resolve()`. Elle est rattrapée par le `except Exception` des appelants et devient `sandbox_ok = False` : le remplacement est bloqué, sans plantage.
+
+### 8.6 Bilan final
+- **Tous les constats sont clos** : C1, M1 à M5, m1 à m6, I1 à I4. Aucun n'est contesté ni en arbitrage.
+- **Prod** : aucune réserve. Le redémarrage de `cineorg.service` et la purge du sandbox sont possibles.
+
 ## Annexes
 
 ### A. Fichiers lus

@@ -4,8 +4,8 @@
   "auditeur": "claude-opus-5-5",
   "sha_audite": "7f41fb7",
   "sha_base": "1a5214d",
-  "sha_contre_verification": "ac46a3a",
-  "round": 4,
+  "sha_contre_verification": "72cf74d",
+  "round": 5,
   "constats": {
     "C1": {
       "gravite": "critique",
@@ -105,10 +105,11 @@
     "m6": {
       "gravite": "mineur",
       "confiance": "CONFIRMÉ",
-      "statut": "ouvert",
+      "statut": "clos",
       "origine": "effet de bord du correctif m4 (8f4f468)",
       "preuve": "test_n9_sandbox_broken_existing.py",
       "correctif": "ac3f1d9"
     }
-  }
+  },
+  "statut_global": "clos"
 }
