@@ -170,8 +170,57 @@ Le plan référence `~/.gemini/antigravity/brain/.../audit_croise_cineorg.md`, h
 
 ## 8. Contre-vérification (à remplir par l'auditeur, round 2)
 
+Contre-vérification faite par Claude (IA B) le 2026-12-04, sur le SHA `5b27372`. Elle couvre les commits `3462378..5b27372`, soit 12 commits de correctifs plus la section 7.
+
+**Contrôles relancés**
+- `uv run --extra dev pytest -q` : **1826 passed**. Il y en avait 1818 sur `7f41fb7`.
+- `ruff check` sur les 20 fichiers Python du round 2 : 2 erreurs, F401 et F811 sur `Confirm` dans `validate_commands.py`. Les deux existaient déjà sur `267fe1c`.
+- `ruff format --check` sur ces 20 fichiers : tous conformes.
+- Sur l'ensemble du diff depuis `1a5214d` (71 fichiers) : 17 erreurs `ruff check` et 18 fichiers à reformater. La base en comptait 23 et 23.
+- Les scripts de preuve `test_n1`, `n2`, `n3`, `n4` et `n6` **passent** tous les cinq. Les sorties sont dans `sorties.txt`, section « Round 3 ».
+
 | ID | Verdict (CLOS / ROUVERT / MAINTENU) | Vérification effectuée |
 |---|---|---|
+| C1 | **CLOS** | `test_n6` passe : seul `Dikkenek` part au sandbox et les deux symlinks voisins restent en place. Le seul autre consommateur de `existing_dir`, `_sandbox_existing`, est adapté (cas 0, fichier ou symlink). Les clés `_moved_to_sandbox` et l'affichage (`existing_path`) restent cohérents. Le garde-fou ajouté a un effet de bord : voir **m4**. |
+| M1 | **CLOS** (précisé) | `n5` a été rejoué sur la base de prod, ouverte en lecture seule, avec le code de `1a5214d` puis celui de HEAD : **7 écarts au lieu de 249**, tous du type `Drame → Films pour enfants` (genre `Familial`). 5 des 7 fichiers sont déjà physiquement sous `Films/Films pour enfants/` (ids 3972, 3979, 3996, 4006, 4073) : le nouveau classement corrige donc la base au lieu de la dégrader. Les 2 autres (`Les Vacances de Mr. Bean` sous `Comédie/`, `Back Stage` sous `Films muets ou anciens/`) ne correspondaient pas non plus à l'ancien calcul (`Drame`). L'argument de Gemini est vérifié. La hiérarchie restaurée est celle d'avant le lot 3, c'est-à-dire l'option (a) recommandée à l'utilisateur. |
+| M2 | **CLOS** | `test_n3` passe : il ne reste plus d'épisode orphelin et plus aucune `IntegrityError`. Dans `merge()`, la fiche absorbée est désormais supprimée et flushée avant toute mutation de symlink. `duplicates.py`, `delete.py` et `maintenance.py` suppriment maintenant les `PendingValidation` et les `MoviePart` avant leur parent. La nouvelle preuve `test_n7` révèle un doublon d'épisode **qui existait déjà avant**, voir **m5**. |
+| M3 | **CLOS** | `test_n4` passe : la validation web est conservée et il n'y a plus d'exception. `matching_step` ne compte plus un `VideoFile` réutilisé, et `PendingValidationRepository.save()` insère toujours une nouvelle ligne (pas d'upsert par `video_file_id`), donc `created_pending_ids` ne désigne que des lignes du dry-run. Un `VideoFile` encore référencé n'est plus supprimé. |
+| M4 | **CLOS** | `test_n2` passe : la commande devient `env DISPLAY=:0 echo -- '…'` avec rc = 0. Chaque argument est cité séparément et `$(id)` reste inerte. |
+| m1 | **CLOS** | `test_n1` passe. Le dédoublonnage par `purged_ids` est appliqué au comptage, à la suppression en base et à `freed_paths`. |
+| m2 | **CLOS** pour le cas signalé | Les cas `Hunger Games… partie 2 (2015)` et `… Part 2 (2011)` sont désormais `REPLACED`. En revanche, le correctif crée une régression dangereuse sur les noms non canoniques : voir **M5**. |
+| m3 | **CLOS** | La procédure `.backup` / `VACUUM INTO` est documentée dans le README, section Dépannage. |
+| I1 | **CLOS** (avec réserve sur le constat écrit) | J'ai relu l'échappement (`esc()` et `replaceChildren` sur `_progress.html`, `maintenance/index.html` et `suspicious.html`), la migration `onclick` → `data-*`, le verrou `_SHARE_LOCK` (un seul worker) et le timeout de 30 min qui se replie sur `skip` (branche `else` → « Doublon ignoré »). Tout est correct. **Inexact dans la réponse** : `src/services/migration/` n'est **pas** ignoré par git. `git check-ignore` ne renvoie rien, le package est suivi, et le correctif `compute_full_file_hash` est bien commité (`db77d3d`, lot 2). |
+| I2 | **CLOS** | Les 20 fichiers du round 2 sont conformes. Le solde global est meilleur que sur la base (18 contre 23). |
+| I3 | **CLOS** | Le rapport d'origine est archivé (`docs/audits/2026-12-04-audit-initial-gemini.md`) et chaque constat a son commit. Deux écarts de procédure, sans effet sur le code : `audit-state.json` n'a pas été mis à jour, et les commits ont été faits et poussés directement sur `master`, sans branche, PR ni bump de version. |
+| I4 | **CLOS** | `logger.warning(...)` à la place du `pass`. |
+
+### 8.1 Nouveaux constats (round 3)
+
+#### M5 — Audit sandbox : la partie 2 d'un film au nom non canonique est déclarée « Remplacée » par la partie 1 · Majeur · CONFIRMÉ
+- **Localisation** : `src/services/sandbox_audit.py:202-219` (`_extract_movie_part`), introduit par `53be847` (correctif de m2).
+- **Constat** : le marqueur de partie n'est plus cherché qu'après `(Année)`, et le repli guessit `part`/`cd` a été retiré. Un nom de release comme `Kill.Bill.2003.CD2.avi` (année sans parenthèses) est pourtant accepté par `_identify` (guessit y trouve `year=2003`), mais `_extract_movie_part` renvoie `None`. On a alors `expected_part = 1`, et le fichier vivant de la partie 1 est pris pour son remplaçant.
+- **Preuve** : `test_n8_sandbox_part_noncanonical.py`. Sur `5b27372` : `Kill.Bill.2003.CD2.avi → replaced …/Kill Bill (2003) FR 1080p.mkv` et `Kill.Bill.2003.Part.2.1080p.mkv → replaced`, donc 2 échecs. Sur `7f41fb7` : `missing None` dans les deux cas, donc 2 réussites.
+- **Impact** : le statut `replaced` rend le fichier **purgeable** (`maintenance.py:150`, badge « Une version vit dans la vidéothèque »). La seule copie de la partie 2 peut donc être supprimée définitivement par une purge du sandbox. Ce cas n'est pas théorique : le storage de prod contient des noms non canoniques (par exemple `Playing.with.Fire.2019.MULTi…mkv`).
+- **Correctif recommandé** : si le nom contient `(Année)`, chercher le marqueur après l'année. Sinon, garder l'ancienne recherche sur tout le nom **et** le repli guessit `part`/`cd`. Dans le doute (marqueur ambigu), conserver le statut le plus prudent (`MISSING`).
+- **Test de non-régression** : `test_n8` (les 2 cas paramétrés doivent passer), plus les cas de `TestM2MinorSandboxTitleWithPart`.
+
+#### m4 — Garde-fou C1 : le blocage du sandbox est silencieux et le transfert « Remplacement » continue · Mineur · PROBABLE
+- **Localisation** : `src/web/routes/transfer.py:371-386` (garde-fou de `_sandbox_existing`) et ses 4 appelants (`:804`, `:861`, `:1014`, `:1058`).
+- **Constat** : quand le dossier du film existant contient plus d'une vidéo (film en plusieurs parties dans son dossier, bonus vidéo), `_sandbox_existing` journalise `BLOQUÉ` puis fait un `return` sans erreur. L'appelant transfère quand même le nouveau fichier et affiche un remplacement réussi.
+- **Impact** : l'ancienne et la nouvelle version coexistent, et l'utilisateur croit avoir remplacé l'ancienne. Aucune perte de données, mais un doublon silencieux.
+- **Correctif recommandé** : lever une exception, ou renvoyer un booléen, pour que l'appelant affiche « remplacement non effectué, ancien conservé ». Le plus prudent est de ne pas transférer, ou de transférer en signalant clairement le doublon.
+
+#### m5 — Fusion de séries : deux copies absorbées d'un même épisode, toutes deux meilleures, sont rattachées toutes les deux · Mineur · CONFIRMÉ · préexistant
+- **Localisation** : `src/services/series_merge.py:182-212` (`_detect_conflicts`) et `:321-347` (`_resolve_conflicts`).
+- **Constat** : chaque copie absorbée est comparée **séparément** à l'épisode du récipiendaire. Si les deux le battent, les deux sont jugées `absorbed` et rattachées à R.
+- **Preuve** : `test_n7_merge_two_better_absorbed.py` donne `épisodes sous R : [(1, 1, 'a1.mkv'), (1, 1, 'a2.mkv')]`. Le résultat est **identique sur `1a5214d`** : ce n'est pas une régression du round 2.
+- **Impact** : un doublon d'épisode reste en base après la fusion, avec une possible collision de symlink canonique. Le cas est rare, car il faut une fiche absorbée qui contient déjà un doublon.
+- **Correctif recommandé** : regrouper les conflits par épisode du récipiendaire, garder la meilleure de toutes les copies, et traiter les autres comme perdantes (ou les signaler).
+
+### 8.2 Bilan du round 3
+- **Clos** : C1, M1, M2, M3, M4, m1, m2, m3, I1, I2, I3, I4.
+- **Ouverts (nouveaux)** : **M5** (majeur, régression introduite par le correctif m2, à corriger avant toute purge du sandbox), m4 et m5.
+- **Redémarrage du service** : les constats qui le bloquaient (C1, M2, M3) sont clos. M5 ne touche que l'audit et la purge du sandbox, qui sont déclenchés à la main : on peut redémarrer à condition de **ne lancer aucune purge du sandbox** avant la correction de M5.
 
 ## Annexes
 
@@ -197,7 +246,9 @@ Dans `docs/audits/2026-12-04-preuves/`, à lancer depuis la racine du dépôt (`
 - `test_n4_dryrun_touches_web_queue.py` → M3
 - `test_n2_ssh_command_quote.py` → M4
 - `test_n1_crossseed_purge.py` → m1
-- `sorties.txt` : sorties brutes sur `7f41fb7`.
+- `test_n7_merge_two_better_absorbed.py` → m5 (round 3)
+- `test_n8_sandbox_part_noncanonical.py` → M5 (round 3)
+- `sorties.txt` : sorties brutes sur `7f41fb7`, puis section « Round 3 » sur `5b27372`.
 
 ### C. Pistes écartées
 - **Masquage des secrets → écrasement des clés au save** : écarté. Seuls `tmdb_api_key`/`tvdb_api_key` sont des champs secrets, et le POST ignore les valeurs qui commencent par `••••` ou sont vides.
