@@ -1405,22 +1405,15 @@ async def transfer_prepare(request: Request):
             },
         )
 
-    # Créer l'état de progression
-    progress = BatchPrepareProgress()
-    progress.total = len(validated_list)
-    request.app.state.batch_prepare_progress = progress
-
-    # Lancer la préparation en arrière-plan
+    # Lancer la préparation en arrière-plan (lot toujours reconstruit ici)
     app_state = request.app.state
-    task = asyncio.create_task(
-        _prepare_batch_async(container, validated_list, progress, app_state)
-    )
-    app_state.batch_prepare_task = task
+    mark_batch_stale(app_state)
+    ensure_batch_fresh(app_state, container)
 
     return templates.TemplateResponse(
         request,
         "transfer/_prepare_progress.html",
-        {"progress": progress},
+        {"progress": app_state.batch_prepare_progress},
     )
 
 
@@ -1462,6 +1455,12 @@ async def _prepare_batch_async(
             on_progress=_on_progress,
         )
 
+        # Reporter les doublons déjà tranchés (clé titre + année, comme
+        # resolve-duplicate) : un lot reconstruit ne les redemande pas.
+        _carry_duplicate_resolutions(
+            getattr(app_state, "transfer_batch", None), transfers
+        )
+
         # Stocker les résultats
         app_state.transfer_batch = transfers
         app_state.transfer_storage_dir = storage_dir
@@ -1476,6 +1475,59 @@ async def _prepare_batch_async(
         progress.complete = True
     finally:
         bb.console = original_console
+
+
+def _duplicate_key(transfer: dict) -> str:
+    return f"{transfer.get('title', '')}|{transfer.get('year') or ''}"
+
+
+def _carry_duplicate_resolutions(old: Optional[list], new: list[dict]) -> None:
+    """Reporte sur ``new`` les résolutions de doublon posées sur ``old``."""
+    resolutions = {
+        _duplicate_key(t): t["duplicate_resolution"]
+        for t in old or []
+        if t.get("duplicate_resolution")
+    }
+    for t in new:
+        choice = resolutions.get(_duplicate_key(t))
+        if t.get("has_duplicate") and choice and not t.get("duplicate_resolution"):
+            t["duplicate_resolution"] = choice
+
+
+def mark_batch_stale(app_state) -> None:
+    """Signale que le lot préparé ne reflète plus les choix en base."""
+    app_state.transfer_batch_stale = True
+
+
+def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
+    """
+    Reconstruit le lot en arrière-plan s'il est absent ou périmé.
+
+    Une seule reconstruction à la fois : si une est en cours, elle est
+    renvoyée telle quelle. Un lot marqué périmé pendant qu'elle tourne
+    sera reconstruit à l'appel suivant.
+
+    Returns:
+        La tâche de reconstruction (en cours ou lancée), ou None si le lot
+        est à jour.
+    """
+    task = getattr(app_state, "batch_prepare_task", None)
+    if task is not None and not task.done():
+        return task
+    is_stale = getattr(app_state, "transfer_batch_stale", False)
+    if getattr(app_state, "transfer_batch", None) is not None and not is_stale:
+        return None
+
+    app_state.transfer_batch_stale = False
+    validated_list = container.validation_service().list_validated()
+    progress = BatchPrepareProgress()
+    progress.total = len(validated_list)
+    app_state.batch_prepare_progress = progress
+    task = asyncio.create_task(
+        _prepare_batch_async(container, validated_list, progress, app_state)
+    )
+    app_state.batch_prepare_task = task
+    return task
 
 
 @router.get("/prepare-progress")
