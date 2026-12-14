@@ -32,10 +32,9 @@ Le scan web compare la file au résultat du scan, fichier par fichier, par **che
   sont reportés par `_carry_duplicate_resolutions` (déjà le cas).
 
 ## Limite assumée
-Le scan web est toujours lancé sur « all » (Films + Séries). Le paramètre `filter_type`
-reste : avec un filtre, les entrées de l'autre type ne sont pas retirées (on ne retire
-que les absents du type scanné… simplification : on ne retire rien hors du type scanné
-en ne retirant que si le filtre est « all »).
+L'écran Import lance toujours le scan sur « all » (Films + Séries). Le paramètre
+`filter_type` reste : avec un filtre (`movies` ou `series`), aucune entrée n'est retirée,
+car le scan ne voit pas les fichiers de l'autre type ; seul un scan « all » retire les absents.
 
 ## Critères de succès
 - Test : une entrée VALIDATED dont le fichier est retrouvé garde son statut et son choix,

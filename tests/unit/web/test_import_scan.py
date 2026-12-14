@@ -46,12 +46,25 @@ def test_rescanner_refuse_pendant_un_scan(make_client, monkeypatch):
     assert "scan est en cours" in resp.text
 
 
-def test_rescanner_previent_de_la_perte_des_choix(make_client):
+def test_rescanner_garde_les_choix_sans_confirmation(make_client):
+    """Le scan est incrémental : plus rien à perdre, donc plus de confirmation."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
     p = _pv("p1", "Alpha.2020.mkv", [_cand("1", "Alpha", 2020)])
     client, _, _ = make_client([p])
+    client.app.state.workflow_progress = SimpleNamespace(
+        complete=True,
+        scanned=3,
+        removed=1,
+        finished_at=datetime(2026, 12, 14, 21, 5),
+        incomplete_files=[],
+        anomaly_groups=[],
+    )
     html = client.get("/import").text
     assert 'hx-post="/import/scan"' in html
-    assert "1 choix pas encore rangé" in html
+    assert "hx-confirm" not in html.split('hx-post="/import/scan"')[1].split(">")[0]
+    assert "Scan de 21:05 · 3 nouveaux · 1 retiré" in html
 
 
 def test_vue_d_ensemble_montre_cas_particuliers_et_motifs(make_client):

@@ -1,17 +1,16 @@
 {% set f = active_filter %}
 <aside id="import-sidebar" class="import-sidebar"{% if oob %} hx-swap-oob="true"{% endif %}>
     <div class="import-sidebar-head">
-        {% set unsaved = counts.arbitrate + counts.duplicate + counts.ready + counts.preparing %}
         <div class="import-title-row">
             <h1 class="import-title">Import</h1>
             <button type="button" class="action-btn action-secondary import-scan-btn"
                     hx-post="/import/scan" hx-target="#import-main" hx-swap="innerHTML"
-                    {% if unsaved %}hx-confirm="Rescanner relance l'analyse de tous les téléchargements : {{ unsaved }} choix pas encore rangé{{ 's' if unsaved > 1 }} {{ 'seront' if unsaved > 1 else 'sera' }} à refaire. Continuer ?"{% endif %}>
+                    title="Cherche les nouveaux téléchargements ; les choix déjà faits sont gardés">
                 Rescanner
             </button>
         </div>
         <span class="import-scan-info">
-            {% if last_scan %}Scan{% if last_scan.finished_at %} de {{ last_scan.finished_at.strftime('%H:%M') }}{% endif %} · {{ last_scan.scanned }} fichier{{ 's' if last_scan.scanned != 1 }}{% else %}Aucun scan depuis le démarrage{% endif %}
+            {% if last_scan %}Scan{% if last_scan.finished_at %} de {{ last_scan.finished_at.strftime('%H:%M') }}{% endif %} · {{ last_scan.scanned }} nouveau{{ 'x' if last_scan.scanned != 1 }}{% if last_scan.removed %} · {{ last_scan.removed }} retiré{{ 's' if last_scan.removed > 1 }}{% endif %}{% else %}Aucun scan depuis le démarrage{% endif %}
         </span>
         <div class="import-filters" role="group" aria-label="Filtrer les fichiers">
             {% for key, label, n in [

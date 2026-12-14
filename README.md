@@ -1856,7 +1856,7 @@ L'encart **En cours de téléchargement** liste les fichiers écartés par le [g
 - **Fiches créées après le rangement** : une fiche film, série ou épisode n'est créée (ou mise à jour) qu'une fois son fichier réellement en place. Si l'enregistrement échoue malgré un déplacement réussi, le fichier reste à sa place et le **compte rendu** le signale (« fiche non créée », avec le rattrapage `uv run cineorg import` puis `enrich`). Même comportement en CLI (`process`, `validate batch`).
 - **Compte rendu** : fichiers rangés et leur destination, fiches non créées, doublons ignorés, erreurs, téléchargements encore en cours ; boutons « Voir dans la bibliothèque » et « Vue d'ensemble ». Les fichiers réglés sortent de la file ; seuls les échecs et les conflits passés y restent.
 
-> ⚠️ **Rescanner repart de zéro** : comme la commande `process`, le scan vide la file avant de réanalyser les téléchargements. Les choix faits mais **pas encore rangés** sont donc à refaire ; l'écran demande confirmation en indiquant leur nombre. Ranger d'abord les prêts évite de les perdre.
+- **Rescanner est incrémental** : la file n'est plus vidée. Un fichier déjà en file garde son statut et le choix fait, même pas encore rangé, sans nouvel appel aux API. Seuls les nouveaux téléchargements sont analysés et validés automatiquement. Un fichier qui n'est plus dans les téléchargements (supprimé, renommé) sort de la file, et un fichier **ignoré** est réanalysé à chaque scan. La colonne indique « Scan de HH:MM · N nouveaux · M retirés ». La commande `process` garde son comportement : elle repart de zéro.
 
 Le mode simulation n'existe plus dans l'interface web, puisque la vue d'ensemble montre déjà la destination de chaque fichier. Il reste disponible en CLI (`process --dry-run`).
 
@@ -2016,13 +2016,12 @@ uv sync  # Réinstaller les dépendances
   [garde-fou](#garde-fou-des-téléchargements-inachevés) : attendre la fin du téléchargement
   (ou, pour une copie manuelle, vérifier qu'elle est complète)
 
-### Mes choix ont disparu de l'écran Import
+### Un fichier reste « En préparation » dans l'écran Import
 
-« Rescanner » vide la file avant de réanalyser les téléchargements (comme `process`) : les
-choix faits mais pas encore rangés sont à refaire. Ranger les prêts **avant** de rescanner
-(voir [Import](#import)). Un fichier « En préparation » qui ne devient jamais prêt est en
-général bloqué par une erreur de préparation : la cause figure dans le journal
-(`logs/cineorg.log`).
+Il est en général bloqué par une erreur de préparation du lot : l'écran l'affiche, et la
+cause figure dans le journal (`logs/cineorg.log`). Un nouveau choix ou « Rescanner » relance
+la préparation. Pour repartir de zéro sur un fichier mal identifié, utiliser **Changer**
+(voir [Import](#import)).
 
 ### Pas de résultats API
 
