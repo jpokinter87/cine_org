@@ -19,7 +19,6 @@ from starlette.responses import StreamingResponse
 
 from loguru import logger
 
-from ...infrastructure.persistence.database import get_session
 from ..deps import templates
 
 router = APIRouter(prefix="/transfer")
@@ -671,69 +670,6 @@ def _group_by_path(entries: list[dict], key: str, prefix: str) -> list[dict]:
 # ═══════════════════════════════════════
 
 
-def _update_db_paths(
-    container, transfer: dict, destination: Path, symlink_dest
-) -> None:
-    """Met à jour file_path et symlink_path en DB après un transfert réussi."""
-    from sqlmodel import select
-
-    from src.infrastructure.persistence.database import get_session
-    from src.infrastructure.persistence.models import (
-        EpisodeModel,
-        MovieModel,
-        MoviePartModel,
-    )
-
-    session = next(get_session())
-    try:
-        storage_str = str(destination)
-        symlink_str = str(symlink_dest) if symlink_dest else None
-
-        movie_id = transfer.get("movie_id")
-        part_number = transfer.get("movie_part_number")
-        if movie_id and part_number is not None:
-            # Partie non primaire : enregistrer une MoviePart, ne pas
-            # ecraser le file_path de la fiche (porte par la Partie 1).
-            existing_part = session.exec(
-                select(MoviePartModel).where(
-                    MoviePartModel.movie_id == int(movie_id),
-                    MoviePartModel.part_number == int(part_number),
-                )
-            ).first()
-            if existing_part:
-                existing_part.file_path = storage_str
-                existing_part.symlink_path = symlink_str
-                session.add(existing_part)
-            else:
-                session.add(
-                    MoviePartModel(
-                        movie_id=int(movie_id),
-                        part_number=int(part_number),
-                        file_path=storage_str,
-                        symlink_path=symlink_str,
-                    )
-                )
-            session.commit()
-        elif movie_id:
-            movie = session.get(MovieModel, int(movie_id))
-            if movie:
-                movie.file_path = storage_str
-                movie.symlink_path = symlink_str
-                session.add(movie)
-                session.commit()
-
-        episode_id = transfer.get("episode_id")
-        if episode_id:
-            ep = session.get(EpisodeModel, int(episode_id))
-            if ep:
-                ep.file_path = storage_str
-                ep.symlink_path = symlink_str
-                session.add(ep)
-                session.commit()
-    finally:
-        session.close()
-
-
 async def _run_web_transfer(
     container,
     transfers: list[dict],
@@ -1382,31 +1318,28 @@ async def _run_web_transfer(
             if i % 2 == 0:
                 await asyncio.sleep(0)
 
-        # Mettre à jour file_path et symlink_path en DB pour tous les transferts réussis
+        # Enregistrer les fiches des fichiers effectivement rangés : aucune
+        # fiche n'existe avant que son fichier soit en place.
         if not dry_run:
-            for transfer in transfers:
-                destination = transfer.get("destination")
-                symlink_dest = transfer.get("symlink_destination")
-                if destination and Path(str(destination)).exists():
-                    try:
-                        _update_db_paths(
-                            container, transfer, Path(str(destination)), symlink_dest
-                        )
-                    except Exception as e:
-                        logger.warning(
-                            "Erreur mise à jour DB pour %s: %s",
-                            transfer.get("new_filename"),
-                            e,
-                        )
+            from src.services.transfer_persistence import persist_transfers
+
+            done = [
+                t
+                for t in transfers
+                if t.get("destination") and Path(str(t["destination"])).exists()
+            ]
+            session = container.session()
+            try:
+                series_ids, failures = persist_transfers(session, done)
+            finally:
+                session.close()
+            for name, error in failures:
+                progress.errors += 1
+                progress.error_files.append(
+                    f"{name} (transféré, fiche non créée : {error})"
+                )
 
             # Recalcul de la complétude des séries touchées (verdict à jour).
-            series_ids = {
-                t.get("series_id")
-                for t in transfers
-                if t.get("series_id")
-                and t.get("destination")
-                and Path(str(t.get("destination"))).exists()
-            }
             if series_ids:
                 from src.services.completeness.recompute import (
                     recompute_completeness_for_series,
@@ -1753,62 +1686,16 @@ async def transfer_progress_sse(request: Request):
     )
 
 
-def _discard_prepared_records(request: Request, pending_ids: set[str]) -> None:
-    """Retire les fiches que la préparation a créées pour des éléments renvoyés.
+def _drop_from_batch(request: Request, pending_ids: set[str]) -> None:
+    """Retire du batch préparé les éléments renvoyés en validation.
 
-    ``build_transfers_batch`` enregistre séries, épisodes et films dès la
-    préparation. Renvoyer un élément en validation (mauvais match) laissait
-    ces fiches sans fichier dans la bibliothèque. Ne sont retirés que :
-    les épisodes créés par la préparation et sans fichier, la série si elle
-    n'a plus aucun épisode porteur d'un fichier (corbeille), le film sans
-    fichier (corbeille). Les éléments renvoyés quittent aussi le batch.
+    La préparation n'écrit rien en base : il n'y a aucune fiche à défaire.
     """
-    from ...infrastructure.persistence.models import (
-        EpisodeModel,
-        MovieModel,
-        SeriesModel,
-    )
-    from .library.delete import (
-        _delete_movie_record,
-        _delete_series_record,
-        _series_is_phantom,
-    )
-
     transfers = getattr(request.app.state, "transfer_batch", None)
-    if not transfers:
-        return
-    discarded = [t for t in transfers if t["pending"].id in pending_ids]
-    if not discarded:
-        return
-
-    file_system = request.app.state.container.file_system()
-    session = next(get_session())
-    try:
-        series_ids = set()
-        for t in discarded:
-            if t.get("is_series"):
-                if not t.get("series_id") or not t.get("episode_id"):
-                    continue
-                series_ids.add(t["series_id"])
-                episode = session.get(EpisodeModel, t["episode_id"])
-                if episode and t.get("created_episode") and not episode.file_path:
-                    session.delete(episode)
-            elif t.get("movie_id"):
-                movie = session.get(MovieModel, t["movie_id"])
-                if movie and not movie.file_path:
-                    _delete_movie_record(session, movie, file_system, "send_back")
-        session.flush()
-        for series_id in series_ids:
-            series = session.get(SeriesModel, series_id)
-            if series and _series_is_phantom(session, series_id):
-                _delete_series_record(session, series, file_system, "send_back")
-        session.commit()
-    finally:
-        session.close()
-
-    request.app.state.transfer_batch = [
-        t for t in transfers if t["pending"].id not in pending_ids
-    ]
+    if transfers:
+        request.app.state.transfer_batch = [
+            t for t in transfers if t["pending"].id not in pending_ids
+        ]
 
 
 @router.post("/send-back/{pending_id}", response_class=HTMLResponse)
@@ -1843,7 +1730,7 @@ async def send_back(request: Request, pending_id: str):
                 sent_back_ids.add(other.id)
                 cascade_count += 1
 
-    _discard_prepared_records(request, sent_back_ids)
+    _drop_from_batch(request, sent_back_ids)
 
     if cascade_count > 0:
         msg = f"Fichier + {cascade_count} épisode(s) renvoyé(s) en validation."

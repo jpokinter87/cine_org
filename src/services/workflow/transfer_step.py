@@ -38,13 +38,12 @@ class TransferStepMixin:
         if not session_validated:
             return
 
-        # Construire les transferts (sans persister Movie/Series/Episode en dry-run)
+        # Construire les transferts (lecture seule : fiches créées après rangement)
         transfers = await build_transfers_batch(
             session_validated,
             self._container,
             config.storage_dir,
             config.video_dir,
-            dry_run=config.dry_run,
         )
         state.transfers = transfers
 
@@ -92,16 +91,11 @@ class TransferStepMixin:
         results = await execute_batch_transfer(state.transfers, self._transferer)
         success_count = sum(1 for r in results if r.get("success", False))
 
-        # Mettre a jour file_path sur les entites apres transfert reussi
-        self._update_file_paths(state.transfers, results)
+        # Enregistrer les fiches des fichiers effectivement rangés
+        series_ids = self._update_file_paths(state.transfers, results)
 
         # Recalcul de la complétude des séries touchées : verdict à jour après
         # transfert (sinon une série complétée reste affichée « incomplète »).
-        series_ids = {
-            t.get("series_id")
-            for t, r in zip(state.transfers, results)
-            if r.get("success") and t.get("series_id")
-        }
         if series_ids:
             from src.services.completeness.recompute import (
                 recompute_completeness_for_series,
@@ -124,77 +118,32 @@ class TransferStepMixin:
             f"\n[bold green]{success_count}[/bold green] fichier(s) transféré(s)"
         )
 
-    def _update_file_paths(self, transfers: list[dict], results: list[dict]) -> None:
-        """Met a jour file_path et symlink_path sur Movie/Episode apres transfert reussi."""
-        from sqlmodel import select
+    def _update_file_paths(
+        self, transfers: list[dict], results: list[dict]
+    ) -> set[int]:
+        """Enregistre les fiches des fichiers transférés avec succès.
 
-        from src.infrastructure.persistence.models import (
-            EpisodeModel,
-            MovieModel,
-            MoviePartModel,
-        )
+        Les fiches non créées sont signalées (le déplacement reste acquis).
+        Retourne les ids des séries enregistrées, pour la complétude.
+        """
+        from src.services.transfer_persistence import persist_transfers
 
+        done = [
+            t
+            for t, r in zip(transfers, results)
+            if r.get("success") and t.get("destination")
+        ]
         session = self._container.session()
-        updated = 0
         try:
-            for transfer, result in zip(transfers, results):
-                if not result.get("success"):
-                    continue
-
-                storage_path = transfer.get("destination")
-                symlink_path = transfer.get("symlink_destination")
-                if not storage_path:
-                    continue
-
-                storage_str = str(storage_path)
-                symlink_str = str(symlink_path) if symlink_path else None
-
-                movie_id = transfer.get("movie_id")
-                part_number = transfer.get("movie_part_number")
-                if movie_id and part_number is not None:
-                    # Partie non primaire : enregistrer une MoviePart, ne pas
-                    # ecraser le file_path de la fiche (porte par la Partie 1).
-                    existing_part = session.exec(
-                        select(MoviePartModel).where(
-                            MoviePartModel.movie_id == int(movie_id),
-                            MoviePartModel.part_number == int(part_number),
-                        )
-                    ).first()
-                    if existing_part:
-                        existing_part.file_path = storage_str
-                        existing_part.symlink_path = symlink_str
-                        session.add(existing_part)
-                    else:
-                        session.add(
-                            MoviePartModel(
-                                movie_id=int(movie_id),
-                                part_number=int(part_number),
-                                file_path=storage_str,
-                                symlink_path=symlink_str,
-                            )
-                        )
-                    updated += 1
-                elif movie_id:
-                    movie = session.get(MovieModel, int(movie_id))
-                    if movie:
-                        movie.file_path = storage_str
-                        movie.symlink_path = symlink_str
-                        session.add(movie)
-                        updated += 1
-
-                episode_id = transfer.get("episode_id")
-                if episode_id:
-                    ep = session.get(EpisodeModel, int(episode_id))
-                    if ep:
-                        ep.file_path = storage_str
-                        ep.symlink_path = symlink_str
-                        session.add(ep)
-                        updated += 1
-
-            if updated:
-                session.commit()
+            series_ids, failures = persist_transfers(session, done)
         finally:
             session.close()
+
+        for name, error in failures:
+            self._console.print(
+                f"  [yellow]⚠[/yellow] {name} : transféré, fiche non créée ({error})"
+            )
+        return series_ids
 
     def _write_transfer_log(
         self, transfers: list[dict], results: list[dict], storage_dir: object

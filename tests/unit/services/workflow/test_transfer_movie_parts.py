@@ -4,6 +4,7 @@ from pathlib import Path
 
 from sqlmodel import SQLModel, Session, create_engine, select
 
+from src.core.entities.media import Movie
 from src.infrastructure.persistence.models import MovieModel, MoviePartModel
 from src.services.workflow.transfer_step import TransferStepMixin
 
@@ -36,14 +37,14 @@ def test_transfert_cree_les_movie_parts():
 
     transfers = [
         {  # Partie 1 : primaire
-            "movie_id": movie_id,
+            "movie": Movie(tmdb_id=11659, title="Nos meilleures années", year=2003),
             "destination": Path("/storage/Nos meilleures années (2003) Partie 1.mkv"),
             "symlink_destination": Path(
                 "/video/Nos meilleures années (2003) Partie 1.mkv"
             ),
         },
         {  # Partie 2 : MoviePart
-            "movie_id": movie_id,
+            "movie": Movie(tmdb_id=11659, title="Nos meilleures années", year=2003),
             "movie_part_number": 2,
             "destination": Path("/storage/Nos meilleures années (2003) Partie 2.mkv"),
             "symlink_destination": Path(

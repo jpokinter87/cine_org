@@ -518,10 +518,13 @@ async def build_transfers_batch(
     storage_dir: Path,
     video_dir: Path,
     on_progress: "Callable[[int, int, str], None] | None" = None,
-    dry_run: bool = False,
 ) -> list[dict]:
     """
     Construit la liste des transferts pour les fichiers valides.
+
+    Lecture seule : aucune fiche n'est écrite en base. Chaque transfert porte
+    les entités à enregistrer (``movie``, ou ``series`` + ``episode``) ; elles
+    le sont après le déplacement réussi (cf. transfer_persistence).
 
     Args:
         validated_list: Liste des fichiers valides (status=VALIDATED)
@@ -538,11 +541,9 @@ async def build_transfers_batch(
     tvdb_client = container.tvdb_client()
     tmdb_client = container.tmdb_client()
 
-    # Instancier les repositories UNE SEULE FOIS hors de la boucle
-    # pour eviter d'epuiser le pool de connexions SQLite
-    movie_repo = container.movie_repository()
+    # Instancier le repository UNE SEULE FOIS hors de la boucle
+    # pour eviter d'epuiser le pool de connexions SQLite (lecture seule)
     series_repo = container.series_repository()
-    episode_repo = container.episode_repository()
 
     transfers = []
     total = len(validated_list)
@@ -780,32 +781,10 @@ async def build_transfers_batch(
                 video_dir=video_dir,
             )
 
-            # En dry-run : ne rien persister en base de données
-            if dry_run:
-                saved_series_id = existing_series.id if existing_series else None
-                saved_episode_id = None
-                created_episode = False
-            else:
-                # Sauvegarder la serie en base (ou recuperer si existante)
-                saved_series = series_repo.save(series)
-                saved_series_id = saved_series.id
-
-                # Sauvegarder l'episode en base
-                episode.series_id = saved_series.id
-                # Verifier si l'episode existe deja
-                existing_eps = episode_repo.get_by_series(
-                    saved_series.id, season=season_num, episode=episode_num
-                )
-                if existing_eps:
-                    episode.id = existing_eps[0].id
-                saved_episode = episode_repo.save(episode)
-                saved_episode_id = saved_episode.id
-                created_episode = not existing_eps
-
             year_str = f" ({series.year})" if series.year else ""
             console.print(
                 f"  [green]✓[/green] [bold]{series.title}[/bold]{year_str} "
-                f"S{season_num:02d}E{episode_num:02d} {'simulé' if dry_run else 'sauvegardé'}"
+                f"S{season_num:02d}E{episode_num:02d} préparé"
             )
 
             transfer_data = {
@@ -818,11 +797,8 @@ async def build_transfers_batch(
                 "is_series": True,
                 "title": candidate_title,
                 "year": candidate_year,
-                "series_id": saved_series_id,
-                "episode_id": saved_episode_id,
-                # Episode cree par cette preparation (et non pre-existant) :
-                # a retirer si l'element est renvoye en validation.
-                "created_episode": created_episode,
+                "series": series,
+                "episode": episode,
                 "season_num": season_num,
                 "episode_num": episode_num,
             }
@@ -874,10 +850,7 @@ async def build_transfers_batch(
                 file_size_bytes=file_size_bytes,
             )
 
-            # Sauvegarder le film dans la base de donnees (sauf en dry-run)
-            saved_movie = movie if dry_run else movie_repo.save(movie)
-
-            # Afficher le feedback de sauvegarde avec les notes
+            # Afficher le feedback de preparation avec les notes
             year_str = f" ({movie.year})" if movie.year else ""
             tmdb_str = (
                 f"TMDB: {movie.vote_average:.1f}/10"
@@ -889,7 +862,7 @@ async def build_transfers_batch(
             )
             console.print(
                 f"  [green]✓[/green] [bold]{movie.title}[/bold]{year_str} "
-                f"sauvegardé - {tmdb_str}, {imdb_str}"
+                f"préparé - {tmdb_str}, {imdb_str}"
             )
 
             new_filename = renamer.generate_movie_filename(
@@ -918,7 +891,7 @@ async def build_transfers_batch(
                 "is_series": False,
                 "title": candidate_title,
                 "year": candidate_year,
-                "movie_id": saved_movie.id,
+                "movie": movie,
             }
             transfers.append(transfer_data)
 

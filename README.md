@@ -1618,7 +1618,7 @@ Dans ce cas seulement, un bouton **Supprimer la fiche** apparaît sur le détail
 
 Deux garde-fous évitent en amont la création de ces fiches :
 
-- **Renvoi en validation depuis le résumé de transfert** : la préparation du transfert enregistre déjà séries, épisodes et films en base. Renvoyer un élément en validation (mauvais match) retire désormais ce que la préparation avait créé pour lui : les épisodes nouvellement créés et sans fichier, la série si elle n'a plus aucun épisode avec fichier, le film sans fichier (série et film vont à la corbeille). Une fiche porteuse de fichiers n'est jamais touchée.
+- **Renvoi en validation depuis le résumé de transfert** : la préparation du transfert n'écrit plus rien en base (voir [Transfert](#transfert)). Renvoyer un élément en validation (mauvais match) le retire simplement du lot : aucune fiche fantôme ne peut en résulter.
 - **Ré-association vers une série déjà présente** : si la série choisie existe déjà sous une autre fiche (même `tmdb_id`), une fiche sans fichier est mise à la corbeille et l'interface bascule sur la fiche existante. Une fiche avec fichiers n'est pas modifiée : la ré-association est refusée, avec un lien vers la fiche existante : réunir alors les deux fiches via la [fusion de fiches séries](#fusion-de-fiches-séries-dupliquées).
 
 ### Lecteur vidéo intégré
@@ -1857,6 +1857,7 @@ La page **Transfert** (`/transfer`) gère le déplacement des fichiers validés 
 - Création des symlinks dans `video/`.
 - Création des hardlinks de seeding dans `downloads/`.
 - Gestion des **conflits** (doublons détectés) via dialogue overlay avec cascade série et aide à la décision par scoring qualité.
+- **Fiches créées après le rangement** : la préparation du lot ne fait que calculer noms et destinations, sans rien écrire en base. Les fiches film, série et épisode ne sont créées (ou mises à jour) qu'une fois le fichier réellement déplacé, chemins `storage/` et `video/` compris. Si l'enregistrement échoue malgré un déplacement réussi, le fichier reste à sa place et le compte rendu le signale : « transféré, fiche non créée » (l'erreur est journalisée). Même comportement en CLI (`process`, `validate batch`).
 - **File vidée après transfert** : les éléments réglés (transférés, doublon identique déjà en place, « garder l'ancien ») sortent de la file de validation ; seuls les échecs et les conflits passés y restent pour être repris. Rouvrir la page ne repropose donc pas des fichiers déjà en bibliothèque.
 
 La progression s'affiche en temps réel via SSE (préparation du batch et exécution du transfert).
