@@ -1368,6 +1368,11 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     is_stale = getattr(app_state, "transfer_batch_stale", False)
     if getattr(app_state, "transfer_batch", None) is not None and not is_stale:
         return None
+    # Après un échec, pas de nouvel essai à chaque rafraîchissement : on
+    # attend qu'un choix, un scan ou un rangement périme le lot.
+    last = getattr(app_state, "batch_prepare_progress", None)
+    if not is_stale and getattr(last, "error", None):
+        return None
 
     app_state.transfer_batch_stale = False
     validated_list = container.validation_service().list_validated()

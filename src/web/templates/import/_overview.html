@@ -77,7 +77,12 @@
 
     {% if view.preparing %}
     <section class="import-section">
+        {% if prepare_error %}
+        <h3 class="import-section-title heading-preparing">En préparation</h3>
+        <div class="action-msg action-error import-message" role="alert">La préparation a échoué : {{ prepare_error }}. Le détail est dans le journal ; un nouveau choix ou « Rescanner » la relance.</div>
+        {% else %}
         <h3 class="import-section-title heading-preparing"><span class="spinner import-spinner" aria-hidden="true"></span>En préparation</h3>
+        {% endif %}
         <p class="import-muted">{{ view.preparing | map(attribute='label') | join(", ") }}</p>
     </section>
     {% endif %}

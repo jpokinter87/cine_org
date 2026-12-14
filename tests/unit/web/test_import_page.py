@@ -138,3 +138,18 @@ def test_filtre_limite_la_colonne():
 def test_ecran_vide():
     html = _client().get("/import").text
     assert "Rien à importer" in html
+
+
+def test_echec_de_preparation_affiche_et_arrete_le_sondage():
+    """Un lot en échec : message visible, plus de rafraîchissement chaque seconde."""
+    ok = _pv(
+        "p9", "Heat.1995.mkv", "Heat", 1995, ValidationStatus.VALIDATED, score=99.0
+    )
+    client = _client(validated=[ok], batch=[])
+    client.app.state.batch_prepare_progress = SimpleNamespace(
+        complete=True, error="API injoignable"
+    )
+    html = client.get("/import/overview").text
+    assert "La préparation a échoué" in html
+    assert "API injoignable" in html
+    assert 'hx-trigger="every 1s"' not in html

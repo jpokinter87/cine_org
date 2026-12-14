@@ -104,3 +104,30 @@ async def test_reconstruction_en_cours_pas_relancee(fake_builder):
     assert t3 is not None and t3 is not t1
     await t3
     assert len(fake_builder.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_echec_de_preparation_n_est_pas_relance_en_boucle(monkeypatch):
+    """Après un échec, pas de nouvel essai tant qu'aucun choix ne périme le lot."""
+    import src.adapters.cli.batch_builder as bb
+
+    calls = []
+
+    async def _boom(
+        validated_list, container, storage_dir, video_dir, on_progress=None
+    ):
+        calls.append(1)
+        raise RuntimeError("API injoignable")
+
+    monkeypatch.setattr(bb, "build_transfers_batch", _boom)
+    state = SimpleNamespace()
+    container = _container([_pending("a")])
+
+    await transfer_mod.ensure_batch_fresh(state, container)
+    assert state.batch_prepare_progress.error == "API injoignable"
+    assert transfer_mod.ensure_batch_fresh(state, container) is None
+    assert len(calls) == 1
+
+    transfer_mod.mark_batch_stale(state)
+    await transfer_mod.ensure_batch_fresh(state, container)
+    assert len(calls) == 2

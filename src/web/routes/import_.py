@@ -87,14 +87,21 @@ def _duplicate_entries(view: ImportView, batch: list[dict] | None) -> dict[str, 
 
 def _context(request: Request, active_filter: str = "all") -> dict:
     view, preparing = _current_view(request)
-    progress = getattr(request.app.state, "workflow_progress", None)
+    state = request.app.state
+    progress = getattr(state, "workflow_progress", None)
+    prepare_error = None
+    if not preparing:
+        prepare_error = getattr(
+            getattr(state, "batch_prepare_progress", None), "error", None
+        )
     return {
         "view": view,
         "dup_entries": _duplicate_entries(
             view, getattr(request.app.state, "transfer_batch", None)
         ),
         "counts": view.counts,
-        "preparing": preparing or view.counts["preparing"] > 0,
+        "preparing": preparing or (view.counts["preparing"] > 0 and not prepare_error),
+        "prepare_error": prepare_error,
         "active_filter": active_filter if active_filter in _FILTERS else "all",
         "last_scan": progress if progress and progress.complete else None,
     }
