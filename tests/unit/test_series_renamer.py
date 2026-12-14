@@ -161,20 +161,103 @@ def test_fichier_absent_est_signale(session, extractor, tree):
     assert [o.status for o in outcomes] == ["file_missing"]
 
 
-def test_dossier_cible_existant_renomme_les_fichiers_sur_place(
-    session, extractor, tree
-):
-    """Si le dossier canonique existe déjà, on renomme sans déplacer le dossier."""
+def test_dossier_cible_existant_recoit_les_episodes(session, extractor, tree):
+    """Si le dossier canonique existe déjà, les épisodes y sont reversés.
+
+    Cas réel : « The Killing (2007) (2007) » à côté de « The Killing (2007) ».
+    L'ancien dossier, vidé, disparaît (storage et video).
+    """
     series, episode = _seed(session, tree)
-    (tree["root"] / "storage" / "Series" / NEW_FOLDER).mkdir(parents=True)
+    storage_target = tree["root"] / "storage" / "Series" / NEW_FOLDER
+    video_target = tree["root"] / "video" / "Series" / NEW_FOLDER
+    (storage_target / "Saison 02").mkdir(parents=True)
+    (video_target / "Saison 02").mkdir(parents=True)
 
     outcomes = SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
 
     assert [o.status for o in outcomes] == ["renamed"]
     new_storage = Path(episode.file_path)
-    assert new_storage.parent.parent.name == OLD_FOLDER
+    new_symlink = Path(episode.symlink_path)
+    assert new_storage.parent == storage_target / "Saison 01"
+    assert new_symlink.parent == video_target / "Saison 01"
     assert new_storage.name.startswith(NEW_PREFIX)
     assert new_storage.exists()
+    assert new_symlink.resolve() == new_storage.resolve()
+    assert (storage_target / "Saison 02").is_dir()
+    assert not (tree["root"] / "storage" / "Series" / OLD_FOLDER).exists()
+    assert not (tree["root"] / "video" / "Series" / OLD_FOLDER).exists()
+
+
+def test_dry_run_fusion_ne_deplace_rien(session, extractor, tree):
+    """La simulation d'une fusion annonce le renommage sans toucher au disque."""
+    series, episode = _seed(session, tree)
+    (tree["root"] / "storage" / "Series" / NEW_FOLDER).mkdir(parents=True)
+
+    outcomes = SeriesRenamer(session, extractor).rename_series(series.id, dry_run=True)
+
+    assert [o.status for o in outcomes] == ["renamed"]
+    assert tree["storage"].exists()
+    assert episode.file_path == str(tree["storage"])
+
+
+def test_episode_sans_dossier_de_saison_reste_dans_son_dossier(
+    session, extractor, tmp_path
+):
+    """Un épisode rangé à plat (sans « Saison XX ») est renommé sur place.
+
+    Sans garde-fou, le grand-parent (dossier lettre) était pris pour le dossier
+    de série et le fichier partait dans « TV/D/Saison 01/ ».
+    """
+    letter_dir = tmp_path / "storage" / "Series" / "TV" / "D"
+    show_dir = letter_dir / "Dark Matter"
+    show_dir.mkdir(parents=True)
+    ep_file = show_dir / "Dark Matter (2024) - S01E01 - MULTi HEVC 2160p.mkv"
+    ep_file.write_bytes(b"ep")
+
+    series = SeriesModel(title="Dark Matter", year=2024)
+    session.add(series)
+    session.commit()
+    session.refresh(series)
+    episode = EpisodeModel(
+        series_id=series.id,
+        season_number=1,
+        episode_number=1,
+        title="Pilote",
+        file_path=str(ep_file),
+    )
+    session.add(episode)
+    session.commit()
+    session.refresh(episode)
+
+    SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    assert Path(episode.file_path).parent == show_dir
+    assert Path(episode.file_path).exists()
+    assert not (letter_dir / "Saison 01").exists()
+
+
+def test_chemin_storage_du_hardlink_suit_le_fichier(session, extractor, tree):
+    """La table hardlinks pointe sur le nouveau chemin storage."""
+    from datetime import datetime
+
+    from sqlmodel import select
+
+    from src.infrastructure.persistence.models import HardlinkModel
+
+    series, episode = _seed(session, tree)
+    session.add(
+        HardlinkModel(
+            download_path="/downloads/Found.S01E01.mkv",
+            storage_path=str(tree["storage"]),
+            expires_at=datetime(2030, 1, 1),
+        )
+    )
+    session.commit()
+
+    SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    hardlink = session.exec(select(HardlinkModel)).one()
+    assert hardlink.storage_path == episode.file_path
 
 
 def test_une_panne_de_renommage_ne_casse_pas_la_reassociation(

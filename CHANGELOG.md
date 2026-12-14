@@ -1,3 +1,26 @@
+## v2.27.2 (2026-12-14)
+
+### Fix
+
+- **series-renamer**: reverser dans le dossier existant, garder les épisodes à plat
+- **tvdb**: retirer l'année de désambiguïsation du titre des séries
+- **transfer**: m6 nettoyer les symlinks cassés sans bloquer le remplacement
+- **series**: m5 ne conserver qu'une seule meilleure copie en conflit lors de la fusion
+- **transfer**: m4 remonter le blocage du garde-fou sandbox et annuler le remplacement
+- **sandbox**: M5 conserver la détection de partie pour les noms non canoniques
+- **docs**: I3 archiver le rapport d'audit initial dans docs/audits/
+- **style**: I2 reformater les fichiers modifiés avec ruff format
+- **cli**: I4 journaliser les échecs de recalcul de complétude dans validate batch
+- **web**: I1 compléter échappement templates, verrou ShareService et timeout conflit transfert
+- **docs**: m3 documenter la sauvegarde cohérente SQLite en mode WAL
+- **sandbox**: m2 n'extraire le marqueur de partie film qu'après (Année)
+- **hardlinks**: m1 dédupliquer le comptage des entrées partagées en cross-seed
+- **organizer**: M1 restaurer la correspondance exacte des genres pour préserver le classement existant
+- **player**: M4 découper la commande SSH avec shlex.split avant échappement
+- **workflow**: M3 préserver la file web et éviter IntegrityError en dry-run
+- **persistence**: M2 adapter les suppressions aux FK et sécuriser SeriesMergeService
+- **transfer**: C1 isoler uniquement le fichier doublon pour les films à plat
+
 ## v2.27.1 (2026-12-04)
 
 ### Fix

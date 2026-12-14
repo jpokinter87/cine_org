@@ -841,3 +841,105 @@ class TestTVDBClientGetEpisodeDetails:
             assert not login_route.called
         finally:
             await client.close()
+
+
+class TestTVDBClientDisambiguationYear:
+    """TVDB suffixe le nom des series homonymes par l'annee : « Undercover (2019) ».
+
+    Le renamer et l'organizer ajoutant deja « (annee) », garder ce suffixe
+    produisait « Undercover (2019) (2019) » dans les dossiers et fichiers.
+    """
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_search_strips_year_suffix_matching_series_year(
+        self, mock_cache: MagicMock, api_key: str
+    ) -> None:
+        """Le suffixe « (2019) » egal a l'annee est retire du titre."""
+        from src.adapters.api.tvdb_client import TVDBClient
+
+        mock_login()
+        item = {
+            "tvdb_id": "349695",
+            "name": "Undercover (2019)",
+            "translations": {"fra": "Undercover (2019)"},
+            "year": "2019",
+        }
+        respx.get(f"{BASE}/search").mock(
+            return_value=httpx.Response(200, json={"status": "success", "data": [item]})
+        )
+
+        client = TVDBClient(api_key=api_key, cache=mock_cache)
+        try:
+            results = await client.search("Undercover")
+
+            assert results[0].title == "Undercover"
+            assert results[0].original_title is None
+            assert results[0].year == 2019
+        finally:
+            await client.close()
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_search_keeps_year_suffix_differing_from_series_year(
+        self, mock_cache: MagicMock, api_key: str
+    ) -> None:
+        """Une annee entre parentheses differente de celle de la serie est conservee."""
+        from src.adapters.api.tvdb_client import TVDBClient
+
+        mock_login()
+        item = {"tvdb_id": "1", "name": "Blade Runner (1982)", "year": "2026"}
+        respx.get(f"{BASE}/search").mock(
+            return_value=httpx.Response(200, json={"status": "success", "data": [item]})
+        )
+
+        client = TVDBClient(api_key=api_key, cache=mock_cache)
+        try:
+            results = await client.search("Blade Runner")
+
+            assert results[0].title == "Blade Runner (1982)"
+        finally:
+            await client.close()
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_get_details_strips_year_suffix_matching_series_year(
+        self, mock_cache: MagicMock, api_key: str
+    ) -> None:
+        """Les details (titre et titre original) perdent le suffixe d'annee."""
+        from src.adapters.api.tvdb_client import TVDBClient
+
+        mock_login()
+        extended = {
+            "status": "success",
+            "data": {
+                **TVDB_SERIES_EXTENDED_RESPONSE["data"],
+                "id": 349695,
+                "name": "Undercover (2019)",
+                "year": "2019",
+                "firstAired": "2019-02-21",
+            },
+        }
+        respx.get(f"{BASE}/series/349695/extended").mock(
+            return_value=httpx.Response(200, json=extended)
+        )
+        respx.get(f"{BASE}/series/349695/translations/fra").mock(
+            return_value=httpx.Response(
+                200, json={"status": "success", "data": {"name": "Undercover (2019)"}}
+            )
+        )
+        respx.get(f"{BASE}/series/349695/translations/eng").mock(
+            return_value=httpx.Response(
+                200, json={"status": "success", "data": {"name": "Undercover (2019)"}}
+            )
+        )
+
+        client = TVDBClient(api_key=api_key, cache=mock_cache)
+        try:
+            details = await client.get_details("349695")
+
+            assert details.title == "Undercover"
+            assert details.original_title is None
+            assert details.year == 2019
+        finally:
+            await client.close()
