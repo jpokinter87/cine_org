@@ -26,6 +26,7 @@ from .transfer import (
     send_back_pending,
 )
 from .validation import apply_choice, build_detail_context
+from .workflow import start_workflow
 
 router = APIRouter(prefix="/import")
 
@@ -250,6 +251,17 @@ async def import_duplicate(
     return _render_overview(request, f"Doublon tranché : {title}" if count else "")
 
 
+def _busy_message(state) -> str:
+    """Message si un rangement ou un scan tourne déjà, sinon chaîne vide."""
+    running = getattr(state, "transfer_progress", None)
+    if running is not None and not running.complete:
+        return "Un rangement est déjà en cours."
+    running = getattr(state, "workflow_progress", None)
+    if running is not None and not running.complete:
+        return "Un scan est en cours : attends sa fin."
+    return ""
+
+
 async def _store_then_refresh(state, container, transfers, progress) -> None:
     """Range les prêts, puis marque le lot périmé pour ce qui reste."""
     try:
@@ -265,9 +277,9 @@ async def import_store(request: Request):
     doublons non tranchés restent en attente avec leurs choix.
     """
     state = request.app.state
-    running = getattr(state, "transfer_progress", None)
-    if running is not None and not running.complete:
-        return _render_overview(request, "Un rangement est déjà en cours.")
+    busy = _busy_message(state)
+    if busy:
+        return _render_overview(request, busy)
 
     view, _ = _current_view(request)
     if not view.ready_transfers:
@@ -308,3 +320,18 @@ async def import_report(request: Request):
         }
     )
     return templates.TemplateResponse(request, "import/_report.html", ctx)
+
+
+@router.post("/scan", response_class=HTMLResponse)
+async def import_scan(request: Request):
+    """Relance le scan des téléchargements (workflow complet) ; progression à droite."""
+    state = request.app.state
+    busy = _busy_message(state)
+    if busy:
+        return _render_overview(request, busy)
+    progress = start_workflow(state, state.container)
+    return templates.TemplateResponse(
+        request,
+        "workflow/_progress.html",
+        {"progress": progress, "report_url": "/import/overview"},
+    )

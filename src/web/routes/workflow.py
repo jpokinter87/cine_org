@@ -8,6 +8,7 @@ depuis l'interface web avec suivi de progression en temps réel via SSE.
 import asyncio
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Form, Request
@@ -28,6 +29,7 @@ from ...services.anomaly_detector import AnomalyDetector, ExcessEpisodeGroup
 from ...services.workflow.pending_factory import create_pending_validation
 from ...utils.helpers import parse_candidates
 from ..deps import templates
+from .transfer import mark_batch_stale
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +64,8 @@ class WorkflowProgress:
         self.incomplete_files: list[str] = []
         # Groupes (serie, saison) avec episodes au-dela du canon TVDB
         self.anomaly_groups: list[ExcessEpisodeGroup] = []
+        # Heure de fin du scan (affichée par l'écran Import)
+        self.finished_at: Optional[datetime] = None
 
 
 async def _run_web_workflow(
@@ -317,6 +321,25 @@ async def workflow_index(request: Request):
     )
 
 
+async def _run_then_refresh(app_state, container, filter_type, progress) -> None:
+    """Lance le workflow, note l'heure de fin et marque le lot préparé périmé."""
+    try:
+        await _run_web_workflow(container, filter_type, progress)
+    finally:
+        progress.finished_at = datetime.now()
+        mark_batch_stale(app_state)
+
+
+def start_workflow(app_state, container, filter_type: str = "all") -> WorkflowProgress:
+    """Lance le workflow en arrière-plan (l'appelant vérifie qu'aucun ne tourne)."""
+    progress = WorkflowProgress()
+    app_state.workflow_progress = progress
+    app_state.workflow_task = asyncio.create_task(
+        _run_then_refresh(app_state, container, filter_type, progress)
+    )
+    return progress
+
+
 @router.post("/start", response_class=HTMLResponse)
 async def workflow_start(
     request: Request,
@@ -334,13 +357,7 @@ async def workflow_start(
             "</div>"
         )
 
-    # Créer l'état de progression
-    progress = WorkflowProgress()
-    request.app.state.workflow_progress = progress
-
-    # Lancer le workflow en arrière-plan
-    task = asyncio.create_task(_run_web_workflow(container, filter_type, progress))
-    request.app.state.workflow_task = task
+    progress = start_workflow(request.app.state, container, filter_type)
 
     # Retourner le fragment qui active le suivi SSE
     return templates.TemplateResponse(
@@ -527,6 +544,8 @@ async def anomalies_accept(
 
     episode_count = max(group.max_episode_number, group.tvdb_count)
     _upsert_season_override(session, tvdb_id, season, episode_count)
+    # Les épisodes validés ici entrent dans le lot préparé (écran Import)
+    mark_batch_stale(request.app.state)
 
     # Fallback : quand le filtre filter_by_episode_count a elimine la serie
     # cible du set de candidats (cas The Big C S04E05+), les pendings

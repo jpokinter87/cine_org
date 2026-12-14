@@ -1514,7 +1514,7 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     Une seule reconstruction à la fois : si une est en cours, elle est
     renvoyée telle quelle. Un lot marqué périmé pendant qu'elle tourne
     sera reconstruit à l'appel suivant. Rien n'est lancé pendant un
-    rangement.
+    rangement ni pendant un scan.
 
     Returns:
         La tâche de reconstruction (en cours ou lancée), ou None si le lot
@@ -1523,10 +1523,12 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     task = getattr(app_state, "batch_prepare_task", None)
     if task is not None and not task.done():
         return task
-    # Pas de reconstruction pendant un rangement : les fichiers sont en mouvement
-    running = getattr(app_state, "transfer_progress", None)
-    if running is not None and not running.complete:
-        return None
+    # Pas de reconstruction pendant un rangement (fichiers en mouvement) ni
+    # pendant un scan (le workflow vide puis remplit la file de validation)
+    for name in ("transfer_progress", "workflow_progress"):
+        running = getattr(app_state, name, None)
+        if running is not None and not running.complete:
+            return None
     is_stale = getattr(app_state, "transfer_batch_stale", False)
     if getattr(app_state, "transfer_batch", None) is not None and not is_stale:
         return None

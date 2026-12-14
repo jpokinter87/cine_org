@@ -1,6 +1,7 @@
-{# Fragment de progression — injecté par POST /workflow/start, mis à jour via SSE #}
+{# Fragment de progression — injecté par POST /workflow/start (ou /import/scan),
+   mis à jour via SSE. Avec report_url, la fin recharge la zone de droite de l'écran Import. #}
 
-<div class="workflow-progress" id="workflow-progress">
+<div class="workflow-progress" id="workflow-progress"{% if report_url is defined %} data-report-url="{{ report_url }}"{% endif %}>
     <div class="progress-header">
         <div class="progress-title-row">
             <h2 class="progress-title">Traitement en cours</h2>
@@ -116,6 +117,11 @@
 
     es.addEventListener('complete', function(e) {
         es.close();
+        // Écran Import : la fin du scan recharge la vue d'ensemble
+        if (progressEl.dataset.reportUrl) {
+            htmx.ajax('GET', progressEl.dataset.reportUrl, {target: '#import-main', swap: 'innerHTML'});
+            return;
+        }
         const d = JSON.parse(e.data);
         bar.classList.remove('indeterminate');
         bar.style.transition = '';

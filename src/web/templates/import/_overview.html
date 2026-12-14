@@ -71,6 +71,10 @@
     </section>
     {% endif %}
 
+    {% if last_scan and last_scan.anomaly_groups %}
+    {% with progress = last_scan %}{% include "workflow/_anomalies.html" %}{% endwith %}
+    {% endif %}
+
     {% if view.preparing %}
     <section class="import-section">
         <h3 class="import-section-title heading-preparing"><span class="spinner import-spinner" aria-hidden="true"></span>En préparation</h3>
