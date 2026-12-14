@@ -54,8 +54,7 @@ Application de gestion de vidéothèque personnelle. Scanne les téléchargement
   - [Utilisation sur téléphone](#utilisation-sur-téléphone)
   - [Accessibilité](#accessibilité)
   - [Thèmes](#thèmes)
-  - [Traitement et validation](#traitement-et-validation)
-  - [Transfert](#transfert)
+  - [Import](#import)
   - [Qualité et doublons](#qualité-et-doublons)
   - [Corbeille](#corbeille)
   - [Fusion de fiches séries dupliquées](#fusion-de-fiches-séries-dupliquées)
@@ -1460,7 +1459,7 @@ uv run cineorg -q process
 
 CineOrg dispose d'une interface web complète (FastAPI + Jinja2 + HTMX) permettant de parcourir la vidéothèque, filtrer et rechercher des contenus, consulter les fiches détaillées, lancer le traitement des nouveaux fichiers et effectuer la maintenance.
 
-La barre de navigation donne accès à toutes les sections : **Accueil**, **Traitement**, **Validation**, **Transfert**, **Bibliothèque**, **Maintenance** et **Configuration**.
+La barre de navigation donne accès à toutes les sections : **Accueil**, **Import**, **Bibliothèque**, **Collections**, **Qualité**, **Maintenance** et **Configuration**.
 
 ### Lancement du serveur
 
@@ -1618,7 +1617,7 @@ Dans ce cas seulement, un bouton **Supprimer la fiche** apparaît sur le détail
 
 Deux garde-fous évitent en amont la création de ces fiches :
 
-- **Renvoi en validation depuis le résumé de transfert** : la préparation du transfert n'écrit plus rien en base (voir [Transfert](#transfert)). Renvoyer un élément en validation (mauvais match) le retire simplement du lot : aucune fiche fantôme ne peut en résulter.
+- **« Changer » un fichier prêt dans l'écran Import** : la préparation du lot n'écrit rien en base (voir [Import](#import)). Renvoyer un fichier en arbitrage (mauvais match) le retire simplement du lot : aucune fiche fantôme ne peut en résulter.
 - **Ré-association vers une série déjà présente** : si la série choisie existe déjà sous une autre fiche (même `tmdb_id`), une fiche sans fichier est mise à la corbeille et l'interface bascule sur la fiche existante. Une fiche avec fichiers n'est pas modifiée : la ré-association est refusée, avec un lien vers la fiche existante : réunir alors les deux fiches via la [fusion de fiches séries](#fusion-de-fiches-séries-dupliquées).
 
 ### Lecteur vidéo intégré
@@ -1825,42 +1824,41 @@ l'apparence de toute l'interface :
   `src/web/static/css/style.css`. La couleur de marque (`--accent` : liens actifs, boutons
   principaux, « Visionner ») est distincte de l'ambre d'avertissement (`--accent-amber`).
 
-### Traitement et validation
+### Import
 
-> ![Page de traitement](docs/screenshots/workflow.png)
+> ![Écran Import](docs/screenshots/import.png)
 
-La page **Traitement** (`/workflow`) permet de lancer le pipeline de traitement des nouveaux fichiers directement depuis le navigateur :
+L'écran **Import** (`/import`) fait entrer les téléchargements dans la bibliothèque en une seule passe : scan, arbitrage et rangement se font sans quitter la page. Il remplace les anciennes pages Traitement, Validation et Transfert ; leurs adresses (`/workflow`, `/validation`, `/transfer`) redirigent vers `/import`.
 
-1. **Scan** des répertoires de téléchargement
-2. **Identification** via TMDB/TVDB avec scoring de correspondance
-3. **Validation automatique** pour les résultats à haute confiance (score >= 85%)
+**Colonne de gauche** (au-dessus sur téléphone) : bouton **Rescanner**, heure et volume du dernier scan, filtres en pastilles (Tout · À arbitrer · Doublon · Prêts), puis les fichiers groupés par statut — les épisodes sont regroupés par série et saison. La puce indique le statut par sa couleur **et** par sa forme :
 
-La progression s'affiche en temps réel via SSE (Server-Sent Events).
+| Puce | Statut |
+|------|--------|
+| rond plein ambre | à arbitrer (aucun candidat assez sûr) |
+| carré rose | doublon d'un contenu déjà en bibliothèque, à trancher |
+| rond vide vert | prêt à ranger |
 
-> ![Page de validation](docs/screenshots/validation.png)
+L'encart **En cours de téléchargement** liste les fichiers écartés par le [garde-fou](#garde-fou-des-téléchargements-inachevés), avec leur motif (progression Deluge, blocs vides, en-tête absent).
 
-La page **Validation** (`/validation`) liste les fichiers en attente de validation manuelle. Pour chaque fichier :
+**Zone de droite** :
 
-- Affichage du nom original et des candidats TMDB/TVDB proposés
-- Possibilité de **valider** un candidat, de le **rejeter** ou de **rechercher** manuellement un titre alternatif
-- Recherche par titre ou par ID TMDB/TVDB/IMDb direct
-- **Cascade série** : valider un épisode applique le même choix à tous les autres épisodes en attente de la même série, quel que soit le mode de validation (candidat proposé, recherche par titre ou recherche par ID externe). Le rapprochement se fait d'abord sur l'identifiant du candidat, puis, à défaut, sur le titre extrait du nom de fichier (uniquement pour les fichiers reconnus comme épisodes).
+- **Vue d'ensemble** (par défaut) : bandeau « N fichiers attendent ton choix → Arbitrer », doublons avec le choix recommandé (★) en un clic et **Comparer…** (dialogue détaillé : scores qualité, résolution, codecs, débits), fichiers prêts avec leur dossier de destination, leur score et un bouton **Changer**, et les **cas particuliers** TVDB (épisodes au-delà du découpage officiel : accepter comme découpage alternatif, ignorer pour cette fois, corbeille).
+- **Arbitrage d'un fichier** (clic dans la colonne ou « Arbitrer ») : taille, durée, **Visionner**, **Ignorer**, cartes candidats (affiche, score, source, genres, distribution, synopsis) avec **Choisir** — raccourcis clavier `1`, `2`… —, recherche par titre ou par ID TMDB/TVDB/IMDb. Après un choix, l'écran passe au fichier suivant à arbitrer, puis revient à la vue d'ensemble.
 
-### Transfert
+**Barre du bas** : « N prêts seront rangés · X à arbitrer et Y doublons restent en attente » et le bouton **Ranger les N prêts**.
 
-> ![Page de transfert](docs/screenshots/transfer.png)
+#### Fonctionnement
 
-La page **Transfert** (`/transfer`) gère le déplacement des fichiers validés vers le stockage organisé :
+- **Cascade série** : choisir un candidat pour un épisode applique le même choix aux autres épisodes en attente de la même série (rapprochement par identifiant du candidat, puis par titre extrait du nom de fichier). À l'inverse, **Changer** sur un épisode prêt renvoie toute la série en arbitrage.
+- **Lot préparé** : les noms et destinations sont calculés pour tous les fichiers validés, en mémoire, sans rien écrire en base. Le lot est recalculé en arrière-plan après chaque choix, « Changer », scan ou rangement ; la vue affiche « En préparation » le temps du calcul, quelques secondes au plus grâce au cache des API. Les doublons déjà tranchés sont conservés. Le lot n'est jamais recalculé pendant un scan ou un rangement.
+- **Ranger les N prêts** ne déplace **que** les fichiers prêts : les fichiers à arbitrer et les doublons non tranchés restent en attente, avec leurs choix, pour un passage suivant. Pendant le rangement, la zone de droite montre la progression en temps réel (SSE) et les conflits éventuels à trancher (collision de nom, contenu similaire).
+- **Rangement** : renommage au format standard, structure de répertoires (genre/lettre/subdivision pour les films, type/lettre/titre/saison pour les séries), symlinks dans `video/`, hardlinks de seeding dans `downloads/`.
+- **Fiches créées après le rangement** : une fiche film, série ou épisode n'est créée (ou mise à jour) qu'une fois son fichier réellement en place. Si l'enregistrement échoue malgré un déplacement réussi, le fichier reste à sa place et le **compte rendu** le signale (« fiche non créée », avec le rattrapage `uv run cineorg import` puis `enrich`). Même comportement en CLI (`process`, `validate batch`).
+- **Compte rendu** : fichiers rangés et leur destination, fiches non créées, doublons ignorés, erreurs, téléchargements encore en cours ; boutons « Voir dans la bibliothèque » et « Vue d'ensemble ». Les fichiers réglés sortent de la file ; seuls les échecs et les conflits passés y restent.
 
-- Renommage selon le format standardisé.
-- Création de la structure de répertoires (genre/lettre/subdivision pour les films, lettre/titre/saison pour les séries).
-- Création des symlinks dans `video/`.
-- Création des hardlinks de seeding dans `downloads/`.
-- Gestion des **conflits** (doublons détectés) via dialogue overlay avec cascade série et aide à la décision par scoring qualité.
-- **Fiches créées après le rangement** : la préparation du lot ne fait que calculer noms et destinations, sans rien écrire en base. Les fiches film, série et épisode ne sont créées (ou mises à jour) qu'une fois le fichier réellement déplacé, chemins `storage/` et `video/` compris. Si l'enregistrement échoue malgré un déplacement réussi, le fichier reste à sa place et le compte rendu le signale : « transféré, fiche non créée » (l'erreur est journalisée). Même comportement en CLI (`process`, `validate batch`).
-- **File vidée après transfert** : les éléments réglés (transférés, doublon identique déjà en place, « garder l'ancien ») sortent de la file de validation ; seuls les échecs et les conflits passés y restent pour être repris. Rouvrir la page ne repropose donc pas des fichiers déjà en bibliothèque.
+> ⚠️ **Rescanner repart de zéro** : comme la commande `process`, le scan vide la file avant de réanalyser les téléchargements. Les choix faits mais **pas encore rangés** sont donc à refaire ; l'écran demande confirmation en indiquant leur nombre. Ranger d'abord les prêts évite de les perdre.
 
-La progression s'affiche en temps réel via SSE (préparation du batch et exécution du transfert).
+Le mode simulation n'existe plus dans l'interface web, puisque la vue d'ensemble montre déjà la destination de chaque fichier. Il reste disponible en CLI (`process --dry-run`).
 
 ### Qualité et doublons
 
@@ -2018,6 +2016,14 @@ uv sync  # Réinstaller les dépendances
   [garde-fou](#garde-fou-des-téléchargements-inachevés) : attendre la fin du téléchargement
   (ou, pour une copie manuelle, vérifier qu'elle est complète)
 
+### Mes choix ont disparu de l'écran Import
+
+« Rescanner » vide la file avant de réanalyser les téléchargements (comme `process`) : les
+choix faits mais pas encore rangés sont à refaire. Ranger les prêts **avant** de rescanner
+(voir [Import](#import)). Un fichier « En préparation » qui ne devient jamais prêt est en
+général bloqué par une erreur de préparation : la cause figure dans le journal
+(`logs/cineorg.log`).
+
 ### Pas de résultats API
 
 - Vérifier que les clés API sont définies dans `.env`
@@ -2025,7 +2031,7 @@ uv sync  # Réinstaller les dépendances
 
 ### Aucun candidat pour les séries
 
-Les séries sont cherchées **directement sur TVDB** (`/search?query=&type=series`), aussi bien dans le workflow `process` que dans la **recherche manuelle par titre** de la page de validation. Les candidats portent leur identifiant TVDB natif, donc tout l'aval (titres d'épisodes, complétude) reste sur TVDB par ID.
+Les séries sont cherchées **directement sur TVDB** (`/search?query=&type=series`), aussi bien dans le workflow `process` que dans la **recherche manuelle par titre** de l'écran Import. Les candidats portent leur identifiant TVDB natif, donc tout l'aval (titres d'épisodes, complétude) reste sur TVDB par ID.
 
 Si aucun candidat n'apparaît :
 - vérifier que `CINEORG_TVDB_API_KEY` contient bien une clé **v4** (les clés v3 sont refusées, voir [TVDB](#tvdb-séries)) ;

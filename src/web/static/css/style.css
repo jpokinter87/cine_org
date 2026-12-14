@@ -10123,6 +10123,8 @@ details[open] > .maint-issue-toggle::before {
     display: flex;
     align-items: flex-start;
     gap: 0.625rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .import-section {
