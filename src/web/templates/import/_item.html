@@ -1,0 +1,49 @@
+<div id="import-item" class="import-item">
+    {% include "import/_message.html" %}
+    <div class="import-item-head">
+        <h2 class="import-heading import-item-title">{{ file_info.filename }}</h2>
+        <div class="detail-meta">
+            <span class="type-badge {{ 'badge-series' if is_series else 'badge-film' }}">{{ 'Série' if is_series else 'Film' }}</span>
+            {% if file_info.size %}<span class="meta-item">{{ file_info.size }}</span>{% endif %}
+            {% if file_info.duration %}<span class="meta-item">{{ file_info.duration }}</span>{% endif %}
+            <span class="meta-item">{{ total_candidates }} candidat{{ 's' if total_candidates != 1 else '' }}</span>
+        </div>
+        <div class="detail-title-actions">
+            <button type="button" class="action-btn-play" hx-post="/validation/{{ pending.id }}/play" hx-swap="outerHTML">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                Visionner
+            </button>
+            <button type="button" class="action-btn-reject"
+                    hx-post="/import/item/{{ pending.id }}/ignore" hx-target="#import-main" hx-swap="innerHTML"
+                    hx-confirm="Ignorer ce fichier ? Il reste dans les téléchargements et pourra être reproposé au prochain scan.">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                Ignorer
+            </button>
+        </div>
+        {% if enriched_candidates %}<p class="import-muted">Raccourcis : touche 1, 2… pour choisir le candidat correspondant.</p>{% endif %}
+    </div>
+
+    <section class="candidates-grid import-candidates">
+        {% for item in enriched_candidates %}
+        {% with shortcut = loop.index if loop.index < 10 else None %}{% include "validation/_candidate_card.html" %}{% endwith %}
+        {% endfor %}
+    </section>
+
+    {% if total_pages > 1 %}
+    <nav class="pagination">
+        {% if page > 1 %}
+        <button type="button" class="pagination-btn pagination-prev" hx-get="/import/item/{{ pending.id }}?page={{ page - 1 }}" hx-target="#import-main" hx-swap="innerHTML">Précédents</button>
+        {% endif %}
+        <span class="pagination-info">Page {{ page }} / {{ total_pages }}</span>
+        {% if page < total_pages %}
+        <button type="button" class="pagination-btn pagination-next" hx-get="/import/item/{{ pending.id }}?page={{ page + 1 }}" hx-target="#import-main" hx-swap="innerHTML">Suivants</button>
+        {% endif %}
+    </nav>
+    {% endif %}
+
+    {% include "validation/_search_form.html" %}
+</div>
+{% if oob %}
+{% include "import/_sidebar.html" %}
+{% include "import/_footer.html" %}
+{% endif %}

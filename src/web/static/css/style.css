@@ -11250,6 +11250,33 @@ details[open] > .maint-issue-toggle::before {
     transform: none;
 }
 
+.import-list-link { cursor: pointer; }
+
+.import-list-link:hover,
+.import-list-link:focus-visible {
+    background: var(--bg-card-hover);
+}
+
+.import-item {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.import-item-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.import-item-title {
+    margin: 0;
+    font-size: 1.6rem;
+    overflow-wrap: anywhere;
+}
+
+.import-message { margin: 0; }
+
 @media (max-width: 768px) {
     /* Téléphone : la colonne passe au-dessus de la zone de droite */
     .import-sidebar {

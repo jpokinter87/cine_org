@@ -37,13 +37,18 @@
         {% if groups and (f == "all" or f == key) %}
         <span class="import-list-heading heading-{{ status }}">{{ title }} · {{ counts[status] }}</span>
         {% for g in groups %}
+        {% if status == "arbitrate" %}
+        <a class="import-list-item import-list-link" href="/import"
+           hx-get="/import/item/{{ g.items[0].pending_id }}" hx-target="#import-main" hx-swap="innerHTML">
+        {% else %}
         <div class="import-list-item">
+        {% endif %}
             {% include "import/_dot.html" %}
             <span class="import-list-text">
                 <strong>{{ g.label }}{% if g.items | length > 1 %} ({{ g.items | length }} ép.){% endif %}</strong>
                 {% if status == "arbitrate" %}<span class="import-list-sub">meilleur {{ g.items[0].score | round | int }} %</span>{% endif %}
             </span>
-        </div>
+        {% if status == "arbitrate" %}</a>{% else %}</div>{% endif %}
         {% endfor %}
         {% endif %}
         {% endfor %}

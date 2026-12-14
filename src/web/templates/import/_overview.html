@@ -1,6 +1,7 @@
 <div class="import-overview"
      {% if preparing %}hx-get="/import/overview?filter={{ active_filter }}" hx-trigger="every 1s" hx-target="#import-main" hx-swap="innerHTML"{% endif %}>
     <h2 class="import-heading">Vue d'ensemble</h2>
+    {% include "import/_message.html" %}
 
     {% if not (counts.arbitrate or counts.duplicate or counts.ready or counts.preparing) %}
     <div class="empty-state">
@@ -16,6 +17,7 @@
             <span><strong>{{ counts.arbitrate }} fichier{{ "s attendent" if counts.arbitrate > 1 else " attend" }} ton choix</strong>
             · {{ view.to_arbitrate[:3] | map(attribute='label') | join(", ") }}{% if view.to_arbitrate | length > 3 %}…{% endif %}</span>
         </span>
+        <button type="button" class="action-btn action-primary" hx-get="/import/next" hx-target="#import-main" hx-swap="innerHTML">Arbitrer →</button>
     </div>
     {% endif %}
 

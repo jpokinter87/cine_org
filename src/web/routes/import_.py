@@ -6,12 +6,14 @@ liste les fichiers par statut ; la zone de droite affiche la vue d'ensemble
 ou l'arbitrage d'un fichier ; la barre du bas range les fichiers prêts.
 """
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse
+from loguru import logger
 
 from ..deps import templates
 from ..import_state import ImportView, build_import_view
-from .transfer import ensure_batch_fresh
+from .transfer import ensure_batch_fresh, mark_batch_stale
+from .validation import apply_choice, build_detail_context
 
 router = APIRouter(prefix="/import")
 
@@ -83,3 +85,93 @@ async def import_sidebar(request: Request, filter: str = "all"):
     return templates.TemplateResponse(
         request, "import/_sidebar.html", _context(request, filter)
     )
+
+
+def _next_to_arbitrate(view: ImportView) -> str | None:
+    """Premier fichier à arbitrer, dans l'ordre de la colonne de gauche."""
+    for group in view.to_arbitrate:
+        if group.items:
+            return group.items[0].pending_id
+    return None
+
+
+async def _render_item_or_overview(
+    request: Request, pending_id: str | None, message: str = "", page: int = 1
+):
+    """
+    Zone de droite : l'arbitrage du fichier demandé (à défaut, du premier
+    fichier à arbitrer) s'il est encore à arbitrer, sinon la vue d'ensemble.
+    La colonne et la barre du bas suivent (oob).
+    """
+    ctx = _context(request)
+    ctx["oob"] = True
+    ctx["message"] = message
+    pending_id = pending_id or _next_to_arbitrate(ctx["view"])
+    container = request.app.state.container
+    pending = (
+        container.validation_service().get_pending_by_id(pending_id)
+        if pending_id
+        else None
+    )
+    arbitrable = {i.pending_id for g in ctx["view"].to_arbitrate for i in g.items}
+    if pending is None or pending.id not in arbitrable:
+        return templates.TemplateResponse(request, "import/_overview.html", ctx)
+
+    ctx.update(await build_detail_context(container, pending, page))
+    ctx["choose_url"] = f"/import/item/{pending.id}/choose"
+    return templates.TemplateResponse(request, "import/_item.html", ctx)
+
+
+@router.get("/item/{pending_id}", response_class=HTMLResponse)
+async def import_item(request: Request, pending_id: str, page: int = Query(1, ge=1)):
+    """Arbitrage d'un fichier dans la zone de droite."""
+    return await _render_item_or_overview(request, pending_id, page=page)
+
+
+@router.get("/next", response_class=HTMLResponse)
+async def import_next(request: Request):
+    """Premier fichier à arbitrer (bouton « Arbitrer »)."""
+    return await _render_item_or_overview(request, None)
+
+
+@router.post("/item/{pending_id}/choose", response_class=HTMLResponse)
+async def import_choose(
+    request: Request,
+    pending_id: str,
+    candidate_id: str = Form(...),
+    source: str = Form(...),
+    title: str = Form(""),
+    year: str = Form(""),
+):
+    """Retient un candidat (cascade série), puis passe au fichier suivant."""
+    service = request.app.state.container.validation_service()
+    pending = service.get_pending_by_id(pending_id)
+    message = ""
+    if pending is not None:
+        try:
+            selected, auto_count = await apply_choice(
+                service, pending, candidate_id, source, title, year
+            )
+            mark_batch_stale(request.app.state)
+            message = f"Retenu : {selected.title or candidate_id}"
+            if auto_count:
+                message += f" (+ {auto_count} épisode(s) de la même série)"
+        except ValueError as exc:
+            logger.warning("Choix refusé pour {} : {}", pending_id, exc)
+            return await _render_item_or_overview(
+                request, pending_id, message=f"Erreur : {exc}"
+            )
+
+    return await _render_item_or_overview(request, None, message=message)
+
+
+@router.post("/item/{pending_id}/ignore", response_class=HTMLResponse)
+async def import_ignore(request: Request, pending_id: str):
+    """Ignore un fichier (rejet), puis passe au fichier suivant."""
+    service = request.app.state.container.validation_service()
+    pending = service.get_pending_by_id(pending_id)
+    message = ""
+    if pending is not None:
+        service.reject_pending(pending)
+        message = "Fichier ignoré : il reste dans les téléchargements."
+    return await _render_item_or_overview(request, None, message=message)

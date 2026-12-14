@@ -1,0 +1,3 @@
+{% if message %}
+<div class="action-msg {{ 'action-error' if message.startswith('Erreur') else 'action-success' }} import-message" role="status">{{ message }}</div>
+{% endif %}

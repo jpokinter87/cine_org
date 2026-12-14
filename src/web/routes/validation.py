@@ -161,25 +161,8 @@ async def validation_list(request: Request):
     )
 
 
-@router.get("/{pending_id}", response_class=HTMLResponse)
-async def validation_detail(
-    request: Request,
-    pending_id: str,
-    page: int = Query(1, ge=1),
-):
-    """Détail d'un fichier avec candidats enrichis (paginé)."""
-    container = request.app.state.container
-    service = container.validation_service()
-    pending = service.get_pending_by_id(pending_id)
-
-    if pending is None:
-        return templates.TemplateResponse(
-            request,
-            "validation/not_found.html",
-            {"pending_id": pending_id},
-            status_code=404,
-        )
-
+async def build_detail_context(container, pending, page: int = 1) -> dict:
+    """Contexte d'affichage d'un fichier à arbitrer : infos et candidats enrichis."""
     candidates = parse_candidates(pending.candidates)
     filename = pending.video_file.filename if pending.video_file else "Inconnu"
     is_series = _is_series(candidates, filename)
@@ -227,20 +210,85 @@ async def validation_detail(
             }
         )
 
+    return {
+        "pending": pending,
+        "file_info": file_info,
+        "is_series": is_series,
+        "enriched_candidates": enriched,
+        "total_candidates": total_candidates,
+        "page": page,
+        "total_pages": total_pages,
+        "start_index": start,
+    }
+
+
+@router.get("/{pending_id}", response_class=HTMLResponse)
+async def validation_detail(
+    request: Request,
+    pending_id: str,
+    page: int = Query(1, ge=1),
+):
+    """Détail d'un fichier avec candidats enrichis (paginé)."""
+    container = request.app.state.container
+    service = container.validation_service()
+    pending = service.get_pending_by_id(pending_id)
+
+    if pending is None:
+        return templates.TemplateResponse(
+            request,
+            "validation/not_found.html",
+            {"pending_id": pending_id},
+            status_code=404,
+        )
+
     return templates.TemplateResponse(
         request,
         "validation/detail.html",
-        {
-            "pending": pending,
-            "file_info": file_info,
-            "is_series": is_series,
-            "enriched_candidates": enriched,
-            "total_candidates": total_candidates,
-            "page": page,
-            "total_pages": total_pages,
-            "start_index": start,
-        },
+        await build_detail_context(container, pending, page),
     )
+
+
+async def apply_choice(
+    service, pending, candidate_id: str, source: str, title: str = "", year: str = ""
+) -> tuple[SearchResult, int]:
+    """
+    Valide le candidat choisi pour un fichier, puis la cascade série.
+
+    Returns:
+        (candidat retenu, nombre d'autres épisodes auto-validés).
+
+    Raises:
+        ValueError: si le service refuse la validation.
+    """
+    # Trouver le SearchResult correspondant parmi les candidats
+    candidates = parse_candidates(pending.candidates)
+    selected = None
+    for c in candidates:
+        if c.id == candidate_id and c.source == source:
+            selected = c
+            break
+
+    # Si non trouvé dans les candidats existants (résultat de recherche manuelle),
+    # créer un SearchResult avec le titre transmis par le formulaire
+    if selected is None:
+        year_int = int(year) if year and year.strip() else None
+        selected = SearchResult(
+            id=candidate_id,
+            title=title,
+            year=year_int,
+            source=source,
+            score=0.0,
+        )
+
+    await service.validate_candidate(pending, selected)
+
+    # Auto-valider les autres épisodes de la même série (sources série :
+    # tvdb, ou tmdb_tv quand la validation vient d'une recherche par ID externe)
+    auto_count = 0
+    if selected.source in _SERIES_SOURCES:
+        auto_count = await _auto_validate_series_episodes(service, pending, selected)
+
+    return selected, auto_count
 
 
 @router.post("/{pending_id}/validate", response_class=HTMLResponse)
@@ -263,39 +311,15 @@ async def validate_candidate(
             status_code=404,
         )
 
-    # Trouver le SearchResult correspondant parmi les candidats
-    candidates = parse_candidates(pending.candidates)
-    selected = None
-    for c in candidates:
-        if c.id == candidate_id and c.source == source:
-            selected = c
-            break
-
-    # Si non trouvé dans les candidats existants (résultat de recherche manuelle),
-    # créer un SearchResult avec le titre transmis par le formulaire
-    if selected is None:
-        year_int = int(year) if year and year.strip() else None
-        selected = SearchResult(
-            id=candidate_id,
-            title=title,
-            year=year_int,
-            source=source,
-            score=0.0,
-        )
-
     try:
-        await service.validate_candidate(pending, selected)
+        selected, auto_count = await apply_choice(
+            service, pending, candidate_id, source, title, year
+        )
     except ValueError as exc:
         logger.warning("Erreur validation %s: %s", pending_id, exc)
         return HTMLResponse(
             f'<div class="action-msg action-error">Erreur : {exc}</div>',
         )
-
-    # Auto-valider les autres épisodes de la même série (sources série :
-    # tvdb, ou tmdb_tv quand la validation vient d'une recherche par ID externe)
-    auto_count = 0
-    if selected.source in _SERIES_SOURCES:
-        auto_count = await _auto_validate_series_episodes(service, pending, selected)
 
     title = selected.title or candidate_id
     if auto_count > 0:
@@ -568,6 +592,7 @@ async def search_manual(
     pending_id: str,
     q: str = Query("", min_length=1),
     year: Optional[str] = Query(None),
+    target: str = Query("validation"),
 ):
     """Recherche manuelle par titre via HTMX."""
     container = request.app.state.container
@@ -630,7 +655,12 @@ async def search_manual(
     return templates.TemplateResponse(
         request,
         "validation/_search_results.html",
-        {"enriched_candidates": enriched, "pending_id": pending_id, "query": q},
+        {
+            "enriched_candidates": enriched,
+            "pending_id": pending_id,
+            "query": q,
+            **_choose_target(target, pending_id),
+        },
     )
 
 
@@ -640,6 +670,7 @@ async def search_by_id(
     pending_id: str,
     id_type: str = Query(...),
     id_value: str = Query(...),
+    target: str = Query("validation"),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) via HTMX."""
     container = request.app.state.container
@@ -699,8 +730,16 @@ async def search_by_id(
             "enriched_candidates": enriched,
             "pending_id": pending_id,
             "query": f"{id_type}:{id_value}",
+            **_choose_target(target, pending_id),
         },
     )
+
+
+def _choose_target(target: str, pending_id: str) -> dict:
+    """Depuis l'écran Import, les cartes candidats postent vers /import."""
+    if target == "import":
+        return {"choose_url": f"/import/item/{pending_id}/choose"}
+    return {}
 
 
 async def _fetch_details(

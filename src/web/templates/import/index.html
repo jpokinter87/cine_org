@@ -13,4 +13,33 @@
     </div>
     {% include "import/_footer.html" %}
 </div>
+
+<!-- Visionneuse d'affiche (cartes candidats) -->
+<div class="poster-lightbox" id="poster-lightbox" onclick="closeLightbox()">
+    <img id="poster-lightbox-img" src="" alt="">
+</div>
+
+<script>
+function openLightbox(src, alt) {
+    var img = document.getElementById('poster-lightbox-img');
+    img.src = src;
+    img.alt = alt || '';
+    document.getElementById('poster-lightbox').classList.add('active');
+}
+function closeLightbox() {
+    document.getElementById('poster-lightbox').classList.remove('active');
+}
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { closeLightbox(); return; }
+    // Raccourcis 1, 2… : choisir le candidat correspondant (hors saisie)
+    if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
+    var item = document.getElementById('import-item');
+    if (!item) return;
+    var buttons = item.querySelectorAll('.import-candidates .candidate-validate-form button');
+    var btn = buttons[parseInt(e.key, 10) - 1];
+    if (btn) { e.preventDefault(); btn.click(); }
+});
+</script>
 {% endblock %}

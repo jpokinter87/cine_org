@@ -7,6 +7,7 @@
               hx-target="#search-results"
               hx-indicator="#search-spinner"
               hx-on::after-request="document.getElementById('search-section').scrollIntoView({behavior:'smooth',block:'start'})">
+            {% if choose_url is defined %}<input type="hidden" name="target" value="import">{% endif %}
             <div class="search-inputs">
                 <input type="text" name="q" placeholder="Titre du film ou de la série…"
                        class="search-input" required>
@@ -24,6 +25,7 @@
               hx-target="#search-results"
               hx-indicator="#search-spinner"
               hx-on::after-request="document.getElementById('search-section').scrollIntoView({behavior:'smooth',block:'start'})">
+            {% if choose_url is defined %}<input type="hidden" name="target" value="import">{% endif %}
             <div class="search-inputs">
                 <select name="id_type" class="search-select">
                     <option value="tmdb">TMDB</option>
