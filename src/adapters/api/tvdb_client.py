@@ -221,9 +221,11 @@ class TVDBClient(IMediaAPIClient):
             if not series_id:
                 continue
 
-            name = item.get("name") or ""
+            name = _strip_year_suffix(item.get("name") or "", item_year)
             translations = item.get("translations") or {}
-            title = translations.get(self.LANG_FR) or name
+            title = _strip_year_suffix(
+                translations.get(self.LANG_FR) or name, item_year
+            )
             original_title = name if name and name != title else None
 
             results.append(
@@ -304,9 +306,10 @@ class TVDBClient(IMediaAPIClient):
         fr = fr or {}
         en = en or {}
 
+        year = _parse_year(series.get("year")) or _parse_year(series.get("firstAired"))
         base_name = series.get("name") or ""
-        title = fr.get("name") or base_name
-        original_title = en.get("name") or base_name
+        title = _strip_year_suffix(fr.get("name") or base_name, year)
+        original_title = _strip_year_suffix(en.get("name") or base_name, year)
         if original_title == title:
             original_title = None
 
@@ -318,8 +321,7 @@ class TVDBClient(IMediaAPIClient):
             id=str(series["id"]),
             title=title,
             original_title=original_title,
-            year=_parse_year(series.get("year"))
-            or _parse_year(series.get("firstAired")),
+            year=year,
             genres=genres,
             duration_seconds=None,  # Series n'ont pas de duree unique
             overview=overview,
@@ -580,6 +582,26 @@ class TVDBClient(IMediaAPIClient):
         if self._client:
             await self._client.aclose()
             self._client = None
+
+
+def _strip_year_suffix(name: str, year: Optional[int]) -> str:
+    """
+    Retire le suffixe « (AAAA) » par lequel TVDB distingue les series homonymes.
+
+    Seul un suffixe egal a l'annee de la serie est retire : le renamer et
+    l'organizer ajoutent deja « (annee) », le garder produirait un doublon.
+
+    Args:
+        name: Nom renvoye par l'API (ex. "Undercover (2019)")
+        year: Annee de la serie
+
+    Returns:
+        Le nom sans le suffixe d'annee, ou le nom inchange
+    """
+    suffix = f" ({year})"
+    if year and name.endswith(suffix):
+        return name[: -len(suffix)]
+    return name
 
 
 def _parse_year(value: Optional[str]) -> Optional[int]:
