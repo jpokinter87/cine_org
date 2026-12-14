@@ -1,3 +1,9 @@
+## v2.29.0 (2026-12-14)
+
+### Refactor
+
+- **transfer**: créer les fiches après le déplacement
+
 ## v2.28.0 (2026-12-14)
 
 ### Feat
