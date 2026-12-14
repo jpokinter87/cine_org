@@ -1,17 +1,18 @@
 """
 Routes de validation des fichiers vidéo.
 
-Affiche la liste des fichiers en attente et le détail des candidats enrichis
-(jaquettes, synopsis, score, acteurs). Gère les actions HTMX : valider,
-rejeter, recherche manuelle par titre et recherche par ID externe.
+L'arbitrage se fait dans l'écran Import (routes/import_.py), qui réutilise
+d'ici le contexte du détail (build_detail_context), le choix avec sa cascade
+série (apply_choice), « Visionner » et les recherches manuelles (par titre et
+par ID externe). Les anciennes pages redirigent vers /import.
 """
 
 import logging
 import re
 from typing import Optional
 
-from fastapi import APIRouter, Form, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ...core.ports.api_clients import MediaDetails, SearchResult
 from ...utils.helpers import parse_candidates
@@ -78,87 +79,10 @@ def _score_class(score: float) -> str:
     return "score-low"
 
 
-@router.get("/", response_class=HTMLResponse)
-async def validation_list(request: Request):
-    """Liste des fichiers en attente de validation."""
-    container = request.app.state.container
-    service = container.validation_service()
-    pending_list = service.list_pending()
-
-    # Préparer les données pour le template
-    items = []
-    for pending in pending_list:
-        candidates = parse_candidates(pending.candidates)
-        filename = pending.video_file.filename if pending.video_file else "Inconnu"
-        best_score = candidates[0].score if candidates else 0.0
-        is_series = _is_series(candidates, filename)
-
-        items.append(
-            {
-                "id": pending.id,
-                "filename": filename,
-                "is_series": is_series,
-                "candidate_count": len(candidates),
-                "best_score": best_score,
-                "score_class": _score_class(best_score),
-                "created_at": pending.created_at,
-            }
-        )
-
-    # Trier par date décroissante
-    items.sort(key=lambda x: x["created_at"] or "", reverse=True)
-
-    # Préparer les fichiers auto-validés pour la section dédiée
-    auto_validated_items = []
-    auto_validated_list = service.list_auto_validated()
-    for pending in auto_validated_list:
-        candidates = parse_candidates(pending.candidates)
-        filename = pending.video_file.filename if pending.video_file else "Inconnu"
-        is_series = _is_series(candidates, filename)
-
-        # Trouver le candidat sélectionné
-        selected_title = None
-        selected_score = 0.0
-        if pending.selected_candidate_id:
-            for c in candidates:
-                cid = c.id if hasattr(c, "id") else c.get("id", "")
-                if cid == pending.selected_candidate_id:
-                    selected_title = c.title if hasattr(c, "title") else c.get("title")
-                    selected_score = (
-                        c.score if hasattr(c, "score") else c.get("score", 0.0)
-                    )
-                    break
-
-        auto_validated_items.append(
-            {
-                "id": pending.id,
-                "filename": filename,
-                "is_series": is_series,
-                "selected_title": selected_title or pending.selected_candidate_id,
-                "selected_score": selected_score,
-                "score_class": _score_class(selected_score),
-            }
-        )
-
-    # Vérifier s'il y a des fichiers validés prêts au transfert
-    # (affiché quand il ne reste plus de pending manuels)
-    validated_list = service.list_validated() if not items else []
-    has_validated = len(validated_list) > 0
-
-    # Détection du paramètre all_done (dernière validation terminée)
-    all_done = request.query_params.get("all_done") == "1"
-
-    return templates.TemplateResponse(
-        request,
-        "validation/list.html",
-        {
-            "items": items,
-            "total": len(items),
-            "has_validated": has_validated,
-            "auto_validated_items": auto_validated_items,
-            "all_done": all_done,
-        },
-    )
+@router.get("/")
+async def validation_list():
+    """Ancienne page Validation : remplacée par l'écran Import."""
+    return RedirectResponse(url="/import", status_code=303)
 
 
 async def build_detail_context(container, pending, page: int = 1) -> dict:
@@ -222,30 +146,10 @@ async def build_detail_context(container, pending, page: int = 1) -> dict:
     }
 
 
-@router.get("/{pending_id}", response_class=HTMLResponse)
-async def validation_detail(
-    request: Request,
-    pending_id: str,
-    page: int = Query(1, ge=1),
-):
-    """Détail d'un fichier avec candidats enrichis (paginé)."""
-    container = request.app.state.container
-    service = container.validation_service()
-    pending = service.get_pending_by_id(pending_id)
-
-    if pending is None:
-        return templates.TemplateResponse(
-            request,
-            "validation/not_found.html",
-            {"pending_id": pending_id},
-            status_code=404,
-        )
-
-    return templates.TemplateResponse(
-        request,
-        "validation/detail.html",
-        await build_detail_context(container, pending, page),
-    )
+@router.get("/{pending_id}")
+async def validation_detail(pending_id: str):
+    """Ancien détail de validation : l'arbitrage se fait dans l'écran Import."""
+    return RedirectResponse(url="/import", status_code=303)
 
 
 async def apply_choice(
@@ -289,62 +193,6 @@ async def apply_choice(
         auto_count = await _auto_validate_series_episodes(service, pending, selected)
 
     return selected, auto_count
-
-
-@router.post("/{pending_id}/validate", response_class=HTMLResponse)
-async def validate_candidate(
-    request: Request,
-    pending_id: str,
-    candidate_id: str = Form(...),
-    source: str = Form(...),
-    title: str = Form(""),
-    year: str = Form(""),
-):
-    """Valide un candidat sélectionné via HTMX."""
-    container = request.app.state.container
-    service = container.validation_service()
-    pending = service.get_pending_by_id(pending_id)
-
-    if pending is None:
-        return HTMLResponse(
-            '<div class="action-msg action-error">Fichier introuvable.</div>',
-            status_code=404,
-        )
-
-    try:
-        selected, auto_count = await apply_choice(
-            service, pending, candidate_id, source, title, year
-        )
-    except ValueError as exc:
-        logger.warning("Erreur validation %s: %s", pending_id, exc)
-        return HTMLResponse(
-            f'<div class="action-msg action-error">Erreur : {exc}</div>',
-        )
-
-    title = selected.title or candidate_id
-    if auto_count > 0:
-        msg = (
-            f"Validé : <strong>{title}</strong> "
-            f"+ {auto_count} autre(s) épisode(s) auto-validé(s) — Redirection…"
-        )
-    else:
-        msg = f"Validé : <strong>{title}</strong> — Redirection…"
-
-    html = (
-        f'<div class="action-msg action-success">'
-        f'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
-        f'width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>'
-        f"{msg}"
-        f"</div>"
-    )
-    response = HTMLResponse(html)
-
-    # Vérifier s'il reste des fichiers en attente de validation manuelle
-    remaining = service.list_pending()
-    remaining_manual = [p for p in remaining if not p.auto_validated]
-    redirect_url = "/validation?all_done=1" if not remaining_manual else "/validation"
-    response.headers["HX-Redirect"] = redirect_url
-    return response
 
 
 def _get_filename(pending) -> str:
@@ -419,81 +267,6 @@ async def _auto_validate_series_episodes(service, pending, candidate) -> int:
             logger.info("Auto-validé (cascade titre): %s", other_filename)
 
     return auto_count
-
-
-@router.post("/{pending_id}/reset", response_class=HTMLResponse)
-async def reset_to_pending(request: Request, pending_id: str):
-    """Remet un fichier auto-validé en statut pending pour re-validation."""
-    container = request.app.state.container
-    service = container.validation_service()
-    pending = service.get_pending_by_id(pending_id)
-
-    if pending is None:
-        return HTMLResponse(
-            '<div class="action-msg action-error">Fichier introuvable.</div>',
-            status_code=404,
-        )
-
-    candidate_id = pending.selected_candidate_id
-    service.reset_to_pending(pending)
-
-    # Cascade série : renvoyer tous les épisodes du même candidat
-    cascade_count = 0
-    if candidate_id:
-        for other in service.list_auto_validated():
-            if other.id != pending_id and other.selected_candidate_id == candidate_id:
-                service.reset_to_pending(other)
-                cascade_count += 1
-
-    if cascade_count > 0:
-        msg = (
-            f"Fichier + {cascade_count} autre(s) épisode(s) remis en attente. "
-            "Redirection\u2026"
-        )
-    else:
-        msg = "Fichier remis en attente de validation. Redirection\u2026"
-
-    html = (
-        '<div class="action-msg action-success">'
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
-        'width="18" height="18"><polyline points="1 4 1 10 7 10"/>'
-        f'<path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>'
-        f"{msg}"
-        "</div>"
-    )
-    response = HTMLResponse(html)
-    response.headers["HX-Redirect"] = "/validation"
-    return response
-
-
-@router.post("/{pending_id}/reject", response_class=HTMLResponse)
-async def reject_pending(
-    request: Request,
-    pending_id: str,
-):
-    """Rejette un fichier en attente via HTMX."""
-    container = request.app.state.container
-    service = container.validation_service()
-    pending = service.get_pending_by_id(pending_id)
-
-    if pending is None:
-        return HTMLResponse(
-            '<div class="action-msg action-error">Fichier introuvable.</div>',
-            status_code=404,
-        )
-
-    service.reject_pending(pending)
-    html = (
-        '<div class="action-msg action-warning">'
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
-        'width="18" height="18"><line x1="18" y1="6" x2="6" y2="18"/>'
-        '<line x1="6" y1="6" x2="18" y2="18"/></svg>'
-        "Fichier rejeté. Redirection…"
-        "</div>"
-    )
-    response = HTMLResponse(html)
-    response.headers["HX-Redirect"] = "/validation"
-    return response
 
 
 @router.post("/{pending_id}/play")
@@ -592,7 +365,6 @@ async def search_manual(
     pending_id: str,
     q: str = Query("", min_length=1),
     year: Optional[str] = Query(None),
-    target: str = Query("validation"),
 ):
     """Recherche manuelle par titre via HTMX."""
     container = request.app.state.container
@@ -654,12 +426,12 @@ async def search_manual(
 
     return templates.TemplateResponse(
         request,
-        "validation/_search_results.html",
+        "import/_search_results.html",
         {
             "enriched_candidates": enriched,
             "pending_id": pending_id,
             "query": q,
-            **_choose_target(target, pending_id),
+            "choose_url": f"/import/item/{pending_id}/choose",
         },
     )
 
@@ -670,7 +442,6 @@ async def search_by_id(
     pending_id: str,
     id_type: str = Query(...),
     id_value: str = Query(...),
-    target: str = Query("validation"),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) via HTMX."""
     container = request.app.state.container
@@ -725,21 +496,14 @@ async def search_by_id(
 
     return templates.TemplateResponse(
         request,
-        "validation/_search_results.html",
+        "import/_search_results.html",
         {
             "enriched_candidates": enriched,
             "pending_id": pending_id,
             "query": f"{id_type}:{id_value}",
-            **_choose_target(target, pending_id),
+            "choose_url": f"/import/item/{pending_id}/choose",
         },
     )
-
-
-def _choose_target(target: str, pending_id: str) -> dict:
-    """Depuis l'écran Import, les cartes candidats postent vers /import."""
-    if target == "import":
-        return {"choose_url": f"/import/item/{pending_id}/choose"}
-    return {}
 
 
 async def _fetch_details(

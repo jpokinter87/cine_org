@@ -1,25 +1,23 @@
 """
-Routes de transfert des fichiers validés.
+Transfert des fichiers validés, au service de l'écran Import.
 
-Affiche le résumé batch des transferts prévus (arborescence),
-permet l'exécution du transfert avec progression SSE,
-et gère la résolution interactive des conflits.
+Prépare le lot des transferts (en mémoire, reconstruit quand il est périmé),
+exécute le rangement avec progression SSE et résolution interactive des
+conflits. L'ancienne page Transfert redirige vers /import.
 """
 
 import asyncio
 import json
 import shutil
-from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.responses import StreamingResponse
 
 from loguru import logger
 
-from ..deps import templates
 
 router = APIRouter(prefix="/transfer")
 
@@ -145,7 +143,7 @@ def _clear_settled_pendings(container, settled: list[dict]) -> None:
     Retire de la file de validation les éléments réglés par le transfert.
 
     Supprime la PendingValidation puis son VideoFile (même ordre que le
-    nettoyage du dry-run CLI), pour que la page Transfert ne les reprenne pas.
+    nettoyage du dry-run CLI), pour que l'écran Import ne les reprenne pas.
     """
     pending_repo = container.pending_validation_repository()
     video_file_repo = container.video_file_repository()
@@ -545,132 +543,6 @@ def duplicate_info_for(t: dict, group_stats: dict[str, dict]) -> Optional[dict]:
             )
 
     return duplicate_info
-
-
-def _build_tree_data(transfers: list[dict], storage_dir: Path, video_dir: Path) -> dict:
-    """
-    Organise les transferts en arborescence pour le template.
-
-    Returns:
-        Dict avec 'movies' et 'series', chacun organisé hiérarchiquement.
-    """
-    group_stats = new_group_stats(transfers)
-
-    movies = []
-    series = []
-
-    for t in transfers:
-        source = t.get("source")
-        source_size = source.stat().st_size if source and source.exists() else 0
-
-        pending = t.get("pending")
-        duplicate_info = duplicate_info_for(t, group_stats)
-
-        # Clé de groupe pour cascade série
-        title = t.get("title", "")
-        year = t.get("year")
-        duplicate_group_key = f"{title}|{year}" if duplicate_info else None
-
-        entry = {
-            "new_filename": t["new_filename"],
-            "source_name": source.name if source else "?",
-            "source_size": _format_size(source_size) if source_size else "?",
-            "storage_rel": "",
-            "symlink_rel": "",
-            "title": title,
-            "year": year,
-            "pending_id": pending.id if pending else None,
-            "duplicate": duplicate_info,
-            "duplicate_group_key": duplicate_group_key,
-            "duplicate_resolution": t.get("duplicate_resolution"),
-        }
-
-        # Calculer les chemins relatifs pour l'affichage
-        dest = t.get("destination")
-        if dest and storage_dir:
-            try:
-                entry["storage_rel"] = str(dest.relative_to(storage_dir))
-            except ValueError:
-                entry["storage_rel"] = str(dest)
-
-        symlink = t.get("symlink_destination")
-        if symlink and video_dir:
-            try:
-                entry["symlink_rel"] = str(symlink.relative_to(video_dir))
-            except ValueError:
-                entry["symlink_rel"] = str(symlink)
-
-        if t.get("is_series", False):
-            series.append(entry)
-        else:
-            movies.append(entry)
-
-    # Organiser les films par sous-répertoire
-    movies_tree = _group_by_path(movies, key="symlink_rel", prefix="Films")
-
-    # Organiser les séries par sous-répertoire
-    series_tree = _group_by_path(series, key="symlink_rel", prefix="Series")
-
-    duplicate_count = sum(1 for t in transfers if t.get("has_duplicate"))
-    unresolved_count = sum(
-        1
-        for t in transfers
-        if t.get("has_duplicate") and not t.get("duplicate_resolution")
-    )
-
-    # Saisons partielles : épisodes de nouvelles saisons pour des séries
-    # qui ont aussi des doublons (même title+year, is_series, sans has_duplicate)
-    dup_series_keys = {
-        f"{t.get('title', '')}|{t.get('year')}"
-        for t in transfers
-        if t.get("has_duplicate") and t.get("is_series", False)
-    }
-    new_season_count = sum(
-        1
-        for t in transfers
-        if t.get("is_series", False)
-        and not t.get("has_duplicate")
-        and f"{t.get('title', '')}|{t.get('year')}" in dup_series_keys
-    )
-
-    return {
-        "movies": movies_tree,
-        "series": series_tree,
-        "total": len(transfers),
-        "movie_count": len(movies),
-        "series_count": len(series),
-        "duplicate_count": duplicate_count,
-        "unresolved_duplicate_count": unresolved_count,
-        "new_season_episode_count": new_season_count,
-    }
-
-
-def _group_by_path(entries: list[dict], key: str, prefix: str) -> list[dict]:
-    """
-    Regroupe des entrées par leur chemin parent.
-
-    Retourne une liste de groupes avec label (chemin parent) et items.
-    """
-    groups: dict[str, list[dict]] = defaultdict(list)
-
-    for entry in entries:
-        rel = entry.get(key, "")
-        # Extraire le répertoire parent (sans le fichier)
-        parts = Path(rel).parts
-        if len(parts) > 1:
-            # Supprimer le préfixe (Films/ ou Séries/) et le fichier
-            parent_parts = parts[1:-1] if parts[0] == prefix else parts[:-1]
-            parent = "/".join(parent_parts)
-        else:
-            parent = ""
-        groups[parent].append(entry)
-
-    result = []
-    for path in sorted(groups.keys()):
-        items = sorted(groups[path], key=lambda e: e["new_filename"])
-        result.append({"path": path, "files": items})
-
-    return result
 
 
 # ═══════════════════════════════════════
@@ -1383,46 +1255,10 @@ async def _run_web_transfer(
 # ═══════════════════════════════════════
 
 
-@router.get("/", response_class=HTMLResponse)
-async def transfer_index(request: Request):
-    """Page principale du transfert — shell immédiat avec chargement HTMX."""
-    return templates.TemplateResponse(
-        request,
-        "transfer/index.html",
-        {},
-    )
-
-
-@router.post("/prepare", response_class=HTMLResponse)
-async def transfer_prepare(request: Request):
-    """Lance la préparation du batch en arrière-plan avec suivi SSE."""
-    container = request.app.state.container
-    validation_service = container.validation_service()
-
-    validated_list = validation_service.list_validated()
-    pending_count = len(validation_service.list_pending())
-
-    if not validated_list:
-        return templates.TemplateResponse(
-            request,
-            "transfer/_batch_content.html",
-            {
-                "has_transfers": False,
-                "pending_count": pending_count,
-                "tree_data": None,
-            },
-        )
-
-    # Lancer la préparation en arrière-plan (lot toujours reconstruit ici)
-    app_state = request.app.state
-    mark_batch_stale(app_state)
-    ensure_batch_fresh(app_state, container)
-
-    return templates.TemplateResponse(
-        request,
-        "transfer/_prepare_progress.html",
-        {"progress": app_state.batch_prepare_progress},
-    )
+@router.get("/")
+async def transfer_index():
+    """Ancienne page Transfert : remplacée par l'écran Import."""
+    return RedirectResponse(url="/import", status_code=303)
 
 
 async def _prepare_batch_async(
@@ -1543,127 +1379,6 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     )
     app_state.batch_prepare_task = task
     return task
-
-
-@router.get("/prepare-progress")
-async def transfer_prepare_progress(request: Request):
-    """SSE endpoint pour le suivi de la préparation du batch."""
-    progress = getattr(request.app.state, "batch_prepare_progress", None)
-
-    async def event_stream():
-        if progress is None:
-            yield 'event: error\ndata: {"message": "Aucune préparation en cours"}\n\n'
-            return
-
-        last_sent = ""
-        while not progress.complete:
-            data = json.dumps(
-                {
-                    "current": progress.current,
-                    "total": progress.total,
-                    "filename": progress.filename,
-                    "message": progress.message,
-                },
-                ensure_ascii=False,
-            )
-
-            if data != last_sent:
-                yield f"event: progress\ndata: {data}\n\n"
-                last_sent = data
-
-            await asyncio.sleep(0.4)
-
-        if progress.error:
-            error_data = json.dumps({"message": progress.error}, ensure_ascii=False)
-            yield f"event: error\ndata: {error_data}\n\n"
-        else:
-            yield "event: complete\ndata: {}\n\n"
-
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
-
-
-@router.get("/batch", response_class=HTMLResponse)
-async def transfer_batch(request: Request):
-    """Retourne le contenu du batch préparé (appelé après la fin du SSE)."""
-    container = request.app.state.container
-    validation_service = container.validation_service()
-    pending_count = len(validation_service.list_pending())
-
-    transfers = getattr(request.app.state, "transfer_batch", None)
-    if not transfers:
-        return templates.TemplateResponse(
-            request,
-            "transfer/_batch_content.html",
-            {
-                "has_transfers": False,
-                "pending_count": pending_count,
-                "tree_data": None,
-            },
-        )
-
-    storage_dir = request.app.state.transfer_storage_dir
-    video_dir = request.app.state.transfer_video_dir
-    tree_data = _build_tree_data(transfers, storage_dir, video_dir)
-
-    return templates.TemplateResponse(
-        request,
-        "transfer/_batch_content.html",
-        {
-            "has_transfers": True,
-            "pending_count": pending_count,
-            "tree_data": tree_data,
-        },
-    )
-
-
-@router.post("/start", response_class=HTMLResponse)
-async def transfer_start(request: Request):
-    """Lance le transfert (ou simulation) en arrière-plan."""
-    container = request.app.state.container
-    dry_run = request.query_params.get("dry_run") == "1"
-
-    # Vérifier qu'un transfert n'est pas déjà en cours
-    existing = getattr(request.app.state, "transfer_progress", None)
-    if existing and not existing.complete:
-        return HTMLResponse(
-            '<div class="action-msg action-warning">'
-            "Un transfert est déjà en cours."
-            "</div>"
-        )
-
-    # Récupérer le batch préparé
-    transfers = getattr(request.app.state, "transfer_batch", None)
-    if not transfers:
-        return HTMLResponse(
-            '<div class="action-msg action-error">'
-            "Aucun transfert préparé. Rechargez la page."
-            "</div>"
-        )
-
-    # Créer l'état de progression
-    progress = TransferProgress()
-    progress.dry_run = dry_run
-    request.app.state.transfer_progress = progress
-
-    # Lancer en arrière-plan
-    task = asyncio.create_task(
-        _run_web_transfer(container, transfers, progress, dry_run=dry_run)
-    )
-    request.app.state.transfer_task = task
-
-    return templates.TemplateResponse(
-        request,
-        "transfer/_progress.html",
-        {"progress": progress},
-    )
 
 
 @router.get("/progress")
@@ -1801,76 +1516,6 @@ def resolve_duplicate_in_batch(
             t["duplicate_resolution"] = choice
             resolved_count += 1
     return resolved_count
-
-
-@router.post("/send-back/{pending_id}", response_class=HTMLResponse)
-async def send_back(request: Request, pending_id: str):
-    """Renvoie un fichier validé en statut pending pour re-validation.
-
-    Pour les séries : renvoie aussi tous les épisodes de la même série
-    (même selected_candidate_id) — cascade inverse de l'auto-validation.
-    """
-    container = request.app.state.container
-    validation_service = container.validation_service()
-    pending = validation_service.get_pending_by_id(pending_id)
-
-    if pending is None:
-        return HTMLResponse(
-            '<div class="action-msg action-error">Fichier introuvable.</div>',
-            status_code=404,
-        )
-
-    sent_back_ids = send_back_pending(request.app.state, validation_service, pending)
-    cascade_count = len(sent_back_ids) - 1
-
-    if cascade_count > 0:
-        msg = f"Fichier + {cascade_count} épisode(s) renvoyé(s) en validation."
-    else:
-        msg = "Fichier renvoyé en validation."
-
-    response = HTMLResponse(
-        '<div class="action-msg action-success">'
-        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
-        'width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>'
-        f"{msg}"
-        "</div>"
-    )
-    response.headers["HX-Redirect"] = "/validation"
-    return response
-
-
-@router.post("/resolve-duplicate", response_class=HTMLResponse)
-async def resolve_duplicate(
-    request: Request,
-    title: str = Form(...),
-    year: str = Form(""),
-    choice: str = Form(...),
-):
-    """Résout un doublon pré-transfert avec cascade série (même title+year)."""
-    transfers = getattr(request.app.state, "transfer_batch", None)
-    if not transfers:
-        return HTMLResponse(
-            '<div class="action-msg action-error">Aucun batch en cours.</div>',
-            status_code=400,
-        )
-
-    resolved_count = resolve_duplicate_in_batch(transfers, title, year, choice)
-
-    if resolved_count == 0:
-        return HTMLResponse(
-            '<div class="action-msg action-warning">Aucun doublon trouvé.</div>'
-        )
-
-    # Retourner l'arborescence mise à jour
-    storage_dir = request.app.state.transfer_storage_dir
-    video_dir = request.app.state.transfer_video_dir
-    tree_data = _build_tree_data(transfers, storage_dir, video_dir)
-
-    return templates.TemplateResponse(
-        request,
-        "transfer/_batch_tree_and_alert.html",
-        {"tree_data": tree_data},
-    )
 
 
 @router.post("/resolve-conflict", response_class=HTMLResponse)

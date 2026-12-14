@@ -4,7 +4,7 @@ Tests unitaires pour la cascade série dans les routes web de validation.
 Vérifie :
 - _auto_validate_series_episodes : cascade par candidat existant
 - _auto_validate_series_episodes : fallback par titre guessit (candidats vides)
-- validate_candidate (route) : déclenchement de la cascade selon la source
+- apply_choice (choix de l'écran Import) : déclenchement de la cascade selon la source
 """
 
 from pathlib import Path
@@ -16,7 +16,7 @@ from src.core.entities.video import PendingValidation, ValidationStatus, VideoFi
 from src.core.ports.api_clients import SearchResult
 from src.web.routes.validation import (
     _auto_validate_series_episodes,
-    validate_candidate,
+    apply_choice,
 )
 
 
@@ -148,19 +148,14 @@ class TestCascadeSeriesWeb:
         service.validate_candidate.assert_not_called()
 
 
-class TestCascadeDepuisRouteValidate:
-    """La route /validate doit déclencher la cascade pour toutes les sources série."""
+class TestCascadeDepuisLeChoix:
+    """Le choix d'un candidat doit déclencher la cascade pour toutes les sources série."""
 
     @pytest.fixture
     def service(self):
         svc = MagicMock()
         svc.validate_candidate = AsyncMock()
         return svc
-
-    def _request(self, service):
-        request = MagicMock()
-        request.app.state.container.validation_service.return_value = service
-        return request
 
     @pytest.mark.asyncio
     async def test_cascade_apres_validation_par_id_imdb(self, service):
@@ -171,13 +166,8 @@ class TestCascadeDepuisRouteValidate:
         service.get_pending_by_id.return_value = pending
         service.list_pending.return_value = [pending, other]
 
-        await validate_candidate(
-            self._request(service),
-            "1",
-            candidate_id="1641349",
-            source="tmdb_tv",
-            title="Terra Nova",
-            year="2011",
+        await apply_choice(
+            service, pending, "1641349", "tmdb_tv", title="Terra Nova", year="2011"
         )
 
         # 1 validation manuelle + 1 cascade
@@ -192,13 +182,8 @@ class TestCascadeDepuisRouteValidate:
         service.get_pending_by_id.return_value = pending
         service.list_pending.return_value = [pending, other]
 
-        await validate_candidate(
-            self._request(service),
-            "1",
-            candidate_id="12345",
-            source="tmdb",
-            title="Un Film",
-            year="2011",
+        await apply_choice(
+            service, pending, "12345", "tmdb", title="Un Film", year="2011"
         )
 
         assert service.validate_candidate.await_count == 1

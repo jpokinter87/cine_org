@@ -66,7 +66,7 @@ def _current_view(request: Request) -> tuple[ImportView, bool]:
 def _duplicate_entries(view: ImportView, batch: list[dict] | None) -> dict[str, dict]:
     """
     Par groupe doublon, l'entrée lue par la carte et le dialogue de comparaison
-    (mêmes clés que _build_tree_data, cf. transfer/_dup_data_attrs.html).
+    (clés lues par import/_dup_data_attrs.html).
     """
     stats = new_group_stats(batch or [])
     entries = {}
@@ -294,7 +294,7 @@ async def import_store(request: Request):
     )
     return templates.TemplateResponse(
         request,
-        "transfer/_progress.html",
+        "import/_store_progress.html",
         {"progress": progress, "report_url": "/import/report"},
     )
 
@@ -332,6 +332,6 @@ async def import_scan(request: Request):
     progress = start_workflow(state, state.container)
     return templates.TemplateResponse(
         request,
-        "workflow/_progress.html",
+        "import/_scan_progress.html",
         {"progress": progress, "report_url": "/import/overview"},
     )

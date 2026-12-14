@@ -1,0 +1,134 @@
+{# Fragment de progression du scan — injecté par POST /import/scan, mis à jour via
+   SSE ; à la fin, report_url est rechargé dans la zone de droite de l'écran Import. #}
+
+<div class="workflow-progress" id="workflow-progress" data-report-url="{{ report_url }}">
+    <div class="progress-header">
+        <div class="progress-title-row">
+            <h2 class="progress-title">Traitement en cours</h2>
+            <div class="progress-spinner">
+                <div class="spinner"></div>
+            </div>
+        </div>
+        <p class="progress-message" id="progress-message">Initialisation…</p>
+    </div>
+
+    {# Barre de progression #}
+    <div class="progress-bar-container">
+        <div class="progress-bar" id="progress-bar" style="width: 0%"></div>
+    </div>
+
+    {# Étapes #}
+    <div class="progress-steps" id="progress-steps">
+        <div class="progress-step" data-step="1">
+            <div class="progress-step-dot"></div>
+            <span class="progress-step-label">Réinit.</span>
+        </div>
+        <div class="progress-step" data-step="2">
+            <div class="progress-step-dot"></div>
+            <span class="progress-step-label">Scan</span>
+        </div>
+        <div class="progress-step" data-step="3">
+            <div class="progress-step-dot"></div>
+            <span class="progress-step-label">Matching</span>
+        </div>
+        <div class="progress-step" data-step="4">
+            <div class="progress-step-dot"></div>
+            <span class="progress-step-label">Auto-validation</span>
+        </div>
+    </div>
+
+    {# Compteurs live #}
+    <div class="progress-counters" id="progress-counters">
+        <div class="progress-counter">
+            <span class="progress-counter-value" id="counter-current">0</span>
+            <span class="progress-counter-label" id="counter-label">fichier(s)</span>
+        </div>
+    </div>
+
+    {# Fichier en cours #}
+    <div class="progress-filename" id="progress-filename"></div>
+</div>
+
+<script>
+(function() {
+    const es = new EventSource('/workflow/progress');
+    const bar = document.getElementById('progress-bar');
+    const msg = document.getElementById('progress-message');
+    const steps = document.getElementById('progress-steps');
+    const counterVal = document.getElementById('counter-current');
+    const counterLabel = document.getElementById('counter-label');
+    const filenameEl = document.getElementById('progress-filename');
+    const progressEl = document.getElementById('workflow-progress');
+
+    var lastStep = 0;
+
+    es.addEventListener('progress', function(e) {
+        const d = JSON.parse(e.data);
+        msg.textContent = d.message;
+
+        // Réinitialiser la barre à chaque changement de phase
+        if (d.step_number !== lastStep) {
+            bar.style.transition = 'none';
+            bar.style.width = '0%';
+            // Forcer le reflow pour que le reset soit visible
+            bar.offsetWidth;
+            bar.style.transition = '';
+            lastStep = d.step_number;
+        }
+
+        // Barre 0-100% pour la phase courante
+        if (d.total > 0) {
+            bar.classList.remove('indeterminate');
+            let pct = (d.current / d.total) * 100;
+            bar.style.width = Math.min(pct, 98) + '%';
+        } else if (d.current > 0) {
+            // Total inconnu (scan) : animation indéterminée
+            bar.classList.add('indeterminate');
+        } else {
+            bar.classList.remove('indeterminate');
+        }
+
+        // Marquer les étapes complétées
+        steps.querySelectorAll('.progress-step').forEach(function(s) {
+            const sn = parseInt(s.dataset.step);
+            s.classList.toggle('completed', sn < d.step_number);
+            s.classList.toggle('active', sn === d.step_number);
+        });
+
+        // Compteurs
+        if (d.total > 0) {
+            counterVal.textContent = d.current + ' / ' + d.total;
+            counterLabel.textContent = 'fichier(s)';
+        } else if (d.current > 0) {
+            counterVal.textContent = d.current;
+            counterLabel.textContent = 'fichier(s) trouvé(s)';
+        }
+
+        // Nom du fichier en cours
+        if (d.filename) {
+            filenameEl.textContent = d.filename;
+            filenameEl.style.display = 'block';
+        }
+    });
+
+    es.addEventListener('complete', function(e) {
+        es.close();
+        // Fin du scan : la zone de droite de l'écran Import recharge la vue d'ensemble
+        htmx.ajax('GET', progressEl.dataset.reportUrl, {target: '#import-main', swap: 'innerHTML'});
+    });
+
+    es.addEventListener('error', function(e) {
+        es.close();
+        let errMsg = 'Erreur inconnue';
+        try {
+            const d = JSON.parse(e.data);
+            errMsg = d.message;
+        } catch(_) {}
+
+        bar.classList.add('error');
+        msg.textContent = 'Erreur : ' + errMsg;
+        msg.classList.add('error');
+        document.querySelector('.progress-spinner').style.display = 'none';
+    });
+})();
+</script>

@@ -89,6 +89,6 @@ def test_recherche_dans_l_import_poste_vers_import(make_client):
     from src.web.routes import validation as validation_mod
 
     client.app.include_router(validation_mod.router)
-    html = client.get("/validation/p1/search?q=Alpha&target=import").text
+    html = client.get("/validation/p1/search?q=Alpha").text
     assert "Résultat manuel" in html
     assert 'hx-post="/import/item/p1/choose"' in html

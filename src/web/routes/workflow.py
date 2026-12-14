@@ -1,8 +1,9 @@
 """
-Routes du workflow de traitement des vidéos.
+Workflow de traitement des vidéos (scan → matching → auto-validation).
 
-Permet de lancer le workflow complet (scan → matching → auto-validation)
-depuis l'interface web avec suivi de progression en temps réel via SSE.
+Lancé depuis l'écran Import (« Rescanner »), avec suivi de progression en
+temps réel via SSE et actions sur les cas particuliers TVDB. L'ancienne page
+Traitement redirige vers /import.
 """
 
 import asyncio
@@ -28,7 +29,6 @@ from ...core.ports.api_clients import SearchResult
 from ...services.anomaly_detector import AnomalyDetector, ExcessEpisodeGroup
 from ...services.workflow.pending_factory import create_pending_validation
 from ...utils.helpers import parse_candidates
-from ..deps import templates
 from .transfer import mark_batch_stale
 
 logger = logging.getLogger(__name__)
@@ -296,29 +296,10 @@ async def _run_web_workflow(
 # ═══════════════════════════════════════
 
 
-@router.get("/", response_class=HTMLResponse)
-async def workflow_index(request: Request):
-    """Page principale du workflow."""
-    container = request.app.state.container
-    validation_service = container.validation_service()
-
-    pending_count = len(validation_service.list_pending())
-    validated_count = len(validation_service.list_validated())
-
-    # Vérifier si un workflow est en cours
-    progress = getattr(request.app.state, "workflow_progress", None)
-    running = progress is not None and not progress.complete
-
-    return templates.TemplateResponse(
-        request,
-        "workflow/index.html",
-        {
-            "pending_count": pending_count,
-            "validated_count": validated_count,
-            "running": running,
-            "progress": progress,
-        },
-    )
+@router.get("/")
+async def workflow_index():
+    """Ancienne page Traitement : remplacée par l'écran Import."""
+    return RedirectResponse(url="/import", status_code=303)
 
 
 async def _run_then_refresh(app_state, container, filter_type, progress) -> None:
@@ -338,33 +319,6 @@ def start_workflow(app_state, container, filter_type: str = "all") -> WorkflowPr
         _run_then_refresh(app_state, container, filter_type, progress)
     )
     return progress
-
-
-@router.post("/start", response_class=HTMLResponse)
-async def workflow_start(
-    request: Request,
-    filter_type: str = Form("all"),
-):
-    """Lance le workflow en arrière-plan."""
-    container = request.app.state.container
-
-    # Vérifier qu'un workflow n'est pas déjà en cours
-    existing = getattr(request.app.state, "workflow_progress", None)
-    if existing and not existing.complete:
-        return HTMLResponse(
-            '<div class="action-msg action-warning">'
-            "Un traitement est déjà en cours."
-            "</div>"
-        )
-
-    progress = start_workflow(request.app.state, container, filter_type)
-
-    # Retourner le fragment qui active le suivi SSE
-    return templates.TemplateResponse(
-        request,
-        "workflow/_progress.html",
-        {"progress": progress},
-    )
 
 
 @router.get("/progress")
@@ -444,31 +398,6 @@ async def workflow_progress_sse(request: Request):
             "X-Accel-Buffering": "no",
         },
     )
-
-
-@router.post("/reset", response_class=HTMLResponse)
-async def workflow_reset(request: Request):
-    """Réinitialise le workflow en supprimant toutes les données intermédiaires."""
-    container = request.app.state.container
-    session = container.pending_validation_repository()._session
-
-    pending_count = session.exec(select(PendingValidationModel)).all()
-    video_count = session.exec(select(VideoFileModel)).all()
-
-    session.exec(delete(PendingValidationModel))
-    session.exec(delete(VideoFileModel))
-    session.commit()
-
-    logger.info(
-        "Workflow réinitialisé : %d validations et %d fichiers supprimés",
-        len(pending_count),
-        len(video_count),
-    )
-
-    # Nettoyer l'état de progression
-    request.app.state.workflow_progress = None
-
-    return RedirectResponse(url="/workflow/", status_code=303)
 
 
 def _escape_json(s: str) -> str:
