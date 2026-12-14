@@ -6,6 +6,8 @@ liste les fichiers par statut ; la zone de droite affiche la vue d'ensemble
 ou l'arbitrage d'un fichier ; la barre du bas range les fichiers prêts.
 """
 
+import asyncio
+
 from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse
 from loguru import logger
@@ -13,7 +15,9 @@ from loguru import logger
 from ..deps import templates
 from ..import_state import ImportView, build_import_view
 from .transfer import (
+    TransferProgress,
     _format_size,
+    _run_web_transfer,
     duplicate_info_for,
     ensure_batch_fresh,
     mark_batch_stale,
@@ -107,9 +111,7 @@ async def import_index(request: Request, filter: str = "all"):
 @router.get("/overview", response_class=HTMLResponse)
 async def import_overview(request: Request, filter: str = "all"):
     """Vue d'ensemble, avec la colonne et la barre du bas mises à jour (oob)."""
-    ctx = _context(request, filter)
-    ctx["oob"] = True
-    return templates.TemplateResponse(request, "import/_overview.html", ctx)
+    return _render_overview(request, active_filter=filter)
 
 
 @router.get("/sidebar", response_class=HTMLResponse)
@@ -126,6 +128,14 @@ def _next_to_arbitrate(view: ImportView) -> str | None:
         if group.items:
             return group.items[0].pending_id
     return None
+
+
+def _render_overview(request: Request, message: str = "", active_filter: str = "all"):
+    """Vue d'ensemble, avec la colonne et la barre du bas mises à jour (oob)."""
+    ctx = _context(request, active_filter)
+    ctx["oob"] = True
+    ctx["message"] = message
+    return templates.TemplateResponse(request, "import/_overview.html", ctx)
 
 
 async def _render_item_or_overview(
@@ -237,8 +247,64 @@ async def import_duplicate(
     """Tranche un doublon (cascade série : même titre + année) ; il devient prêt."""
     transfers = getattr(request.app.state, "transfer_batch", None) or []
     count = resolve_duplicate_in_batch(transfers, title, year, choice)
-    message = f"Doublon tranché : {title}" if count else ""
+    return _render_overview(request, f"Doublon tranché : {title}" if count else "")
+
+
+async def _store_then_refresh(state, container, transfers, progress) -> None:
+    """Range les prêts, puis marque le lot périmé pour ce qui reste."""
+    try:
+        await _run_web_transfer(container, transfers, progress)
+    finally:
+        mark_batch_stale(state)
+
+
+@router.post("/store", response_class=HTMLResponse)
+async def import_store(request: Request):
+    """
+    Range seulement les fichiers prêts ; les fichiers à arbitrer et les
+    doublons non tranchés restent en attente avec leurs choix.
+    """
+    state = request.app.state
+    running = getattr(state, "transfer_progress", None)
+    if running is not None and not running.complete:
+        return _render_overview(request, "Un rangement est déjà en cours.")
+
+    view, _ = _current_view(request)
+    if not view.ready_transfers:
+        return _render_overview(request, "Aucun fichier prêt à ranger.")
+
+    progress = TransferProgress()
+    state.transfer_progress = progress
+    state.transfer_task = asyncio.create_task(
+        _store_then_refresh(
+            state, state.container, list(view.ready_transfers), progress
+        )
+    )
+    return templates.TemplateResponse(
+        request,
+        "transfer/_progress.html",
+        {"progress": progress, "report_url": "/import/report"},
+    )
+
+
+@router.get("/report", response_class=HTMLResponse)
+async def import_report(request: Request):
+    """Compte rendu du dernier rangement (après la fin du SSE)."""
     ctx = _context(request)
     ctx["oob"] = True
-    ctx["message"] = message
-    return templates.TemplateResponse(request, "import/_overview.html", ctx)
+    progress = getattr(request.app.state, "transfer_progress", None)
+    no_record = [
+        e for e in (progress.error_files if progress else []) if "fiche non créée" in e
+    ]
+    ctx.update(
+        {
+            "progress": progress,
+            "no_record_files": no_record,
+            "error_files": [
+                e
+                for e in (progress.error_files if progress else [])
+                if e not in no_record
+            ],
+        }
+    )
+    return templates.TemplateResponse(request, "import/_report.html", ctx)

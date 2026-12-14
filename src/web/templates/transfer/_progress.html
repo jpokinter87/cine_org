@@ -1,6 +1,8 @@
-{# Fragment de progression transfert — injecté par POST /transfer/start, mis à jour via SSE #}
+{# Fragment de progression transfert — injecté par POST /transfer/start (ou
+   /import/store), mis à jour via SSE. Avec report_url, la fin du transfert
+   charge ce compte rendu dans la zone de droite de l'écran Import. #}
 
-<div class="workflow-progress" id="transfer-progress"{% if progress.dry_run %} data-dry-run="1"{% endif %}>
+<div class="workflow-progress" id="transfer-progress"{% if progress.dry_run %} data-dry-run="1"{% endif %}{% if report_url is defined %} data-report-url="{{ report_url }}"{% endif %}>
     <div class="progress-header">
         <div class="progress-title-row">
             <h2 class="progress-title">
@@ -186,6 +188,10 @@
 
     es.addEventListener('complete', function(e) {
         es.close();
+        if (progressEl.dataset.reportUrl) {
+            htmx.ajax('GET', progressEl.dataset.reportUrl, {target: '#import-main', swap: 'innerHTML'});
+            return;
+        }
         const d = JSON.parse(e.data);
         bar.style.width = '100%';
         bar.classList.add('complete');

@@ -11299,6 +11299,20 @@ details[open] > .maint-issue-toggle::before {
 
 .import-message { margin: 0; }
 
+.import-report-list {
+    margin: 0;
+    padding-left: 1.25rem;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.import-report-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
 @media (max-width: 768px) {
     /* Téléphone : la colonne passe au-dessus de la zone de droite */
     .import-sidebar {
