@@ -17,6 +17,7 @@ Application de gestion de vidéothèque personnelle. Scanne les téléchargement
   - [Organisation des séries](#organisation-des-séries)
   - [Subdivision alphabétique](#subdivision-alphabétique)
 - [Workflow de traitement](#workflow-de-traitement)
+  - [Garde-fou des téléchargements inachevés](#garde-fou-des-téléchargements-inachevés)
   - [Zone de staging](#zone-de-staging)
   - [Validation automatique et manuelle](#validation-automatique-et-manuelle)
     - [Garde-fou de numérotation : arcs livrés en cours séparés](#garde-fou-de-numérotation--arcs-livrés-en-cours-séparés)
@@ -137,7 +138,7 @@ EOF
 | `CINEORG_MAX_FILES_PER_SUBDIR` | `50` | Max fichiers par sous-dossier |
 | `CINEORG_HARDLINK_RETENTION_DAYS` | `90` | TTL des hardlinks de seeding (jours) |
 | `CINEORG_DELUGE_HOST` / `CINEORG_DELUGE_PORT` | `127.0.0.1` / `58846` | Démon Deluge (port RPC local, pas le port de forwarding VPN) |
-| `CINEORG_DELUGE_USERNAME` / `CINEORG_DELUGE_PASSWORD` | (vide) | Identifiants RPC Deluge (`~/.config/deluge/auth`) ; active le retrait des torrents à la purge |
+| `CINEORG_DELUGE_USERNAME` / `CINEORG_DELUGE_PASSWORD` | (vide) | Identifiants RPC Deluge (`~/.config/deluge/auth`) ; active le retrait des torrents à la purge et le contrôle des téléchargements inachevés au scan |
 | `CINEORG_SANDBOX_DIR` | `{storage}/.sandbox` | Sandbox orphelins (même volume que storage) |
 | `CINEORG_JELLYFIN_DIR` | `/media/Serveur/JellyfinLib` | Répertoire de l'arbre Jellyfin (symlinks + NFO) |
 | `CINEORG_LOG_LEVEL` | `INFO` | Niveau de log (DEBUG, INFO, WARNING, ERROR) |
@@ -341,6 +342,8 @@ Téléchargements/
               ↓
          Scanner (taille, extensions, patterns ignorés, st_nlink > 1)
               ↓
+         Garde-fou : téléchargement terminé ? (Deluge, sinon sondage)
+              ↓
          Parser (guessit + mediainfo)
          (titre, année, épisode, codecs, langues, durée)
               ↓
@@ -363,6 +366,24 @@ Téléchargements/
 ```
 
 > 📖 Détail complet du pipeline : [docs/association.md](docs/association.md).
+
+### Garde-fou des téléchargements inachevés
+
+Un fichier en cours de téléchargement a déjà sa taille finale (préallocation du client
+BitTorrent) mais son contenu est encore en grande partie à zéro. Le transférer rangerait un
+fichier vide dans la bibliothèque. Avant toute analyse, le scan vérifie donc chaque nouveau
+fichier :
+
+- **Deluge fait foi** (si `CINEORG_DELUGE_USERNAME`/`PASSWORD` sont renseignés) : un fichier
+  dont la progression dans son torrent est inférieure à 100 % est écarté (une seule requête
+  RPC par scan).
+- **Sinon, sondage du contenu** (fichier hors torrent, Deluge injoignable ou non configuré) :
+  64 blocs de 64 Kio répartis dans le fichier sont lus ; il est écarté si plus de 5 % sont
+  entièrement nuls, ou si un `.mkv` n'a pas d'en-tête Matroska.
+
+Les fichiers écartés ne sont ni supprimés ni marqués : ils figurent dans les résultats
+(« En cours de téléchargement », avec le motif, par ex. « Deluge : 63 % » ou « 41 % de
+blocs vides ») et sont repris automatiquement au scan suivant, une fois complets.
 
 ### Zone de staging
 
@@ -1992,6 +2013,9 @@ uv sync  # Réinstaller les dépendances
 - Vérifier que `CINEORG_DOWNLOADS_DIR` pointe vers le bon répertoire
 - Vérifier que les sous-dossiers `Films/` et `Series/` existent
 - Vérifier que les fichiers font plus de 100 MB (ou ajuster `CINEORG_MIN_FILE_SIZE_MB`)
+- Un fichier listé « En cours de téléchargement » est écarté par le
+  [garde-fou](#garde-fou-des-téléchargements-inachevés) : attendre la fin du téléchargement
+  (ou, pour une copie manuelle, vérifier qu'elle est complète)
 
 ### Pas de résultats API
 

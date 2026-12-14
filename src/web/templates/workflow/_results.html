@@ -41,6 +41,15 @@
             {% endif %}
         </div>
         {% endif %}
+        {% if progress.incomplete_files %}
+        <div class="result-item result-pending result-has-tooltip" role="button" tabindex="0" onclick="toggleResultTooltip(this)">
+            <span class="result-value">{{ progress.incomplete_files|length }}</span>
+            <span class="result-label">En cours de téléchargement</span>
+            <div class="result-tooltip">
+                {% for f in progress.incomplete_files %}<div class="tooltip-file">{{ f }}</div>{% endfor %}
+            </div>
+        </div>
+        {% endif %}
     </div>
 
     {% if progress.pending_remaining > 0 %}

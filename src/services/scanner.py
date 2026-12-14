@@ -14,6 +14,7 @@ from src.core.entities.video import VideoFile
 from src.core.ports.file_system import IFileSystem
 from src.core.ports.parser import IFilenameParser, IMediaInfoExtractor
 from src.core.value_objects import MediaInfo, MediaType, ParsedFilename
+from src.services.download_guard import DownloadGuard
 
 
 @dataclass
@@ -62,6 +63,7 @@ class ScannerService:
         filename_parser: IFilenameParser,
         media_info_extractor: IMediaInfoExtractor,
         settings: Settings,
+        download_guard: Optional[DownloadGuard] = None,
     ) -> None:
         """
         Initialise le service de scan.
@@ -71,11 +73,25 @@ class ScannerService:
             filename_parser: Implementation de IFilenameParser pour le parsing
             media_info_extractor: Implementation de IMediaInfoExtractor pour mediainfo
             settings: Configuration de l'application
+            download_guard: Garde-fou des telechargements inacheves (optionnel)
         """
         self._file_system = file_system
         self._filename_parser = filename_parser
         self._media_info_extractor = media_info_extractor
         self._settings = settings
+        self._download_guard = download_guard
+        # Fichiers ecartes car encore en cours de telechargement : (chemin, motif)
+        self.incomplete_files: list[tuple[Path, str]] = []
+
+    def _is_complete(self, path: Path) -> bool:
+        """Vrai si le telechargement est termine ; memorise sinon le motif."""
+        if self._download_guard is None:
+            return True
+        reason = self._download_guard.check(path)
+        if reason is None:
+            return True
+        self.incomplete_files.append((path, reason))
+        return False
 
     def scan_downloads(
         self, media_type: Optional[MediaType] = None
@@ -139,7 +155,8 @@ class ScannerService:
             video_files = self._list_video_files_fallback(directory, min_size_bytes)
 
         for file_path in video_files:
-            yield self._process_file(file_path, source_name, type_hint)
+            if self._is_complete(file_path):
+                yield self._process_file(file_path, source_name, type_hint)
 
     def _list_video_files_fallback(
         self,
@@ -314,5 +331,5 @@ class ScannerService:
 
             file_size = self._file_system.get_size(path)
             # Ne retourner que les fichiers SOUS le seuil (mais > 0)
-            if 0 < file_size < min_size_bytes:
+            if 0 < file_size < min_size_bytes and self._is_complete(path):
                 yield self._process_file(path, source_name, type_hint)

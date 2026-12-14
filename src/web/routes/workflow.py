@@ -58,6 +58,8 @@ class WorkflowProgress:
         self.auto_validated_files: list[str] = []
         self.pending_files: list[str] = []
         self.undersized_files: list[str] = []
+        # Téléchargements inachevés écartés au scan : « nom — motif »
+        self.incomplete_files: list[str] = []
         # Groupes (serie, saison) avec episodes au-dela du canon TVDB
         self.anomaly_groups: list[ExcessEpisodeGroup] = []
 
@@ -132,6 +134,9 @@ async def _run_web_workflow(
         undersized_filtered = await asyncio.to_thread(_collect_undersized)
         progress.undersized_ignored = len(undersized_filtered)
         progress.undersized_files = [r.video_file.filename for r in undersized_filtered]
+        progress.incomplete_files = [
+            f"{path.name} — {reason}" for path, reason in scanner.incomplete_files
+        ]
 
         progress.total = len(scan_results)
 
@@ -394,6 +399,7 @@ async def workflow_progress_sse(request: Request):
                     "auto_validated_files": progress.auto_validated_files,
                     "pending_files": progress.pending_files,
                     "undersized_files": progress.undersized_files,
+                    "incomplete_files": progress.incomplete_files,
                     "anomaly_groups": [
                         {
                             "tvdb_id": g.tvdb_id,
