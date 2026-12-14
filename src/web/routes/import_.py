@@ -12,7 +12,15 @@ from loguru import logger
 
 from ..deps import templates
 from ..import_state import ImportView, build_import_view
-from .transfer import ensure_batch_fresh, mark_batch_stale
+from .transfer import (
+    _format_size,
+    duplicate_info_for,
+    ensure_batch_fresh,
+    mark_batch_stale,
+    new_group_stats,
+    resolve_duplicate_in_batch,
+    send_back_pending,
+)
 from .validation import apply_choice, build_detail_context
 
 router = APIRouter(prefix="/import")
@@ -50,11 +58,36 @@ def _current_view(request: Request) -> tuple[ImportView, bool]:
     return view, preparing
 
 
+def _duplicate_entries(view: ImportView, batch: list[dict] | None) -> dict[str, dict]:
+    """
+    Par groupe doublon, l'entrée lue par la carte et le dialogue de comparaison
+    (mêmes clés que _build_tree_data, cf. transfer/_dup_data_attrs.html).
+    """
+    stats = new_group_stats(batch or [])
+    entries = {}
+    for group in view.duplicates:
+        t = group.items[0].transfer
+        source = t.get("source")
+        size = source.stat().st_size if source and source.exists() else 0
+        entries[group.label] = {
+            "title": t.get("title", ""),
+            "year": t.get("year"),
+            "new_filename": t.get("new_filename", ""),
+            "source_size": _format_size(size) if size else "?",
+            "duplicate": duplicate_info_for(t, stats),
+            "duplicate_group_key": f"{t.get('title', '')}|{t.get('year')}",
+        }
+    return entries
+
+
 def _context(request: Request, active_filter: str = "all") -> dict:
     view, preparing = _current_view(request)
     progress = getattr(request.app.state, "workflow_progress", None)
     return {
         "view": view,
+        "dup_entries": _duplicate_entries(
+            view, getattr(request.app.state, "transfer_batch", None)
+        ),
         "counts": view.counts,
         "preparing": preparing or view.counts["preparing"] > 0,
         "active_filter": active_filter if active_filter in _FILTERS else "all",
@@ -175,3 +208,37 @@ async def import_ignore(request: Request, pending_id: str):
         service.reject_pending(pending)
         message = "Fichier ignoré : il reste dans les téléchargements."
     return await _render_item_or_overview(request, None, message=message)
+
+
+@router.post("/item/{pending_id}/change", response_class=HTMLResponse)
+async def import_change(request: Request, pending_id: str):
+    """
+    Renvoie un fichier prêt en arbitrage (toute la série pour un épisode),
+    le retire du lot et ouvre son arbitrage.
+    """
+    service = request.app.state.container.validation_service()
+    pending = service.get_pending_by_id(pending_id)
+    message = ""
+    if pending is not None:
+        sent_back = send_back_pending(request.app.state, service, pending)
+        message = "Renvoyé en arbitrage"
+        if len(sent_back) > 1:
+            message += f" avec {len(sent_back) - 1} autre(s) épisode(s)"
+    return await _render_item_or_overview(request, pending_id, message=message)
+
+
+@router.post("/duplicate", response_class=HTMLResponse)
+async def import_duplicate(
+    request: Request,
+    title: str = Form(...),
+    year: str = Form(""),
+    choice: str = Form(...),
+):
+    """Tranche un doublon (cascade série : même titre + année) ; il devient prêt."""
+    transfers = getattr(request.app.state, "transfer_batch", None) or []
+    count = resolve_duplicate_in_batch(transfers, title, year, choice)
+    message = f"Doublon tranché : {title}" if count else ""
+    ctx = _context(request)
+    ctx["oob"] = True
+    ctx["message"] = message
+    return templates.TemplateResponse(request, "import/_overview.html", ctx)

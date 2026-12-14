@@ -469,14 +469,8 @@ def _write_transfer_log(details: list[dict], storage_dir: Path) -> None:
         logger.warning("Impossible d'écrire le log de transfert : {}", e)
 
 
-def _build_tree_data(transfers: list[dict], storage_dir: Path, video_dir: Path) -> dict:
-    """
-    Organise les transferts en arborescence pour le template.
-
-    Returns:
-        Dict avec 'movies' et 'series', chacun organisé hiérarchiquement.
-    """
-    # Pré-calcul : nombre et taille totale des nouveaux fichiers par groupe doublon
+def new_group_stats(transfers: list[dict]) -> dict[str, dict]:
+    """Nombre et taille totale des nouveaux fichiers par groupe doublon."""
     _new_group_stats: dict[str, dict] = {}  # group_key → {count, total_size}
     for t in transfers:
         if t.get("has_duplicate"):
@@ -488,6 +482,80 @@ def _build_tree_data(transfers: list[dict], storage_dir: Path, video_dir: Path) 
             _new_group_stats[gk]["count"] += 1
             _new_group_stats[gk]["total_size"] += size
 
+    return _new_group_stats
+
+
+def duplicate_info_for(t: dict, group_stats: dict[str, dict]) -> Optional[dict]:
+    """Infos d'affichage d'un doublon (existant contre nouveau), ou None."""
+    duplicate_match = t.get("duplicate_match")
+    duplicate_info = None
+    if t.get("has_duplicate") and duplicate_match:
+        quality = duplicate_match.quality
+        existing_count = len(duplicate_match.existing_files)
+        existing_total = sum(f.size_bytes for f in duplicate_match.existing_files)
+        existing_avg = existing_total // existing_count if existing_count else 0
+
+        gk = f"{t.get('title', '')}|{t.get('year')}"
+        new_stats = group_stats.get(gk, {"count": 1, "total_size": 0})
+        new_count = new_stats["count"]
+        new_avg = new_stats["total_size"] // new_count if new_count else 0
+
+        duplicate_info = {
+            "existing_title": duplicate_match.existing_title,
+            "existing_dir": str(duplicate_match.existing_dir),
+            "similarity_reason": duplicate_match.similarity_reason,
+            "existing_file_count": existing_count,
+            "existing_total_size": _format_size(existing_total),
+            "existing_avg_size": _format_size(existing_avg),
+            "new_file_count": new_count,
+            "new_total_size": _format_size(new_stats["total_size"]),
+            "new_avg_size": _format_size(new_avg),
+        }
+        if quality:
+            duplicate_info.update(
+                {
+                    "quality_existing": quality.existing_score,
+                    "quality_new": quality.new_score,
+                    "recommended": quality.recommended,
+                    "existing_resolution": quality.existing_breakdown.get(
+                        "resolution", "?"
+                    ),
+                    "existing_video_codec": quality.existing_breakdown.get(
+                        "video_codec", "?"
+                    ),
+                    "existing_audio_codec": quality.existing_breakdown.get(
+                        "audio_codec", "?"
+                    ),
+                    "existing_video_bitrate": quality.existing_breakdown.get(
+                        "video_bitrate", "?"
+                    ),
+                    "existing_audio_bitrate": quality.existing_breakdown.get(
+                        "audio_bitrate", "?"
+                    ),
+                    "new_resolution": quality.new_breakdown.get("resolution", "?"),
+                    "new_video_codec": quality.new_breakdown.get("video_codec", "?"),
+                    "new_audio_codec": quality.new_breakdown.get("audio_codec", "?"),
+                    "new_video_bitrate": quality.new_breakdown.get(
+                        "video_bitrate", "?"
+                    ),
+                    "new_audio_bitrate": quality.new_breakdown.get(
+                        "audio_bitrate", "?"
+                    ),
+                }
+            )
+
+    return duplicate_info
+
+
+def _build_tree_data(transfers: list[dict], storage_dir: Path, video_dir: Path) -> dict:
+    """
+    Organise les transferts en arborescence pour le template.
+
+    Returns:
+        Dict avec 'movies' et 'series', chacun organisé hiérarchiquement.
+    """
+    group_stats = new_group_stats(transfers)
+
     movies = []
     series = []
 
@@ -496,67 +564,7 @@ def _build_tree_data(transfers: list[dict], storage_dir: Path, video_dir: Path) 
         source_size = source.stat().st_size if source and source.exists() else 0
 
         pending = t.get("pending")
-        # Infos doublon pour affichage dans le résumé
-        duplicate_match = t.get("duplicate_match")
-        duplicate_info = None
-        if t.get("has_duplicate") and duplicate_match:
-            quality = duplicate_match.quality
-            existing_count = len(duplicate_match.existing_files)
-            existing_total = sum(f.size_bytes for f in duplicate_match.existing_files)
-            existing_avg = existing_total // existing_count if existing_count else 0
-
-            gk = f"{t.get('title', '')}|{t.get('year')}"
-            new_stats = _new_group_stats.get(gk, {"count": 1, "total_size": 0})
-            new_count = new_stats["count"]
-            new_avg = new_stats["total_size"] // new_count if new_count else 0
-
-            duplicate_info = {
-                "existing_title": duplicate_match.existing_title,
-                "existing_dir": str(duplicate_match.existing_dir),
-                "similarity_reason": duplicate_match.similarity_reason,
-                "existing_file_count": existing_count,
-                "existing_total_size": _format_size(existing_total),
-                "existing_avg_size": _format_size(existing_avg),
-                "new_file_count": new_count,
-                "new_total_size": _format_size(new_stats["total_size"]),
-                "new_avg_size": _format_size(new_avg),
-            }
-            if quality:
-                duplicate_info.update(
-                    {
-                        "quality_existing": quality.existing_score,
-                        "quality_new": quality.new_score,
-                        "recommended": quality.recommended,
-                        "existing_resolution": quality.existing_breakdown.get(
-                            "resolution", "?"
-                        ),
-                        "existing_video_codec": quality.existing_breakdown.get(
-                            "video_codec", "?"
-                        ),
-                        "existing_audio_codec": quality.existing_breakdown.get(
-                            "audio_codec", "?"
-                        ),
-                        "existing_video_bitrate": quality.existing_breakdown.get(
-                            "video_bitrate", "?"
-                        ),
-                        "existing_audio_bitrate": quality.existing_breakdown.get(
-                            "audio_bitrate", "?"
-                        ),
-                        "new_resolution": quality.new_breakdown.get("resolution", "?"),
-                        "new_video_codec": quality.new_breakdown.get(
-                            "video_codec", "?"
-                        ),
-                        "new_audio_codec": quality.new_breakdown.get(
-                            "audio_codec", "?"
-                        ),
-                        "new_video_bitrate": quality.new_breakdown.get(
-                            "video_bitrate", "?"
-                        ),
-                        "new_audio_bitrate": quality.new_breakdown.get(
-                            "audio_bitrate", "?"
-                        ),
-                    }
-                )
+        duplicate_info = duplicate_info_for(t, group_stats)
 
         # Clé de groupe pour cascade série
         title = t.get("title", "")
@@ -1738,16 +1746,54 @@ async def transfer_progress_sse(request: Request):
     )
 
 
-def _drop_from_batch(request: Request, pending_ids: set[str]) -> None:
+def _drop_from_batch(app_state, pending_ids: set[str]) -> None:
     """Retire du batch préparé les éléments renvoyés en validation.
 
     La préparation n'écrit rien en base : il n'y a aucune fiche à défaire.
     """
-    transfers = getattr(request.app.state, "transfer_batch", None)
+    transfers = getattr(app_state, "transfer_batch", None)
     if transfers:
-        request.app.state.transfer_batch = [
+        app_state.transfer_batch = [
             t for t in transfers if t["pending"].id not in pending_ids
         ]
+
+
+def send_back_pending(app_state, validation_service, pending) -> set[str]:
+    """
+    Renvoie un fichier validé en arbitrage et le retire du lot préparé.
+
+    Pour une série : renvoie aussi tous les épisodes validés avec le même
+    candidat (cascade inverse de _auto_validate_series_episodes).
+
+    Returns:
+        Les identifiants renvoyés en arbitrage.
+    """
+    candidate_id = pending.selected_candidate_id
+    validation_service.reset_to_pending(pending)
+    sent_back_ids = {pending.id}
+    if candidate_id:
+        for other in validation_service.list_validated():
+            if other.id != pending.id and other.selected_candidate_id == candidate_id:
+                validation_service.reset_to_pending(other)
+                sent_back_ids.add(other.id)
+    _drop_from_batch(app_state, sent_back_ids)
+    return sent_back_ids
+
+
+def resolve_duplicate_in_batch(
+    transfers: list[dict], title: str, year: str, choice: str
+) -> int:
+    """Pose la résolution sur tous les doublons de même titre + année."""
+    resolved_count = 0
+    for t in transfers:
+        if (
+            t.get("has_duplicate")
+            and t.get("title", "") == title
+            and str(t.get("year", "") or "") == str(year or "")
+        ):
+            t["duplicate_resolution"] = choice
+            resolved_count += 1
+    return resolved_count
 
 
 @router.post("/send-back/{pending_id}", response_class=HTMLResponse)
@@ -1767,22 +1813,8 @@ async def send_back(request: Request, pending_id: str):
             status_code=404,
         )
 
-    candidate_id = pending.selected_candidate_id
-    validation_service.reset_to_pending(pending)
-    sent_back_ids = {pending_id}
-
-    # Cascade inverse pour les séries : renvoyer tous les épisodes
-    # ayant le même candidat TVDB (miroir de _auto_validate_series_episodes)
-    cascade_count = 0
-    if candidate_id:
-        validated_list = validation_service.list_validated()
-        for other in validated_list:
-            if other.id != pending_id and other.selected_candidate_id == candidate_id:
-                validation_service.reset_to_pending(other)
-                sent_back_ids.add(other.id)
-                cascade_count += 1
-
-    _drop_from_batch(request, sent_back_ids)
+    sent_back_ids = send_back_pending(request.app.state, validation_service, pending)
+    cascade_count = len(sent_back_ids) - 1
 
     if cascade_count > 0:
         msg = f"Fichier + {cascade_count} épisode(s) renvoyé(s) en validation."
@@ -1815,16 +1847,7 @@ async def resolve_duplicate(
             status_code=400,
         )
 
-    year_val = year if year else None
-    resolved_count = 0
-    for t in transfers:
-        if (
-            t.get("has_duplicate")
-            and t.get("title", "") == title
-            and str(t.get("year", "") or "") == str(year_val or "")
-        ):
-            t["duplicate_resolution"] = choice
-            resolved_count += 1
+    resolved_count = resolve_duplicate_in_batch(transfers, title, year, choice)
 
     if resolved_count == 0:
         return HTMLResponse(

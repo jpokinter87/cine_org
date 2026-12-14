@@ -14,6 +14,8 @@
     {% include "import/_footer.html" %}
 </div>
 
+{% include "transfer/_duplicate_dialog.html" %}
+
 <!-- Visionneuse d'affiche (cartes candidats) -->
 <div class="poster-lightbox" id="poster-lightbox" onclick="closeLightbox()">
     <img id="poster-lightbox-img" src="" alt="">
@@ -25,6 +27,14 @@ function openLightbox(src, alt) {
     img.src = src;
     img.alt = alt || '';
     document.getElementById('poster-lightbox').classList.add('active');
+}
+function resolveDuplicate(choice) {
+    // Appelée par le dialogue de comparaison partagé
+    hideDuplicateDialog();
+    htmx.ajax('POST', '/import/duplicate', {
+        target: '#import-main', swap: 'innerHTML',
+        values: {title: _dupCurrentTitle, year: _dupCurrentYear, choice: choice}
+    });
 }
 function closeLightbox() {
     document.getElementById('poster-lightbox').classList.remove('active');

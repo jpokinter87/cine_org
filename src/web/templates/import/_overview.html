@@ -25,9 +25,27 @@
     <section class="import-section">
         <h3 class="import-section-title heading-duplicate">{% with status = "duplicate" %}{% include "import/_dot.html" %}{% endwith %}Doublon</h3>
         {% for g in view.duplicates %}
+        {% set item = dup_entries[g.label] %}
+        {% set d = item.duplicate %}
         <article class="import-card">
-            <strong>{{ g.label }}{% if g.items | length > 1 %} · {{ g.items | length }} ép.{% endif %}</strong>
-            <span class="import-muted">Déjà présent dans la bibliothèque</span>
+            <div class="import-card-text">
+                <strong>{{ g.label }}{% if g.items | length > 1 %} · {{ g.items | length }} ép.{% endif %}</strong>
+                <span class="import-muted">
+                    {% if d and d.quality_existing is defined %}Existant {{ d.existing_resolution }} {{ d.existing_video_codec }} ({{ d.quality_existing | round | int }}) · nouveau {{ d.new_resolution }} {{ d.new_video_codec }} ({{ d.quality_new | round | int }}){% elif d %}Déjà présent : « {{ d.existing_title }} »{% else %}Déjà présent dans la bibliothèque{% endif %}
+                </span>
+            </div>
+            {% if d and d.recommended in ("new", "old") %}
+            <form hx-post="/import/duplicate" hx-target="#import-main" hx-swap="innerHTML">
+                <input type="hidden" name="title" value="{{ item.title }}">
+                <input type="hidden" name="year" value="{{ item.year or '' }}">
+                <input type="hidden" name="choice" value="{{ 'keep_new' if d.recommended == 'new' else 'keep_old' }}">
+                <button type="submit" class="action-btn import-btn-recommended">{{ "Garder le nouveau" if d.recommended == "new" else "Garder l'ancien" }} ★</button>
+            </form>
+            {% endif %}
+            {% if d %}
+            <button type="button" class="action-btn action-secondary" onclick="showDuplicateDialog(this)"
+                {% include "transfer/_dup_data_attrs.html" %}>Comparer…</button>
+            {% endif %}
         </article>
         {% endfor %}
     </section>
@@ -42,6 +60,11 @@
                 <strong class="import-ready-label">{{ g.label }}{% if g.items | length > 1 %} · {{ g.items | length }} ép.{% endif %}</strong>
                 <span class="import-path">{{ g.items[0].destination }}</span>
                 <span class="import-score">{{ g.items[0].score | round | int }} %</span>
+                {% set res = g.items[0].transfer.get("duplicate_resolution") %}
+                {% if res %}<span class="import-muted">doublon : {{ {"keep_old": "garder l'ancien", "keep_old_trash": "garder l'ancien + corbeille", "keep_new": "garder le nouveau", "keep_both": "garder les deux", "skip": "passer"}.get(res, res) }}</span>{% endif %}
+                <button type="button" class="action-btn action-secondary import-btn-change"
+                        hx-post="/import/item/{{ g.items[0].pending_id }}/change" hx-target="#import-main" hx-swap="innerHTML"
+                        title="Renvoyer en arbitrage{% if g.items | length > 1 %} (toute la série){% endif %}">Changer</button>
             </div>
             {% endfor %}
         </div>

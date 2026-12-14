@@ -11193,7 +11193,29 @@ details[open] > .maint-issue-toggle::before {
     gap: 0.875rem;
 }
 
-.import-card > strong { flex: 1 1 280px; min-width: 0; }
+.import-card > strong,
+.import-card-text {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.import-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.import-btn-recommended {
+    min-height: 44px;
+    background: var(--accent-emerald);
+    color: var(--on-accent);
+    font-weight: 600;
+}
+
+.import-btn-change {
+    min-height: 40px;
+    padding: 0.5rem 0.875rem;
+}
 
 .import-ready-table {
     background: var(--bg-card);
