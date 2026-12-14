@@ -73,6 +73,7 @@ def test_valide_dans_le_lot_sans_doublon_est_pret():
     assert items[0].status == "ready"
     assert items[0].destination == "Films/Animation/Z"
     assert items[0].score == 97.0
+    assert [g.label for g in view.ready] == ["Zootopie 2 (2025)"]
     assert view.ready_transfers == [t]
 
 

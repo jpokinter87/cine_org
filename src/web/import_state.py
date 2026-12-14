@@ -90,13 +90,20 @@ def _season(filename: str) -> Optional[int]:
 
 
 def _label(
-    title: str, year: Optional[int], season: Optional[int], filename: str
+    title: str,
+    year: Optional[int],
+    season: Optional[int],
+    filename: str,
+    identified: bool = False,
 ) -> str:
-    """Libellé de groupe : « Titre (année) · Saison N » pour un épisode."""
-    if season is None or not title:
+    """
+    Libellé de groupe : « Titre (année) · Saison N » pour un épisode,
+    « Titre (année) » pour un film identifié, sinon le nom du fichier.
+    """
+    if not title or (season is None and not identified):
         return filename
     name = f"{title} ({year})" if year else title
-    return f"{name} · Saison {season}"
+    return name if season is None else f"{name} · Saison {season}"
 
 
 def _group(entries: list[tuple[str, ImportItem]]) -> list[ImportGroup]:
@@ -179,8 +186,11 @@ def build_import_view(
             new_filename=t.get("new_filename", ""),
             transfer=t,
         )
-        season = t.get("season_num") if t.get("is_series") else None
-        label = _label(item.title, item.year, season, fn)
+        if t.get("is_series"):
+            label = _label(item.title, item.year, t.get("season_num"), fn)
+        else:
+            # Film identifié : on l'affiche par son titre, plus par son nom brut
+            label = _label(item.title, item.year, None, fn, identified=True)
         if unresolved:
             duplicates.append((label, item))
         else:

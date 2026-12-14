@@ -1,0 +1,58 @@
+{% set f = active_filter %}
+<aside id="import-sidebar" class="import-sidebar"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <div class="import-sidebar-head">
+        <h1 class="import-title">Import</h1>
+        <span class="import-scan-info">
+            {% if last_scan %}Dernier scan · {{ last_scan.scanned }} fichier{{ 's' if last_scan.scanned != 1 }}{% else %}Aucun scan depuis le démarrage{% endif %}
+        </span>
+        <div class="import-filters" role="group" aria-label="Filtrer les fichiers">
+            {% for key, label, n in [
+                ("all", "Tout", counts.arbitrate + counts.duplicate + counts.ready),
+                ("arbitrate", "À arbitrer", counts.arbitrate),
+                ("duplicate", "Doublon", counts.duplicate),
+                ("ready", "Prêts", counts.ready),
+            ] %}
+            <button type="button" class="import-filter filter-{{ key }}{% if f == key %} active{% endif %}"
+                    aria-pressed="{{ 'true' if f == key else 'false' }}"
+                    hx-get="/import/sidebar?filter={{ key }}" hx-target="#import-sidebar" hx-swap="outerHTML">
+                {{ label }} · {{ n }}
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+
+    <a class="import-overview-link" href="/import"
+       hx-get="/import/overview?filter={{ f }}" hx-target="#import-main" hx-swap="innerHTML">
+        <strong>Vue d'ensemble</strong>
+        <span>{{ counts.arbitrate + counts.duplicate + counts.ready + counts.preparing }}</span>
+    </a>
+
+    <div class="import-list">
+        {% for status, key, title, groups in [
+            ("arbitrate", "arbitrate", "À arbitrer", view.to_arbitrate),
+            ("duplicate", "duplicate", "Doublon", view.duplicates),
+            ("ready", "ready", "Prêts", view.ready),
+            ("preparing", "all", "En préparation", view.preparing),
+        ] %}
+        {% if groups and (f == "all" or f == key) %}
+        <span class="import-list-heading heading-{{ status }}">{{ title }} · {{ counts[status] }}</span>
+        {% for g in groups %}
+        <div class="import-list-item">
+            {% include "import/_dot.html" %}
+            <span class="import-list-text">
+                <strong>{{ g.label }}{% if g.items | length > 1 %} ({{ g.items | length }} ép.){% endif %}</strong>
+                {% if status == "arbitrate" %}<span class="import-list-sub">meilleur {{ g.items[0].score | round | int }} %</span>{% endif %}
+            </span>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endfor %}
+    </div>
+
+    {% if view.downloading %}
+    <div class="import-downloading">
+        <strong>En cours de téléchargement · {{ view.downloading | length }}</strong>
+        {% for line in view.downloading %}<span>{{ line }}</span>{% endfor %}
+    </div>
+    {% endif %}
+</aside>

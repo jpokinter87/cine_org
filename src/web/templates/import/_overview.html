@@ -1,0 +1,59 @@
+<div class="import-overview"
+     {% if preparing %}hx-get="/import/overview?filter={{ active_filter }}" hx-trigger="every 1s" hx-target="#import-main" hx-swap="innerHTML"{% endif %}>
+    <h2 class="import-heading">Vue d'ensemble</h2>
+
+    {% if not (counts.arbitrate or counts.duplicate or counts.ready or counts.preparing) %}
+    <div class="empty-state">
+        <h3 class="empty-title">Rien à importer</h3>
+        <p class="empty-text">Aucun fichier en attente. Lance un scan pour chercher de nouveaux téléchargements.</p>
+    </div>
+    {% endif %}
+
+    {% if view.to_arbitrate %}
+    <div class="import-banner">
+        <span class="import-banner-text">
+            {% with status = "arbitrate" %}{% include "import/_dot.html" %}{% endwith %}
+            <span><strong>{{ counts.arbitrate }} fichier{{ "s attendent" if counts.arbitrate > 1 else " attend" }} ton choix</strong>
+            · {{ view.to_arbitrate[:3] | map(attribute='label') | join(", ") }}{% if view.to_arbitrate | length > 3 %}…{% endif %}</span>
+        </span>
+    </div>
+    {% endif %}
+
+    {% if view.duplicates %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-duplicate">{% with status = "duplicate" %}{% include "import/_dot.html" %}{% endwith %}Doublon</h3>
+        {% for g in view.duplicates %}
+        <article class="import-card">
+            <strong>{{ g.label }}{% if g.items | length > 1 %} · {{ g.items | length }} ép.{% endif %}</strong>
+            <span class="import-muted">Déjà présent dans la bibliothèque</span>
+        </article>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if view.ready %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-ready">{% with status = "ready" %}{% include "import/_dot.html" %}{% endwith %}Prêts · où ils seront rangés</h3>
+        <div class="import-ready-table">
+            {% for g in view.ready %}
+            <div class="import-ready-row">
+                <strong class="import-ready-label">{{ g.label }}{% if g.items | length > 1 %} · {{ g.items | length }} ép.{% endif %}</strong>
+                <span class="import-path">{{ g.items[0].destination }}</span>
+                <span class="import-score">{{ g.items[0].score | round | int }} %</span>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if view.preparing %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-preparing"><span class="spinner import-spinner" aria-hidden="true"></span>En préparation</h3>
+        <p class="import-muted">{{ view.preparing | map(attribute='label') | join(", ") }}</p>
+    </section>
+    {% endif %}
+</div>
+{% if oob %}
+{% include "import/_sidebar.html" %}
+{% include "import/_footer.html" %}
+{% endif %}

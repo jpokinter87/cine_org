@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}Import — CineOrg{% endblock %}
+{% block nav_import %}active{% endblock %}
+
+{% block content %}
+<div class="import-page">
+    <div class="import-layout">
+        {% include "import/_sidebar.html" %}
+        <section id="import-main" class="import-main" aria-live="polite">
+            {% include "import/_overview.html" %}
+        </section>
+    </div>
+    {% include "import/_footer.html" %}
+</div>
+{% endblock %}

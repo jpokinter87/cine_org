@@ -17,6 +17,7 @@ from ..container import Container
 from ..services.share.monitor import share_monitor_loop
 from .routes.config import router as config_router
 from .routes.home import router as home_router
+from .routes.import_ import router as import_router
 from .routes.maintenance import router as maintenance_router
 from .routes.library import router as library_router
 from .routes.duplicates import router as duplicates_router
@@ -73,6 +74,7 @@ app.mount("/static", StaticFiles(directory=_WEB_DIR / "static"), name="static")
 
 # Routes
 app.include_router(home_router)
+app.include_router(import_router)
 app.include_router(validation_router)
 app.include_router(workflow_router)
 app.include_router(library_router)
