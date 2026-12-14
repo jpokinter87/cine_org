@@ -52,7 +52,9 @@ class WorkflowProgress:
         # Résultats finaux
         self.scanned: int = 0
         self.undersized_ignored: int = 0
-        self.orphans_cleaned: int = 0
+        # Scan incrémental : entrées de la file conservées / retirées
+        self.kept: int = 0
+        self.removed: int = 0
         self.auto_validated: int = 0
         self.pending_remaining: int = 0
         # Noms de fichiers par catégorie (pour tooltips)
@@ -96,25 +98,9 @@ async def _run_web_workflow(
         pending_repo = container.pending_validation_repository()
         video_file_repo = container.video_file_repository()
 
-        # ── Étape 1/4 : Réinitialisation de la base ──
-        progress.step = "Nettoyage"
-        progress.step_number = 1
-        progress.message = "Suppression des traitements précédents…"
-
-        # Suppression batch (un seul commit au lieu d'un par entrée)
-        session = pending_repo._session
-        count = len(session.exec(select(PendingValidationModel)).all())
-        if count > 0:
-            session.exec(delete(PendingValidationModel))
-            session.exec(delete(VideoFileModel))
-            session.commit()
-            progress.orphans_cleaned = count
-            progress.message = f"{count} enregistrement(s) précédent(s) supprimé(s)"
-        await asyncio.sleep(0.1)
-
-        # ── Étape 2/4 : Scan des téléchargements ──
+        # ── Étape 1/4 : Scan des téléchargements ──
         progress.step = "Scan"
-        progress.step_number = 2
+        progress.step_number = 1
         progress.message = "Scan des téléchargements…"
         await asyncio.sleep(0.1)
 
@@ -142,14 +128,24 @@ async def _run_web_workflow(
             f"{path.name} — {reason}" for path, reason in scanner.incomplete_files
         ]
 
+        # ── Étape 2/4 : Comparaison avec la file ──
+        # La file n'est plus vidée : un fichier déjà en file garde son statut
+        # et le choix fait (même non rangé) ; seuls les nouveaux sont analysés.
+        progress.step = "Comparaison"
+        progress.step_number = 2
+        progress.message = "Comparaison avec la file d'attente…"
+        existing = (
+            validation_service.list_pending() + validation_service.list_validated()
+        )
+        kept, scan_results = _split_queue(
+            existing, scan_results, prune=scan_media_type is None
+        )
+        if scan_media_type is None:
+            progress.removed = _prune_queue(pending_repo._session, kept)
+        progress.kept = len(kept)
+
         progress.total = len(scan_results)
-
-        if not scan_results:
-            progress.message = "Aucun fichier à traiter."
-            progress.complete = True
-            return
-
-        progress.message = f"{len(scan_results)} fichier(s) trouvé(s)"
+        progress.message = f"{len(scan_results)} nouveau(x) fichier(s)"
         await asyncio.sleep(0.2)
 
         # ── Étape 3/4 : Matching avec les APIs ──
@@ -203,9 +199,15 @@ async def _run_web_workflow(
         progress.step_number = 4
         progress.message = "Auto-validation en cours…"
 
+        # Homonymes et décalages de saison : évalués sur toute la file en
+        # attente (anciens compris) ; validation automatique des seuls nouveaux.
         pending_list = validation_service.list_pending()
+        new_vf_ids = set(created_video_file_ids)
+        new_pendings = [
+            p for p in pending_list if p.video_file and p.video_file.id in new_vf_ids
+        ]
         progress.current = 0
-        progress.total = len(pending_list)
+        progress.total = len(new_pendings)
 
         # Fichiers d'un même titre dont l'auto-validation éclaterait la série
         # sur deux fiches homonymes : laissés en validation manuelle.
@@ -231,7 +233,7 @@ async def _run_web_workflow(
         manual_only = ambiguous_ids | set(season_remaps)
 
         auto_count = 0
-        for i, pend in enumerate(pending_list):
+        for i, pend in enumerate(new_pendings):
             progress.current = i + 1
             progress.filename = pend.video_file.filename if pend.video_file else ""
 
@@ -248,11 +250,13 @@ async def _run_web_workflow(
 
         progress.auto_validated = auto_count
 
-        # Compter les pending restants (PENDING uniquement, pas VALIDATED)
+        # Nouveaux fichiers restés à arbitrer (PENDING uniquement)
         remaining = [
             p
             for p in validation_service.list_pending()
             if p.validation_status == ValidationStatus.PENDING
+            and p.video_file
+            and p.video_file.id in new_vf_ids
         ]
         progress.pending_remaining = len(remaining)
         progress.pending_files = [
@@ -289,6 +293,52 @@ async def _run_web_workflow(
         logger.exception("Erreur lors du workflow web: %s", e)
         progress.error = str(e)
         progress.complete = True
+
+
+def _split_queue(existing: list, scan_results: list, prune: bool) -> tuple[list, list]:
+    """
+    Compare la file d'attente au résultat du scan, par chemin de fichier.
+
+    Args:
+        existing: Entrées PENDING et VALIDATED de la file.
+        scan_results: Fichiers trouvés par le scan.
+        prune: True pour un scan complet : une entrée dont le fichier n'a pas
+            été trouvé n'est pas conservée. False (scan filtré) : tout est
+            conservé, le scan ne voyant pas les fichiers de l'autre type.
+
+    Returns:
+        (entrées conservées, résultats de scan nouveaux à analyser)
+    """
+    scanned = {str(r.video_file.path) for r in scan_results}
+    kept = [
+        p
+        for p in existing
+        if p.video_file and (not prune or str(p.video_file.path) in scanned)
+    ]
+    kept_paths = {str(p.video_file.path) for p in kept}
+    new_results = [r for r in scan_results if str(r.video_file.path) not in kept_paths]
+    return kept, new_results
+
+
+def _prune_queue(session, kept: list) -> int:
+    """
+    Retire de la file tout ce qui n'est pas conservé (fichiers disparus,
+    fichiers ignorés, qui seront réanalysés s'ils sont encore là).
+
+    Returns:
+        Nombre d'entrées retirées.
+    """
+    kept_ids = [int(p.id) for p in kept]
+    kept_vf_ids = [int(p.video_file.id) for p in kept if p.video_file.id]
+    stale = session.exec(
+        select(PendingValidationModel).where(PendingValidationModel.id.not_in(kept_ids))
+    ).all()
+    session.exec(
+        delete(PendingValidationModel).where(PendingValidationModel.id.not_in(kept_ids))
+    )
+    session.exec(delete(VideoFileModel).where(VideoFileModel.id.not_in(kept_vf_ids)))
+    session.commit()
+    return len(stale)
 
 
 # ═══════════════════════════════════════
@@ -365,7 +415,8 @@ async def workflow_progress_sse(request: Request):
                     "auto_validated": progress.auto_validated,
                     "pending_remaining": progress.pending_remaining,
                     "undersized_ignored": progress.undersized_ignored,
-                    "orphans_cleaned": progress.orphans_cleaned,
+                    "kept": progress.kept,
+                    "removed": progress.removed,
                     "scanned_files": progress.scanned_files,
                     "auto_validated_files": progress.auto_validated_files,
                     "pending_files": progress.pending_files,

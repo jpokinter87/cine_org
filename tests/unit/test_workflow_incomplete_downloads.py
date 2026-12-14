@@ -1,7 +1,7 @@
 """Les téléchargements inachevés écartés au scan remontent dans les résultats web."""
 
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -17,6 +17,11 @@ async def test_incomplete_files_reach_progress():
     scanner.incomplete_files = [(Path("/dl/Séries/Show.S01E01.mkv"), "Deluge : 63 %")]
     container = MagicMock()
     container.scanner_service.return_value = scanner
+    service = container.validation_service.return_value
+    service.list_pending.return_value = []
+    service.list_validated.return_value = []
+    service.collect_ambiguous_ids.return_value = set()
+    service.collect_season_remap_ids = AsyncMock(return_value={})
 
     progress = WorkflowProgress()
     await _run_web_workflow(container, "all", progress)

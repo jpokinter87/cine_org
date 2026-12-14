@@ -1,3 +1,9 @@
+## v2.31.0 (2026-12-14)
+
+### Feat
+
+- **import**: Rescanner garde les choix pas encore rangés
+
 ## v2.30.0 (2026-12-14)
 
 ### Feat
