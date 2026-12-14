@@ -24,7 +24,11 @@ from sqlmodel import Session, select
 
 from src.core.entities.media import Episode, Series
 from src.core.ports.parser import IMediaInfoExtractor
-from src.infrastructure.persistence.models import EpisodeModel, SeriesModel
+from src.infrastructure.persistence.models import (
+    EpisodeModel,
+    HardlinkModel,
+    SeriesModel,
+)
 from src.services.renamer import generate_series_filename, sanitize_for_filesystem
 
 
@@ -42,6 +46,9 @@ class EpisodeRenameOutcome:
     old_name: Optional[str] = None
     new_name: Optional[str] = None
     reason: Optional[str] = None
+
+
+_SEASON_RE = re.compile(r"^(?:saison|season)\s*\d+", re.IGNORECASE)
 
 
 def _series_folder_name(series: SeriesModel) -> str:
@@ -115,10 +122,11 @@ class SeriesRenamer:
         if not episodes:
             return []
 
-        folder_moves = self._move_series_folders(series, episodes, dry_run)
+        renamed, merged = self._move_series_folders(series, episodes, dry_run)
 
         return [
-            self._rename_episode(series, ep, folder_moves, dry_run) for ep in episodes
+            self._rename_episode(series, ep, renamed, merged, dry_run)
+            for ep in episodes
         ]
 
     def _move_series_folders(
@@ -126,17 +134,19 @@ class SeriesRenamer:
         series: SeriesModel,
         episodes: list[EpisodeModel],
         dry_run: bool,
-    ) -> dict[Path, Path]:
+    ) -> tuple[dict[Path, Path], dict[Path, Path]]:
         """
-        Renomme les dossiers de série (storage/ et video/) et retourne la
-        correspondance ancien → nouveau chemin.
+        Renomme les dossiers de série (storage/ et video/).
 
-        En dry-run la correspondance est calculée sans rien déplacer.
-        Un dossier dont la cible existe déjà est laissé en place : les fichiers
-        seront simplement renommés à l'intérieur.
+        Retourne deux correspondances ancien → nouveau chemin :
+        - ``renamed`` : dossiers renommés d'un bloc (rien à déplacer ensuite) ;
+        - ``merged`` : dossiers dont la cible existe déjà. Ils restent en place
+          et leurs épisodes y seront reversés un par un, puis le dossier vidé
+          est retiré (cas « The Killing (2007) (2007) »).
+
+        En dry-run les correspondances sont calculées sans rien déplacer.
         """
         wanted = _series_folder_name(series)
-        season_re = re.compile(r"^(?:saison|season)\s*\d+", re.IGNORECASE)
         structural_names = {
             "tv",
             "animation",
@@ -155,7 +165,7 @@ class SeriesRenamer:
                 if raw:
                     # .../<Série>/<Saison XX>/<fichier>
                     season_dir = Path(raw).parent
-                    if not season_re.match(season_dir.name):
+                    if not _SEASON_RE.match(season_dir.name):
                         continue
                     series_dir = season_dir.parent
                     if series_dir.name.lower() in structural_names or range_re.match(
@@ -164,15 +174,15 @@ class SeriesRenamer:
                         continue
                     candidates.add(series_dir)
 
-        moves: dict[Path, Path] = {}
+        renamed: dict[Path, Path] = {}
+        merged: dict[Path, Path] = {}
         for old_dir in candidates:
             if old_dir.name == wanted:
                 continue
             new_dir = old_dir.with_name(wanted)
             if new_dir.exists():
-                logger.warning(
-                    "Dossier de série non renommé, la cible existe déjà : {}", new_dir
-                )
+                logger.info("Épisodes reversés dans le dossier existant : {}", new_dir)
+                merged[old_dir] = new_dir
                 continue
             if not dry_run:
                 if not old_dir.is_dir():
@@ -183,9 +193,9 @@ class SeriesRenamer:
                     logger.error("Renommage du dossier {} impossible : {}", old_dir, e)
                     continue
                 logger.info("Dossier série renommé : {} → {}", old_dir.name, wanted)
-            moves[old_dir] = new_dir
+            renamed[old_dir] = new_dir
 
-        return moves
+        return renamed, merged
 
     def _relocate(
         self,
@@ -198,7 +208,10 @@ class SeriesRenamer:
 
         ``season_folder`` force le dossier de saison canonique : un épisode
         dont le numéro de saison a été corrigé en base change de dossier.
+        Un épisode rangé à plat (sans dossier de saison) reste dans son dossier.
         """
+        if not _SEASON_RE.match(path.parent.name):
+            return path
         series_dir = path.parent.parent
         new_dir = moves.get(series_dir, series_dir)
         return new_dir / (season_folder or path.parent.name) / path.name
@@ -216,7 +229,8 @@ class SeriesRenamer:
         self,
         series: SeriesModel,
         episode: EpisodeModel,
-        moves: dict[Path, Path],
+        renamed: dict[Path, Path],
+        merged: dict[Path, Path],
         dry_run: bool,
     ) -> EpisodeRenameOutcome:
         """Renomme le fichier storage et recrée le symlink d'un épisode."""
@@ -224,7 +238,8 @@ class SeriesRenamer:
         season_folder = f"Saison {episode.season_number:02d}"
         # En dry-run les dossiers n'ont pas bougé : le fichier est encore à
         # son emplacement d'origine, seule la destination finale est calculée.
-        current = original if dry_run else self._relocate(original, moves)
+        current = original if dry_run else self._relocate(original, renamed)
+        targets = {**renamed, **merged}
         if not current.exists():
             return EpisodeRenameOutcome(
                 episode_id=episode.id,
@@ -245,16 +260,16 @@ class SeriesRenamer:
             media_info,
             current.suffix,
         )
-        final = self._relocate(original, moves, season_folder).with_name(new_name)
+        final = self._relocate(original, targets, season_folder).with_name(new_name)
 
         original_symlink = Path(episode.symlink_path) if episode.symlink_path else None
         current_symlink = (
-            self._relocate(original_symlink, moves)
+            self._relocate(original_symlink, renamed)
             if original_symlink is not None
             else None
         )
         final_symlink = (
-            self._relocate(original_symlink, moves, season_folder).with_name(new_name)
+            self._relocate(original_symlink, targets, season_folder).with_name(new_name)
             if original_symlink is not None
             else None
         )
@@ -305,10 +320,17 @@ class SeriesRenamer:
                 episode.symlink_path = str(final_symlink)
             episode.file_path = str(final)
             self._session.add(episode)
+            for hardlink in self._session.exec(
+                select(HardlinkModel).where(HardlinkModel.storage_path == str(original))
+            ).all():
+                hardlink.storage_path = str(final)
+                self._session.add(hardlink)
             self._session.commit()
-            self._prune_empty_dir(current.parent)
-            if current_symlink is not None:
-                self._prune_empty_dir(current_symlink.parent)
+            for left in (current, current_symlink):
+                if left is not None:
+                    self._prune_empty_dir(left.parent)
+                    if left.parent.parent in merged:
+                        self._prune_empty_dir(left.parent.parent)
         except OSError as e:
             self._session.rollback()
             logger.error("Renommage échoué pour l'épisode {} : {}", episode.id, e)
