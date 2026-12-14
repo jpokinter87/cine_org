@@ -11,11 +11,16 @@ class TorrentClientUnavailable(Exception):
 
 @dataclass(frozen=True)
 class TorrentInfo:
-    """Torrent chargé dans le client, avec les chemins absolus de ses fichiers."""
+    """Torrent chargé dans le client, avec les chemins absolus de ses fichiers.
+
+    ``file_progress`` donne l'avancement de chaque fichier (0.0 à 1.0), dans
+    l'ordre de ``files`` ; vide si le client ne le fournit pas.
+    """
 
     id: str
     name: str
     files: tuple[Path, ...]
+    file_progress: tuple[float, ...] = ()
 
 
 class ITorrentClient(ABC):

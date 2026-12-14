@@ -35,6 +35,7 @@ from .services.cleanup import CleanupService
 from .services.integrity import IntegrityChecker
 from .services.repair import RepairService
 from .services.matcher import MatcherService
+from .services.download_guard import DownloadGuard
 from .services.scanner import ScannerService
 from .services.renamer import RenamerService
 from .services.organizer import OrganizerService
@@ -78,13 +79,18 @@ class Container(containers.DeclarativeContainer):
     filename_parser = providers.Singleton(GuessitFilenameParser)
     media_info_extractor = providers.Singleton(MediaInfoExtractor)
 
+    # Client BitTorrent (Deluge) : None si CINEORG_DELUGE_* non renseignés
+    torrent_client = providers.Factory(build_torrent_client, settings=config)
+
     # Services
+    # Un scanner (donc un garde-fou, donc une requête Deluge) par scan
     scanner_service = providers.Factory(
         ScannerService,
         file_system=file_system,
         filename_parser=filename_parser,
         media_info_extractor=media_info_extractor,
         settings=config,
+        download_guard=providers.Factory(DownloadGuard, torrent_client=torrent_client),
     )
 
     # Repositories - Factory pour nouvelle instance avec session fraiche
@@ -212,9 +218,6 @@ class Container(containers.DeclarativeContainer):
     # Service de sandbox - Factory car dépend des paths de configuration
     # Note: sandbox_dir, storage_dir, downloads_dir passés via config
     sandbox_service = providers.Factory(SandboxService)
-
-    # Client BitTorrent (Deluge) : None si CINEORG_DELUGE_* non renseignés
-    torrent_client = providers.Factory(build_torrent_client, settings=config)
 
     # Service de hardlinks seeding - purge et rotation
     hardlink_service = providers.Factory(

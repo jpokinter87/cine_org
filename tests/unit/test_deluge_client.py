@@ -14,7 +14,7 @@ def _client(rpc: MagicMock) -> DelugeTorrentClient:
 
 
 def test_list_torrents_builds_absolute_paths():
-    """save_path + files[i].path donnent les chemins absolus des fichiers."""
+    """save_path + files[i].path donnent les chemins absolus, avec la progression."""
     rpc = MagicMock()
     rpc.call.return_value = {
         "abc": {
@@ -24,6 +24,7 @@ def test_list_torrents_builds_absolute_paths():
                 {"path": "Show.S01/Show.S01E01.mkv"},
                 {"path": "Show.S01/Show.S01.nfo"},
             ],
+            "file_progress": [0.63, 1.0],
         }
     }
 
@@ -37,11 +38,12 @@ def test_list_torrents_builds_absolute_paths():
                 Path("/media/NAS64/temp/Séries/Show.S01/Show.S01E01.mkv"),
                 Path("/media/NAS64/temp/Séries/Show.S01/Show.S01.nfo"),
             ),
+            file_progress=(0.63, 1.0),
         )
     ]
     rpc.connect.assert_called_once()
     rpc.call.assert_called_once_with(
-        "core.get_torrents_status", {}, ["name", "save_path", "files"]
+        "core.get_torrents_status", {}, ["name", "save_path", "files", "file_progress"]
     )
 
 

@@ -16,7 +16,7 @@ fichiers modifiés. Une PR par partie, `cz bump` à chaque PR.
    → vérifier : test adaptateur avec RPC simulé (progression lue, chemins « Séries »).
 
 2. **Sondage du contenu** (`src/services/download_guard.py`, fonction pure) — TDD
-   - `probe_file(path, samples=200, block=64 Kio) -> (ratio_nuls, entete_ok)`.
+   - `probe_file(path, samples=64, block=64 Kio) -> (ratio_nuls, entete_ok)`.
    - Tests sur `tmp_path` : fichier complet (aléatoire, en-tête EBML) → passe ; fichier
      préalloué (zéros, en-tête présent) → ratio ≈ 1 ; fichier < samples × block → lecture
      intégrale par blocs ; `.mp4` → pas de contrôle d'en-tête.
@@ -77,7 +77,7 @@ fichiers modifiés. Une PR par partie, `cz bump` à chaque PR.
 
 - **Chemins Deluge vs CineOrg** (accents, montage NAS) : normaliser ; si l'index Deluge ne
   reconnaît aucun fichier scanné, le repli sondage couvre quand même.
-- **Coût du sondage sur NAS** : ~13 Mo par nouveau fichier ; borné aux `nlink == 1`.
+- **Coût du sondage sur NAS** : ~2 s par nouveau fichier hors Deluge ; borné aux `nlink == 1`.
 - **Faux positif du sondage** (fichier légitime très creux) : seuil 5 % très au-dessus d'un MKV
   réel ; le motif affiché permet à l'utilisateur de comprendre et d'agir.
 - **Étape A, sessions** : l'enregistrement se fait après le déplacement, hors de la boucle de

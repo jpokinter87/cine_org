@@ -41,15 +41,16 @@ Trois PR successives, chacune livrable seule :
    fichier** est < 100 % est écarté du scan. Une seule requête RPC par scan
    (`core.get_torrents_status` avec `files`, `save_path`, `file_progress`).
 2. **Repli : sondage du contenu**, quand Deluge est injoignable / non configuré, ou quand le
-   fichier n'appartient à aucun torrent (copie manuelle). Lecture d'environ 200 positions
-   réparties × 64 Kio ; le fichier est écarté si **plus de 5 %** des blocs lus sont entièrement
+   fichier n'appartient à aucun torrent (copie manuelle). Lecture de 64 positions
+   réparties × 64 Kio (200 mesurées à 4-17 s par fichier sur le NAS, 64 à ~2 s, sans faux
+   positif sur 16 fichiers réels) ; le fichier est écarté si **plus de 5 %** des blocs lus sont entièrement
    nuls, ou si un `.mkv` ne commence pas par l'en-tête EBML `1a45dfa3`.
 3. **Pas d'écart silencieux.** Les fichiers écartés sont listés dans les résultats du workflow
    (web et CLI) : « En cours de téléchargement (N) », avec le motif (« Deluge : 63 % »,
    « 41 % de blocs vides », « en-tête MKV absent »). Ils ne sont pas marqués : le scan suivant
    les reprend dès qu'ils sont complets.
 4. **Périmètre.** Seuls les fichiers déjà retenus par le scan (vidéo, `nlink == 1`, non
-   ignorés) sont contrôlés : le coût (~13 Mo lus par fichier) reste borné aux nouveautés.
+   ignorés) sont contrôlés : le coût (~4 Mo lus, ~2 s par fichier) reste borné aux nouveautés.
    S'applique à `scan_downloads` et à `scan_undersized_files`.
 5. Comparaison de chemins Deluge / CineOrg sur chemins normalisés (`os.path.normpath`), testée
    avec « Séries ».

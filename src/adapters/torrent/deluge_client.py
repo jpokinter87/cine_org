@@ -50,13 +50,16 @@ class DelugeTorrentClient(ITorrentClient):
 
     def list_torrents(self) -> list[TorrentInfo]:
         status = self._call(
-            "core.get_torrents_status", {}, ["name", "save_path", "files"]
+            "core.get_torrents_status",
+            {},
+            ["name", "save_path", "files", "file_progress"],
         )
         return [
             TorrentInfo(
                 id=torrent_id,
                 name=t["name"],
                 files=tuple(Path(t["save_path"]) / f["path"] for f in t["files"]),
+                file_progress=tuple(t.get("file_progress") or ()),
             )
             for torrent_id, t in status.items()
         ]

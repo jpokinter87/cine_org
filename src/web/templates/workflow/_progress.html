@@ -167,6 +167,13 @@
                 tooltipHtml(d.undersized_files) + '</div>';
         }
 
+        if (d.incomplete_files && d.incomplete_files.length > 0) {
+            html += '<div class="result-item result-pending result-has-tooltip" role="button" tabindex="0" onclick="toggleResultTooltip(this)">' +
+                '<span class="result-value">' + d.incomplete_files.length + '</span>' +
+                '<span class="result-label">En cours de téléchargement</span>' +
+                tooltipHtml(d.incomplete_files) + '</div>';
+        }
+
         html += '</div>';
 
         if (d.pending_remaining > 0) {
