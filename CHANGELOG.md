@@ -1,3 +1,9 @@
+## v2.28.0 (2026-12-14)
+
+### Feat
+
+- **scan**: écarter les téléchargements inachevés
+
 ## v2.27.2 (2026-12-14)
 
 ### Fix
