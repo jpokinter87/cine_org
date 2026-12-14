@@ -186,13 +186,8 @@ async def _validate_batch_async(container) -> None:
 
     helper = TransferStepMixin()
     helper._container = container
-    helper._update_file_paths(transfers, results)
-
-    series_ids = {
-        t.get("series_id")
-        for t, r in zip(transfers, results)
-        if r.get("success") and t.get("series_id")
-    }
+    helper._console = console
+    series_ids = helper._update_file_paths(transfers, results)
     if series_ids:
         from src.services.completeness.recompute import (
             recompute_completeness_for_series,
