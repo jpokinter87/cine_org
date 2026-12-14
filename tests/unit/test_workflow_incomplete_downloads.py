@@ -26,12 +26,20 @@ async def test_incomplete_files_reach_progress():
     assert progress.incomplete_files == ["Show.S01E01.mkv — Deluge : 63 %"]
 
 
-def test_results_template_lists_incomplete_files():
+def test_import_sidebar_lists_incomplete_files():
+    """La colonne de l'écran Import liste les téléchargements inachevés du scan."""
+    from pathlib import Path
+
+    from src.web.import_state import build_import_view
+
     progress = WorkflowProgress()
     progress.complete = True
     progress.incomplete_files = ["Show.S01E01.mkv — Deluge : 63 %"]
+    view = build_import_view([], [], None, progress.incomplete_files, Path("/st"))
 
-    html = templates.get_template("workflow/_results.html").render(progress=progress)
+    html = templates.get_template("import/_sidebar.html").render(
+        view=view, counts=view.counts, active_filter="all", last_scan=progress
+    )
 
     assert "En cours de téléchargement" in html
     assert "Show.S01E01.mkv — Deluge : 63 %" in html

@@ -1,3 +1,23 @@
+## v2.30.0 (2026-12-14)
+
+### Feat
+
+- **import**: Rescanner depuis l'écran Import
+- **import**: ranger seulement les prêts, avec compte rendu
+- **import**: Changer un prêt et trancher les doublons
+- **import**: arbitrage d'un fichier dans l'écran Import
+- **import**: page /import (colonne, vue d'ensemble, barre du bas)
+- **import**: lot périmé et reconstruction en arrière-plan
+- **import**: modèle de l'écran Import (statuts et regroupements)
+
+### Fix
+
+- **import**: pas de reconstruction en boucle après un échec de préparation
+
+### Refactor
+
+- **web**: l'écran Import remplace Traitement, Validation et Transfert
+
 ## v2.29.0 (2026-12-14)
 
 ### Refactor

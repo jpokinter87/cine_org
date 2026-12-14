@@ -1,0 +1,60 @@
+{# Compte rendu du rangement (chargé à la fin du SSE de transfert). #}
+<div class="import-overview import-report">
+    <h2 class="import-heading">Compte rendu du rangement</h2>
+
+    {% if not progress %}
+    <p class="import-muted">Aucun rangement depuis le démarrage.</p>
+    {% else %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-ready">{% with status = "ready" %}{% include "import/_dot.html" %}{% endwith %}Rangés · {{ progress.transferred }}</h3>
+        {% if progress.transferred_details %}
+        <div class="import-ready-table">
+            {% for d in progress.transferred_details %}
+            <div class="import-ready-row">
+                <strong class="import-ready-label">{{ d.name }}</strong>
+                <span class="import-path">{{ d.storage }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </section>
+
+    {% if no_record_files %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-arbitrate">Rangés, fiche non créée · {{ no_record_files | length }}</h3>
+        <p class="import-muted">Le fichier est en place mais sa fiche n'a pas été enregistrée. Rattrapage : <code>uv run python -m src.main import</code> puis <code>enrich</code>.</p>
+        <ul class="import-report-list">{% for e in no_record_files %}<li>{{ e }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if progress.duplicate_files %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-preparing">Ignorés (doublons) · {{ progress.duplicate_files | length }}</h3>
+        <ul class="import-report-list">{% for f in progress.duplicate_files %}<li>{{ f }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    {% if error_files %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-duplicate">Erreurs · {{ error_files | length }}</h3>
+        <ul class="import-report-list">{% for e in error_files %}<li>{{ e }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% endif %}
+
+    {% if view.downloading %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-preparing">En cours de téléchargement · {{ view.downloading | length }}</h3>
+        <ul class="import-report-list">{% for line in view.downloading %}<li>{{ line }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    <div class="import-report-actions">
+        <a class="action-btn action-secondary" href="/library">Voir dans la bibliothèque</a>
+        <button type="button" class="action-btn action-primary" hx-get="/import/overview" hx-target="#import-main" hx-swap="innerHTML">Vue d'ensemble</button>
+    </div>
+</div>
+{% if oob %}
+{% include "import/_sidebar.html" %}
+{% include "import/_footer.html" %}
+{% endif %}

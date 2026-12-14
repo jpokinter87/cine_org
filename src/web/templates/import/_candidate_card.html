@@ -70,17 +70,18 @@
         <p class="candidate-no-details">Détails non disponibles (API indisponible)</p>
         {% endif %}
 
+        {# Le choix remplace la zone de droite (fichier suivant à arbitrer). #}
         <form class="candidate-validate-form"
-              hx-post="/validation/{{ pending.id if pending is defined else pending_id }}/validate"
-              hx-target="closest .candidate-card"
-              hx-swap="outerHTML">
+              hx-post="{{ choose_url }}"
+              hx-target="#import-main"
+              hx-swap="innerHTML">
             <input type="hidden" name="candidate_id" value="{{ item.candidate.id }}">
             <input type="hidden" name="source" value="{{ item.candidate.source }}">
             <input type="hidden" name="title" value="{{ item.candidate.title }}">
             <input type="hidden" name="year" value="{{ item.candidate.year or '' }}">
             <button type="submit" class="action-btn-validate">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
-                Valider ce candidat
+                Choisir{% if shortcut is defined and shortcut %} · {{ shortcut }}{% endif %}
             </button>
         </form>
     </div>

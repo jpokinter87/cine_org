@@ -1,0 +1,15 @@
+{% set n = counts.ready %}
+{% set waiting = [] %}
+{% if counts.arbitrate %}{% set _ = waiting.append(counts.arbitrate ~ " à arbitrer") %}{% endif %}
+{% if counts.duplicate %}{% set _ = waiting.append(counts.duplicate ~ " doublon" ~ ("s" if counts.duplicate > 1 else "")) %}{% endif %}
+{% set n_waiting = counts.arbitrate + counts.duplicate %}
+<footer id="import-footer" class="import-footer"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <span class="import-footer-text">
+        {% if n == 1 %}1 prêt sera rangé{% elif n %}{{ n }} prêts seront rangés{% else %}Aucun fichier prêt{% endif %}{% if waiting %} · {{ waiting | join(" et ") }} {{ "reste" if n_waiting == 1 else "restent" }} en attente{% endif %}
+    </span>
+    <button id="import-store-btn"{% if not n %} disabled{% endif %} type="button" class="action-btn action-primary import-store-btn"
+            hx-post="/import/store" hx-target="#import-main" hx-swap="innerHTML"
+            {% if n %}hx-confirm="Ranger {{ n }} fichier{{ 's' if n > 1 }} prêt{{ 's' if n > 1 }} dans la bibliothèque ?{% if n_waiting %} Les {{ n_waiting }} autres restent en attente.{% endif %}"{% endif %}>
+        {% if n == 1 %}Ranger le prêt{% elif n %}Ranger les {{ n }} prêts{% else %}Rien à ranger{% endif %}
+    </button>
+</footer>

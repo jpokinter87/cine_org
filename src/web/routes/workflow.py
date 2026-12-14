@@ -1,13 +1,15 @@
 """
-Routes du workflow de traitement des vidéos.
+Workflow de traitement des vidéos (scan → matching → auto-validation).
 
-Permet de lancer le workflow complet (scan → matching → auto-validation)
-depuis l'interface web avec suivi de progression en temps réel via SSE.
+Lancé depuis l'écran Import (« Rescanner »), avec suivi de progression en
+temps réel via SSE et actions sur les cas particuliers TVDB. L'ancienne page
+Traitement redirige vers /import.
 """
 
 import asyncio
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Form, Request
@@ -27,7 +29,7 @@ from ...core.ports.api_clients import SearchResult
 from ...services.anomaly_detector import AnomalyDetector, ExcessEpisodeGroup
 from ...services.workflow.pending_factory import create_pending_validation
 from ...utils.helpers import parse_candidates
-from ..deps import templates
+from .transfer import mark_batch_stale
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +64,8 @@ class WorkflowProgress:
         self.incomplete_files: list[str] = []
         # Groupes (serie, saison) avec episodes au-dela du canon TVDB
         self.anomaly_groups: list[ExcessEpisodeGroup] = []
+        # Heure de fin du scan (affichée par l'écran Import)
+        self.finished_at: Optional[datetime] = None
 
 
 async def _run_web_workflow(
@@ -292,62 +296,29 @@ async def _run_web_workflow(
 # ═══════════════════════════════════════
 
 
-@router.get("/", response_class=HTMLResponse)
-async def workflow_index(request: Request):
-    """Page principale du workflow."""
-    container = request.app.state.container
-    validation_service = container.validation_service()
-
-    pending_count = len(validation_service.list_pending())
-    validated_count = len(validation_service.list_validated())
-
-    # Vérifier si un workflow est en cours
-    progress = getattr(request.app.state, "workflow_progress", None)
-    running = progress is not None and not progress.complete
-
-    return templates.TemplateResponse(
-        request,
-        "workflow/index.html",
-        {
-            "pending_count": pending_count,
-            "validated_count": validated_count,
-            "running": running,
-            "progress": progress,
-        },
-    )
+@router.get("/")
+async def workflow_index():
+    """Ancienne page Traitement : remplacée par l'écran Import."""
+    return RedirectResponse(url="/import", status_code=303)
 
 
-@router.post("/start", response_class=HTMLResponse)
-async def workflow_start(
-    request: Request,
-    filter_type: str = Form("all"),
-):
-    """Lance le workflow en arrière-plan."""
-    container = request.app.state.container
+async def _run_then_refresh(app_state, container, filter_type, progress) -> None:
+    """Lance le workflow, note l'heure de fin et marque le lot préparé périmé."""
+    try:
+        await _run_web_workflow(container, filter_type, progress)
+    finally:
+        progress.finished_at = datetime.now()
+        mark_batch_stale(app_state)
 
-    # Vérifier qu'un workflow n'est pas déjà en cours
-    existing = getattr(request.app.state, "workflow_progress", None)
-    if existing and not existing.complete:
-        return HTMLResponse(
-            '<div class="action-msg action-warning">'
-            "Un traitement est déjà en cours."
-            "</div>"
-        )
 
-    # Créer l'état de progression
+def start_workflow(app_state, container, filter_type: str = "all") -> WorkflowProgress:
+    """Lance le workflow en arrière-plan (l'appelant vérifie qu'aucun ne tourne)."""
     progress = WorkflowProgress()
-    request.app.state.workflow_progress = progress
-
-    # Lancer le workflow en arrière-plan
-    task = asyncio.create_task(_run_web_workflow(container, filter_type, progress))
-    request.app.state.workflow_task = task
-
-    # Retourner le fragment qui active le suivi SSE
-    return templates.TemplateResponse(
-        request,
-        "workflow/_progress.html",
-        {"progress": progress},
+    app_state.workflow_progress = progress
+    app_state.workflow_task = asyncio.create_task(
+        _run_then_refresh(app_state, container, filter_type, progress)
     )
+    return progress
 
 
 @router.get("/progress")
@@ -429,31 +400,6 @@ async def workflow_progress_sse(request: Request):
     )
 
 
-@router.post("/reset", response_class=HTMLResponse)
-async def workflow_reset(request: Request):
-    """Réinitialise le workflow en supprimant toutes les données intermédiaires."""
-    container = request.app.state.container
-    session = container.pending_validation_repository()._session
-
-    pending_count = session.exec(select(PendingValidationModel)).all()
-    video_count = session.exec(select(VideoFileModel)).all()
-
-    session.exec(delete(PendingValidationModel))
-    session.exec(delete(VideoFileModel))
-    session.commit()
-
-    logger.info(
-        "Workflow réinitialisé : %d validations et %d fichiers supprimés",
-        len(pending_count),
-        len(video_count),
-    )
-
-    # Nettoyer l'état de progression
-    request.app.state.workflow_progress = None
-
-    return RedirectResponse(url="/workflow/", status_code=303)
-
-
 def _escape_json(s: str) -> str:
     """Échappe une chaîne pour inclusion dans du JSON."""
     return s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
@@ -527,6 +473,8 @@ async def anomalies_accept(
 
     episode_count = max(group.max_episode_number, group.tvdb_count)
     _upsert_season_override(session, tvdb_id, season, episode_count)
+    # Les épisodes validés ici entrent dans le lot préparé (écran Import)
+    mark_batch_stale(request.app.state)
 
     # Fallback : quand le filtre filter_by_episode_count a elimine la serie
     # cible du set de candidats (cas The Big C S04E05+), les pendings
