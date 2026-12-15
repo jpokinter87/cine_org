@@ -1,3 +1,9 @@
+## v2.32.0 (2026-12-15)
+
+### Fix
+
+- **web**: popups de confirmation et d'erreur aux couleurs de l'application
+
 ## v2.31.0 (2026-12-14)
 
 ### Feat
