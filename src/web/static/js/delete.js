@@ -212,7 +212,7 @@
                 .then(function (res) {
                     if (res.status === 403) {
                         return res.json().then(function (data) {
-                            alert(data.error || 'Accès refusé.');
+                            cineorgAlert(data.error || 'Accès refusé.', 'Suppression impossible');
                             throw new Error('forbidden');
                         });
                     }
@@ -227,7 +227,7 @@
                 })
                 .catch(function (err) {
                     if (err.message !== 'forbidden') {
-                        alert('Erreur lors de la suppression.');
+                        cineorgAlert('Erreur lors de la suppression.', 'Suppression impossible');
                     }
                     overlayConfirmBtn.disabled = false;
                     overlayConfirmBtn.textContent = 'Confirmer la suppression';

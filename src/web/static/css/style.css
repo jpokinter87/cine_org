@@ -7727,6 +7727,21 @@ details[open] > .maint-issue-toggle::before {
     gap: 0.5rem;
 }
 
+/* Modale générique (confirm_dialog.js) : ton neutre/primaire */
+.confirm-dialog--primary .delete-dialog-icon {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.confirm-dialog--primary .delete-dialog-icon svg {
+    color: var(--accent);
+}
+
+.confirm-dialog .confirm-dialog-ok {
+    padding: 0.55rem 1.1rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+}
+
 /* --- Fusion de séries --- */
 .merge-bar-btn {
     background: var(--accent-emerald-dim, color-mix(in srgb, var(--accent-emerald) 12%, transparent));

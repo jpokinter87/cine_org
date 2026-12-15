@@ -90,7 +90,7 @@
                     if (!res.ok) {
                         // 403 (machine non maître), 400 (fiche supprimée entre-temps), 500…
                         return res.json().then(function (d) {
-                            alert(d.error || 'Échec de la fusion.');
+                            cineorgAlert(d.error || 'Échec de la fusion.', 'Fusion impossible');
                             throw new Error('merge-failed');
                         });
                     }
@@ -106,7 +106,7 @@
                     return res.json();
                 })
                 .catch(function () {
-                    // Échec : feedback déjà affiché via alert, on réactive l'UI.
+                    // Échec : feedback déjà affiché via cineorgAlert, on réactive l'UI.
                     restoreButtons();
                 });
         }
