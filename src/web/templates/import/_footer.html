@@ -9,7 +9,8 @@
     </span>
     <button id="import-store-btn"{% if not n %} disabled{% endif %} type="button" class="action-btn action-primary import-store-btn"
             hx-post="/import/store" hx-target="#import-main" hx-swap="innerHTML"
-            {% if n %}hx-confirm="Ranger {{ n }} fichier{{ 's' if n > 1 }} prêt{{ 's' if n > 1 }} dans la bibliothèque ?{% if n_waiting %} Les {{ n_waiting }} autres restent en attente.{% endif %}"{% endif %}>
+            {% if n %}data-confirm-title="Ranger dans la bibliothèque ?" data-confirm-ok="Ranger" data-confirm-tone="primary"
+            hx-confirm="Ranger {{ n }} fichier{{ 's' if n > 1 }} prêt{{ 's' if n > 1 }} dans la bibliothèque ?{% if n_waiting %} Les {{ n_waiting }} autres restent en attente.{% endif %}"{% endif %}>
         {% if n == 1 %}Ranger le prêt{% elif n %}Ranger les {{ n }} prêts{% else %}Rien à ranger{% endif %}
     </button>
 </footer>
