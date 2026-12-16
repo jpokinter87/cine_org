@@ -1504,6 +1504,8 @@ uv run cineorg serve --host 127.0.0.1  # Restreindre à la machine locale
 
 L'interface est accessible à `http://localhost:8000` (ou `http://<IP-du-serveur>:8000` depuis un autre poste du réseau local).
 
+Les actions sensibles (suppression de fiches, corbeille, sandbox, fusion…) sont réservées à la **machine maître**, c'est-à-dire le serveur lui-même : elles sont disponibles depuis son navigateur, qu'il ouvre `http://localhost:8000` ou `http://<IP-du-serveur>:8000`, et masquées (403) depuis tout autre poste.
+
 ### Tableau de bord
 
 > ![Tableau de bord](docs/screenshots/dashboard.png)

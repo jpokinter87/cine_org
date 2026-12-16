@@ -13,7 +13,7 @@ from ....infrastructure.persistence.database import get_session
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
 from ....services.movie_versions import count_versions_by_movie
 from ....utils.helpers import title_sort_key
-from ...deps import templates
+from ...deps import is_master_request, templates
 from .helpers import (
     ITEMS_PER_PAGE,
     _best_rating,
@@ -457,8 +457,7 @@ async def library_index(
     }
 
     # Vérifier si l'utilisateur est sur la machine maître (pour bouton suppression)
-    client_host = request.client.host if request.client else ""
-    context["is_local"] = client_host in {"127.0.0.1", "::1", "localhost"}
+    context["is_local"] = is_master_request(request)
 
     # Si requete HTMX, retourner filtres + grille (le bloc #library-content)
     if request.headers.get("HX-Request"):

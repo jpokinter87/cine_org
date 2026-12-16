@@ -47,7 +47,7 @@ def client(engine, monkeypatch):
     monkeypatch.setattr(db_mod, "get_session", _fake_get_session)
     monkeypatch.setattr(delete_mod, "get_session", _fake_get_session)
     # Autoriser le client de test (sinon garde-fou « machine maître »).
-    monkeypatch.setattr(delete_mod, "_LOCAL_HOSTS", {"testclient"})
+    monkeypatch.setattr(delete_mod, "is_master_request", lambda request: True)
 
     app = FastAPI()
     app.include_router(delete_mod.router, prefix="/library")

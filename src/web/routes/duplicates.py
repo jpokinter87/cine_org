@@ -21,7 +21,7 @@ from src.adapters.cli.commands.duplicates_command import (
 from src.infrastructure.persistence.database import get_session
 from src.services.quality_scorer import calculate_quality_score
 
-from ..deps import templates
+from ..deps import is_master_request, templates
 
 router = APIRouter(prefix="/duplicates", tags=["duplicates"])
 
@@ -196,7 +196,6 @@ async def whitelist_remove(request: Request, tmdb_id: int = Form(...)):
     )
 
 
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def _serialize_model(model) -> str:
@@ -213,8 +212,7 @@ def _serialize_model(model) -> str:
 @router.post("/delete", response_class=HTMLResponse)
 async def delete_duplicate(request: Request, movie_id: int = Form(...)):
     """Supprime un doublon (vers la corbeille) et rafraichit la page."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Suppression autorisée uniquement depuis la machine maître.</p>",
             status_code=403,

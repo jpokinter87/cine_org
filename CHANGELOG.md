@@ -1,3 +1,9 @@
+## v2.34.0 (2026-12-16)
+
+### Fix
+
+- **web**: reconnaître la machine maître quand son navigateur passe par l'IP réseau
+
 ## v2.33.0 (2026-12-16)
 
 ### Feat

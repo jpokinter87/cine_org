@@ -16,12 +16,9 @@ from ....infrastructure.persistence.models import (
     SeriesModel,
     TrashModel,
 )
-from ...deps import templates
+from ...deps import is_master_request, templates
 
 router = APIRouter()
-
-# Adresses considérées comme locales (machine maître)
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def _parse_metadata(trash: TrashModel) -> dict:
@@ -42,8 +39,7 @@ def _parse_metadata(trash: TrashModel) -> dict:
 @router.get("/trash")
 async def trash_index(request: Request):
     """Page de la corbeille — liste des éléments supprimés."""
-    client_host = request.client.host if request.client else ""
-    is_local = client_host in _LOCAL_HOSTS
+    is_local = is_master_request(request)
 
     session = next(get_session())
     try:
@@ -92,8 +88,7 @@ async def restore_item(request: Request, trash_id: int):
     Recrée les modèles DB. Les symlinks vidéo devront être recréés
     via repair-links ou cleanup si nécessaire.
     """
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             '<div class="action-msg action-error">Restauration autorisée uniquement depuis la machine maître.</div>',
             status_code=403,
@@ -178,8 +173,7 @@ async def restore_item(request: Request, trash_id: int):
 @router.post("/trash/empty", response_class=HTMLResponse)
 async def empty_trash(request: Request):
     """Vide définitivement la corbeille — suppression physique des fichiers storage."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             '<div class="action-msg action-error">Vidage autorisé uniquement depuis la machine maître.</div>',
             status_code=403,

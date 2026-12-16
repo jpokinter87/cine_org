@@ -23,12 +23,9 @@ from ....services.completeness.completeness_checker import (
     check_series_model,
 )
 from ....services.series_merge import SeriesMergeService
-from ...deps import templates
+from ...deps import is_master_request, templates
 
 router = APIRouter()
-
-# Adresses considérées comme locales (machine maître)
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def _build_service(session, container) -> SeriesMergeService:
@@ -119,8 +116,7 @@ async def merge_apply(
     Les fiches absorbées sont fusionnées l'une après l'autre ; chaque fusion
     est validée indépendamment. Réservé à la machine maître (localhost).
     """
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return JSONResponse(
             {"error": "Fusion autorisée uniquement depuis la machine maître."},
             status_code=403,

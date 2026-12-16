@@ -65,7 +65,7 @@ def _client(engine, monkeypatch, service):
 
     monkeypatch.setattr(merge_mod, "get_session", _fake_get_session)
     monkeypatch.setattr(merge_mod, "_build_service", lambda s, c: service)
-    monkeypatch.setattr(merge_mod, "_LOCAL_HOSTS", {"testclient"})
+    monkeypatch.setattr(merge_mod, "is_master_request", lambda request: True)
 
     app = FastAPI()
     app.include_router(merge_mod.router, prefix="/library")
