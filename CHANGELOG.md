@@ -1,3 +1,13 @@
+## v2.33.0 (2026-12-16)
+
+### Feat
+
+- **bibliotheque**: films en plusieurs versions sélectionnables sur la fiche
+
+### Fix
+
+- **versions**: la résolution lue par mediainfo départage les versions aux noms bruts
+
 ## v2.32.0 (2026-12-15)
 
 ### Fix
