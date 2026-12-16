@@ -82,6 +82,12 @@ def sanitize_for_filesystem(text: str) -> str:
     # Normalisation Unicode NFKC (compatibilité)
     text = unicodedata.normalize("NFKC", text)
 
+    # Retrait des caractères de format invisibles (catégorie Unicode Cf :
+    # marques de direction U+200E/U+200F, espaces de largeur nulle, BOM,
+    # trait d'union conditionnel…) : invisibles à l'écran, ils faussent tris,
+    # recherches et comparaisons de noms.
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+
     # Normalisation des ligatures françaises
     text = _normalize_ligatures(text)
 

@@ -13,6 +13,7 @@ from ....infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
     MoviePartModel,
+    MovieVersionModel,
     SeriesModel,
     VideoFileModel,
 )
@@ -70,6 +71,13 @@ async def movie_detail(request: Request, movie_id: int):
             .order_by(MoviePartModel.part_number)
         ).all()
 
+        # Versions supplementaires (la version par defaut reste sur la fiche)
+        extra_versions = session.exec(
+            select(MovieVersionModel)
+            .where(MovieVersionModel.movie_id == movie_id)
+            .order_by(MovieVersionModel.id)
+        ).all()
+
     finally:
         session.close()
 
@@ -113,6 +121,7 @@ async def movie_detail(request: Request, movie_id: int):
             "movie": movie,
             "movie_id": movie.id,
             "parts": parts,
+            "versions": _build_versions(movie, extra_versions),
             "watched": movie.watched,
             "personal_rating": movie.personal_rating,
             "genres": genres,
@@ -128,6 +137,41 @@ async def movie_detail(request: Request, movie_id: int):
             "share_is_active": share_is_active,
         },
     )
+
+
+def _version_row(source, *, entity_type: str, entity_id: int, default: bool) -> dict:
+    """Ligne du bloc « Versions » : libellé technique d'un fichier."""
+    from ....services.duplicate_detector import _format_size
+
+    path = source.file_path or source.symlink_path or ""
+    details = [
+        _resolution_label(source.resolution),
+        source.codec_video,
+        source.codec_audio,
+        _format_size(source.file_size_bytes) if source.file_size_bytes else None,
+    ]
+    return {
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "label": " · ".join(d for d in details if d),
+        "filename": path.split("/")[-1],
+        "is_default": default,
+    }
+
+
+def _build_versions(movie, extra_versions) -> list[dict]:
+    """Versions affichées sur la fiche : la version par défaut puis les autres.
+
+    Vide si le film n'a qu'une version (pas de bloc affiché).
+    """
+    if not extra_versions:
+        return []
+    rows = [_version_row(movie, entity_type="movies", entity_id=movie.id, default=True)]
+    rows += [
+        _version_row(v, entity_type="movie-versions", entity_id=v.id, default=False)
+        for v in extra_versions
+    ]
+    return rows
 
 
 @router.post("/movies/{movie_id}/toggle-watched")

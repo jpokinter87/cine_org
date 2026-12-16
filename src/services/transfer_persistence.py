@@ -9,6 +9,7 @@ Un échec d'enregistrement n'annule jamais le déplacement : il est renvoyé à
 l'appelant, qui le signale (« transféré, fiche non créée »).
 """
 
+import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from src.infrastructure.persistence.repositories.movie_repository import (
 from src.infrastructure.persistence.repositories.series_repository import (
     SQLModelSeriesRepository,
 )
+from src.services.movie_versions import FileTech, attach_version, ensure_best_primary
 
 
 @dataclass(frozen=True)
@@ -70,9 +72,49 @@ def persist_transferred(
         return PersistOutcome(error=str(exc) or type(exc).__name__)
 
 
+def _persist_movie_version(
+    session: Session, transfer: dict, storage_str: str, symlink_str: str | None
+) -> bool:
+    """Rattache le fichier comme version d'une fiche existante (« Garder les deux »).
+
+    Retourne False s'il n'y a pas de fiche à compléter (fiche normale à créer).
+    """
+    movie = transfer["movie"]
+    existing = (
+        session.exec(
+            select(MovieModel).where(MovieModel.tmdb_id == movie.tmdb_id)
+        ).first()
+        if movie.tmdb_id
+        else None
+    )
+    if existing is None or not existing.file_path:
+        return False
+    attach_version(
+        session,
+        int(existing.id),
+        Path(storage_str),
+        Path(symlink_str) if symlink_str else None,
+        tech=FileTech(
+            resolution=movie.resolution,
+            codec_video=movie.codec_video,
+            codec_audio=movie.codec_audio,
+            languages_json=json.dumps(list(movie.languages))
+            if movie.languages
+            else None,
+            file_size_bytes=movie.file_size_bytes,
+        ),
+    )
+    ensure_best_primary(session, int(existing.id))
+    return True
+
+
 def _persist_movie(
     session: Session, transfer: dict, storage_str: str, symlink_str: str | None
 ) -> None:
+    if transfer.get("movie_version") and _persist_movie_version(
+        session, transfer, storage_str, symlink_str
+    ):
+        return
     part_number = transfer.get("movie_part_number")
     is_extra_part = part_number is not None
     # Une partie non primaire ne porte pas le file_path de la fiche (Partie 1).

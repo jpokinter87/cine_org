@@ -161,3 +161,60 @@ def test_lot_renvoie_series_et_echecs(engine):
         (series,) = s.exec(select(SeriesModel)).all()
     assert series_ids == {series.id}
     assert [name for name, _ in failures] == ["Casse.mkv"]
+
+
+def test_version_supplementaire_cree_movie_version_sans_toucher_la_fiche(engine):
+    from src.infrastructure.persistence.models import MovieVersionModel
+
+    with Session(engine) as s:
+        s.add(
+            MovieModel(
+                tmdb_id=603,
+                title="Titre",
+                year=2020,
+                file_path="/storage/Films/Titre (2020) 1080p.mkv",
+                symlink_path="/video/Films/Titre (2020) 1080p.mkv",
+                resolution="1920x1080",
+            )
+        )
+        s.commit()
+
+    movie = Movie(
+        tmdb_id=603,
+        title="Titre",
+        year=2020,
+        resolution="3840x2160",
+        codec_video="HEVC",
+        codec_audio="TrueHD",
+        languages=("fr", "en"),
+        file_size_bytes=42,
+    )
+    with Session(engine) as session:
+        outcome = persist_transferred(
+            session,
+            {"is_series": False, "movie": movie, "movie_version": True},
+            DEST,
+            LINK,
+        )
+
+    assert outcome.error is None
+    with Session(engine) as s:
+        (fiche,) = s.exec(select(MovieModel)).all()
+        assert fiche.file_path == "/storage/Films/Titre (2020) 1080p.mkv"
+        assert fiche.resolution == "1920x1080"
+        (version,) = s.exec(select(MovieVersionModel)).all()
+        assert version.movie_id == fiche.id
+        assert version.file_path == str(DEST)
+        assert version.symlink_path == str(LINK)
+        assert version.resolution == "3840x2160"
+        assert version.codec_audio == "TrueHD"
+        assert version.languages_json == '["fr", "en"]'
+        assert version.file_size_bytes == 42
+
+
+def test_version_sans_fiche_existante_cree_une_fiche_normale(engine):
+    with Session(engine) as session:
+        persist_transferred(session, _movie_transfer(movie_version=True), DEST, LINK)
+    with Session(engine) as s:
+        (movie,) = s.exec(select(MovieModel)).all()
+        assert movie.file_path == str(DEST)

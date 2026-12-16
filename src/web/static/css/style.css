@@ -10298,3 +10298,25 @@ details[open] > .maint-issue-toggle::before {
 
     .import-main { padding: 1.25rem 1rem; }
 }
+
+/* ── Versions multiples d'un film ── */
+
+.lib-card-versions {
+    display: inline-block;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    padding: 0.15rem 0.5rem;
+    border-radius: 100px;
+    color: var(--accent-blue);
+    background: color-mix(in srgb, var(--accent-blue) 15%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent-blue) 30%, transparent);
+}
+
+.lib-version-default {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    padding: 0.1rem 0.45rem;
+    border-radius: 100px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+}

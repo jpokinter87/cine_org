@@ -112,10 +112,15 @@ async def restore_item(request: Request, trash_id: int):
         meta = trash.entity_metadata
 
         if trash.entity_type == "movie":
-            from ....infrastructure.persistence.models import MoviePartModel
+            from ....infrastructure.persistence.models import (
+                MoviePartModel,
+                MovieVersionModel,
+            )
 
             movie = MovieModel()
-            _apply_metadata(movie, meta, exclude={"id", "_movie_parts"})
+            _apply_metadata(
+                movie, meta, exclude={"id", "_movie_parts", "_movie_versions"}
+            )
             session.add(movie)
             session.flush()
             for part_meta in meta.get("_movie_parts") or []:
@@ -123,6 +128,11 @@ async def restore_item(request: Request, trash_id: int):
                 _apply_metadata(part, part_meta, exclude={"id", "movie_id"})
                 part.movie_id = movie.id
                 session.add(part)
+            for version_meta in meta.get("_movie_versions") or []:
+                version = MovieVersionModel()
+                _apply_metadata(version, version_meta, exclude={"id", "movie_id"})
+                version.movie_id = movie.id
+                session.add(version)
 
         elif trash.entity_type == "series":
             # Restaurer la série
@@ -180,7 +190,10 @@ async def empty_trash(request: Request):
     file_system = container.file_system()
 
     try:
-        from ....infrastructure.persistence.models import MoviePartModel
+        from ....infrastructure.persistence.models import (
+            MoviePartModel,
+            MovieVersionModel,
+        )
 
         all_trash = session.exec(select(TrashModel)).all()
         # Recenser tous les file_path encore référencés par des fiches actives
@@ -191,6 +204,9 @@ async def empty_trash(request: Request):
         for p_path in session.exec(select(MoviePartModel.file_path)).all():
             if p_path:
                 active_paths.add(p_path)
+        for v_path in session.exec(select(MovieVersionModel.file_path)).all():
+            if v_path:
+                active_paths.add(v_path)
         for e_path in session.exec(select(EpisodeModel.file_path)).all():
             if e_path:
                 active_paths.add(e_path)
@@ -205,6 +221,9 @@ async def empty_trash(request: Request):
             for part_meta in meta.get("_movie_parts") or []:
                 if part_meta.get("file_path"):
                     candidate_paths.append(part_meta["file_path"])
+            for version_meta in meta.get("_movie_versions") or []:
+                if version_meta.get("file_path"):
+                    candidate_paths.append(version_meta["file_path"])
 
             all_removed = True
             for file_path in candidate_paths:

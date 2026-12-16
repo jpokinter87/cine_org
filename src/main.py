@@ -34,6 +34,7 @@ from .adapters.cli.commands import (
     enrich_tvdb_ids,
     import_library,
     link_movie_parts,
+    link_movie_version,
     link_movies,
     missing_episodes,
     pending,
@@ -109,6 +110,7 @@ app.command(name="populate-movies")(populate_movies)
 app.command(name="populate-series")(populate_series)
 app.command(name="link-movies")(link_movies)
 app.command(name="link-movie-parts")(link_movie_parts)
+app.command(name="link-movie-version")(link_movie_version)
 app.command(name="enrich-ratings")(enrich_ratings)
 app.command(name="enrich-imdb-ids")(enrich_imdb_ids)
 app.command(name="enrich-series")(enrich_series)

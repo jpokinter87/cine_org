@@ -11,6 +11,7 @@ from sqlmodel import select
 
 from ....infrastructure.persistence.database import get_session
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
+from ....services.movie_versions import count_versions_by_movie
 from ....utils.helpers import title_sort_key
 from ...deps import templates
 from .helpers import (
@@ -150,6 +151,7 @@ async def library_index(
                     m for m in movies if _resolution_label(m.resolution) == resolution
                 ]
 
+            version_counts = count_versions_by_movie(session)
             for m in movies:
                 rating = _best_rating(m.vote_average, m.imdb_rating)
                 # Label langue compact pour badge grille
@@ -183,6 +185,7 @@ async def library_index(
                         "created_at": m.created_at,
                         "collection_name": m.collection_name,
                         "collection_id": m.collection_id,
+                        "version_count": version_counts.get(m.id, 1),
                     }
                 )
 

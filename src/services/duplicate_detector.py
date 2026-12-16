@@ -241,6 +241,33 @@ def _extract_metadata_from_filename(
     return resolution, video_codec, audio_codec
 
 
+def score_video_file(path: Path) -> float:
+    """Score qualité d'un fichier isolé (nom standardisé complété par mediainfo).
+
+    Même barème que la comparaison des doublons ; sert à désigner la version
+    par défaut d'un film conservé en plusieurs versions.
+    """
+    resolved = path.resolve()
+    try:
+        size_bytes = resolved.stat().st_size
+    except OSError:
+        size_bytes = 0
+    resolution, video_codec, audio_codec = _extract_metadata_from_filename(path.name)
+    mi = DuplicateDetector._extract_mediainfo(resolved)
+    return _score_file_info(
+        ExistingFileInfo(
+            path=path,
+            size_bytes=size_bytes,
+            resolution=resolution or mi.resolution,
+            video_codec=video_codec or mi.video_codec,
+            audio_codec=audio_codec or mi.audio_codec,
+            duration_seconds=mi.duration,
+            video_bitrate_kbps=mi.video_bitrate_kbps,
+            audio_bitrate_kbps=mi.audio_bitrate_kbps,
+        )
+    )
+
+
 class DuplicateDetector:
     """
     Détecte les doublons pré-transfert dans les répertoires symlinks.
@@ -553,6 +580,7 @@ class DuplicateDetector:
         audio_bitrate_kbps: Optional[int] = None
         video_codec: Optional[str] = None
         audio_codec: Optional[str] = None
+        resolution: Optional[str] = None  # « LxH » de la piste vidéo
 
     @staticmethod
     def _extract_mediainfo(file_path: Path) -> "_MediaInfoResult":
@@ -572,6 +600,8 @@ class DuplicateDetector:
                     if track.duration is not None:
                         result.duration = int(float(track.duration) / 1000)
                 elif track.track_type == "Video":
+                    if result.resolution is None and track.width and track.height:
+                        result.resolution = f"{track.width}x{track.height}"
                     if result.video_bitrate_kbps is None and track.bit_rate is not None:
                         result.video_bitrate_kbps = int(float(track.bit_rate) / 1000)
                     if result.video_codec is None and track.codec_id:

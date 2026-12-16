@@ -22,6 +22,9 @@
                 <span class="lib-card-type {{ 'badge-film' if item.type == 'movie' else 'badge-series' }}">
                     {{ 'Film' if item.type == 'movie' else 'Série' }}
                 </span>
+                {% if item.version_count and item.version_count > 1 %}
+                <span class="lib-card-versions" title="Plusieurs versions disponibles">{{ item.version_count }} versions</span>
+                {% endif %}
                 {% if item.type == 'series' and item.completeness_status == 'incomplete' %}
                 <span class="lib-card-incomplete" title="Série incomplète">Incomplet</span>
                 {% endif %}
