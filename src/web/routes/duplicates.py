@@ -284,6 +284,24 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
                     session.delete(part)
                 session.flush()
 
+            # Idem pour les versions supplémentaires (FK active)
+            from ...infrastructure.persistence.models import MovieVersionModel
+
+            versions = session.exec(
+                select(MovieVersionModel).where(MovieVersionModel.movie_id == movie.id)
+            ).all()
+            if versions:
+                meta_dict = json.loads(metadata)
+                meta_dict["_movie_versions"] = [
+                    json.loads(_serialize_model(v)) for v in versions
+                ]
+                metadata = json.dumps(meta_dict, ensure_ascii=False)
+                for version in versions:
+                    if other_with_same_path == 0 and version.symlink_path:
+                        file_system.remove_symlink(Path(version.symlink_path))
+                    session.delete(version)
+                session.flush()
+
             # Corbeille
             trash = TrashModel(
                 entity_type="movie",

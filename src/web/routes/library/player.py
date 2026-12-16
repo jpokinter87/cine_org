@@ -24,6 +24,7 @@ from ....infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
     MoviePartModel,
+    MovieVersionModel,
     SeriesModel,
 )
 from ....player_profiles import get_active_profile, get_profile_by_name, load_profiles
@@ -46,7 +47,16 @@ def _resolve_video_path(file_path: str | None) -> Path | None:
 _SSH_USER_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 _SSH_HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.-]*$")
 _VALID_ENTITY_TYPES = frozenset(
-    {"movie", "episode", "movie-part", "movies", "episodes", "movie-parts"}
+    {
+        "movie",
+        "episode",
+        "movie-part",
+        "movie-version",
+        "movies",
+        "episodes",
+        "movie-parts",
+        "movie-versions",
+    }
 )
 
 
@@ -243,7 +253,7 @@ def _play_button_html(entity_type: str, entity_id: int) -> str:
 
     # Épisodes et parties de films multi-parties s'affichent en mode compact
     # (icône seule) ; restaurer la même apparence après lecture.
-    is_episode = entity_type in ("episodes", "movie-parts")
+    is_episode = entity_type in ("episodes", "movie-parts", "movie-versions")
     btn_class = "lib-episode-play-btn" if is_episode else "play-btn"
     label = "" if is_episode else " Visionner"
     icon_sz = "14" if is_episode else "12"
@@ -497,6 +507,33 @@ async def movie_part_play(
     return HTMLResponse(_playing_html(pid, "movie-parts", part_id, pname))
 
 
+@router.post("/movie-versions/{version_id}/play")
+async def movie_version_play(
+    request: Request, version_id: int, profile: Optional[str] = None
+):
+    """Lance le lecteur pour une version supplémentaire d'un film."""
+    session = next(get_session())
+    try:
+        version = session.get(MovieVersionModel, version_id)
+        if not version:
+            return Response(status_code=404)
+        file_path = version.file_path or version.symlink_path
+        symlink_path = version.symlink_path
+    finally:
+        session.close()
+
+    resolved = _resolve_video_path(file_path)
+    if not resolved:
+        return HTMLResponse(
+            _error_html("Fichier vidéo introuvable", "movie-versions", version_id)
+        )
+
+    pid, _, pname = _launch_player(
+        resolved, profile_name=profile, symlink_path=symlink_path
+    )
+    return HTMLResponse(_playing_html(pid, "movie-versions", version_id, pname))
+
+
 @router.post("/episodes/{episode_id}/play")
 async def episode_play(
     request: Request, episode_id: int, profile: Optional[str] = None
@@ -586,6 +623,13 @@ def _entity_video_file(entity_type: str, entity_id: int) -> Path | None:
             return (
                 _resolve_video_path(part.file_path or part.symlink_path)
                 if part
+                else None
+            )
+        if entity_type == "movie-versions":
+            version = session.get(MovieVersionModel, entity_id)
+            return (
+                _resolve_video_path(version.file_path or version.symlink_path)
+                if version
                 else None
             )
         if entity_type == "episodes":

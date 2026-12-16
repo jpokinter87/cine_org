@@ -87,6 +87,7 @@ class SandboxAuditor:
             EpisodeModel,
             MovieModel,
             MoviePartModel,
+            MovieVersionModel,
             SeriesModel,
         )
 
@@ -123,6 +124,16 @@ class SandboxAuditor:
             m_title, m_year = movie_info
             movies.setdefault(_normalize_title(m_title), []).append(
                 (m_year, part.part_number, part.file_path)
+            )
+
+        # Une version supplémentaire remplace un film au même titre que la fiche.
+        for version in self._session.exec(select(MovieVersionModel)).all():
+            movie_info = movies_by_id.get(version.movie_id)
+            if not version.file_path or not movie_info:
+                continue
+            m_title, m_year = movie_info
+            movies.setdefault(_normalize_title(m_title), []).append(
+                (m_year, 1, version.file_path)
             )
 
         self._episodes = episodes

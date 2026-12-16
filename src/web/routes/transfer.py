@@ -733,7 +733,12 @@ async def _run_web_transfer(
                     continue
 
                 elif pre_resolution == "keep_both":
-                    if not dry_run:
+                    # Film : l'existant reste en place, le nouveau devient une
+                    # version supplémentaire de la fiche. Série : l'existant
+                    # est isolé dans le sandbox (comportement historique).
+                    if not transfer.get("is_series"):
+                        transfer["movie_version"] = True
+                    elif not dry_run:
                         ep_key = _extract_episode_key(transfer)
                         sandbox_key = f"{duplicate_match.existing_dir}|{ep_key or '*'}"
                         sandbox_ok = True
@@ -952,7 +957,12 @@ async def _run_web_transfer(
                     continue
 
                 elif choice == "keep_both":
-                    if not dry_run:
+                    # Film : l'existant reste en place, le nouveau devient une
+                    # version supplémentaire de la fiche. Série : l'existant
+                    # est isolé dans le sandbox (comportement historique).
+                    if not transfer.get("is_series"):
+                        transfer["movie_version"] = True
+                    elif not dry_run:
                         ep_key = _extract_episode_key(transfer)
                         sandbox_key = f"{duplicate_match.existing_dir}|{ep_key or '*'}"
                         sandbox_ok = True
@@ -1152,6 +1162,12 @@ async def _run_web_transfer(
                             symlink_dest = symlink_dest.with_name(
                                 f"{sym_stem} (2){sym_suffix}"
                             )
+                        # La fiche est enregistrée d'après le dict du transfert :
+                        # sans ces chemins, elle pointerait sur l'ancien fichier.
+                        transfer["destination"] = destination
+                        transfer["symlink_destination"] = symlink_dest
+                        if not transfer.get("is_series"):
+                            transfer["movie_version"] = True
                         progress.conflicts_resolved += 1
 
                     else:

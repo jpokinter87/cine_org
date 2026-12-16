@@ -441,3 +441,31 @@ class TestMissingEpisodeNotDuplicate:
 
         assert result is not None
         assert result.existing_episodes == {"S01E01", "S01E02", "S02E01"}
+
+
+class TestScoreVideoFile:
+    """Score qualité d'un fichier isolé (versions multiples d'un film)."""
+
+    def test_2160p_mieux_note_que_1080p(self, tmp_path: Path):
+        from src.services.duplicate_detector import score_video_file
+
+        uhd = tmp_path / "Gladiator (2000) MULTi HEVC 2160p.mkv"
+        fhd = tmp_path / "Gladiator (2000) MULTi HEVC 1080p.mkv"
+        uhd.write_bytes(b"x")
+        fhd.write_bytes(b"x")
+        empty = DuplicateDetector._MediaInfoResult()
+        with patch.object(DuplicateDetector, "_extract_mediainfo", return_value=empty):
+            assert score_video_file(uhd) > score_video_file(fhd)
+
+    def test_debit_mediainfo_pris_en_compte(self, tmp_path: Path):
+        from src.services.duplicate_detector import score_video_file
+
+        f = tmp_path / "Film (2000) MULTi HEVC 1080p.mkv"
+        f.write_bytes(b"x")
+        low = DuplicateDetector._MediaInfoResult(video_bitrate_kbps=1000)
+        high = DuplicateDetector._MediaInfoResult(video_bitrate_kbps=12000)
+        with patch.object(DuplicateDetector, "_extract_mediainfo", return_value=low):
+            s_low = score_video_file(f)
+        with patch.object(DuplicateDetector, "_extract_mediainfo", return_value=high):
+            s_high = score_video_file(f)
+        assert s_high > s_low

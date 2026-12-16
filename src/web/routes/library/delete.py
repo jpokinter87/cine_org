@@ -20,6 +20,7 @@ from ....infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
     MoviePartModel,
+    MovieVersionModel,
     SeriesModel,
     TrashModel,
     VideoFileModel,
@@ -100,6 +101,20 @@ def _delete_movie_record(session, movie, file_system, reason: str) -> None:
             file_system.remove_symlink(Path(part.symlink_path))
         session.delete(part)
     if parts:
+        session.flush()
+    # Cascade : archiver puis retirer les versions supplémentaires (storage conservé)
+    versions = session.exec(
+        select(MovieVersionModel).where(MovieVersionModel.movie_id == movie.id)
+    ).all()
+    if versions:
+        meta_dict["_movie_versions"] = [
+            json.loads(_serialize_model(v)) for v in versions
+        ]
+    for version in versions:
+        if version.symlink_path:
+            file_system.remove_symlink(Path(version.symlink_path))
+        session.delete(version)
+    if versions:
         session.flush()
     session.add(
         TrashModel(

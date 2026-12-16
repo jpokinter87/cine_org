@@ -38,6 +38,7 @@ Application de gestion de vidéothèque personnelle. Scanne les téléchargement
   - [Migration depuis anciens NAS](#migration-depuis-anciens-nas)
   - [Purge des hardlinks](#purge-des-hardlinks)
   - [Films multi-parties](#films-multi-parties)
+  - [Films en plusieurs versions](#films-en-plusieurs-versions)
   - [Surveillance de complétude des séries](#surveillance-de-complétude-des-séries)
 - [Intégration Jellyfin](#intégration-jellyfin)
   - [Synchronisation Jellyfin](#synchronisation-jellyfin)
@@ -544,6 +545,7 @@ Normalisation bitrate par codec : AV1 × 3.0, HEVC × 2.0, VP9 × 1.8, x264 × 1
 - `keep_new` — remplacer l'existant par le nouveau fichier.
 - `keep_old` — skip le nouveau (reste en `downloads/`).
 - `keep_old + corbeille` — skip le nouveau **et** déplacer la source dans `.trash/` (évite qu'elle soit re-détectée à chaque workflow ; le dossier parent vidé est nettoyé).
+- `keep_both` (« Garder les deux ») — **film** : l'existant reste en place et le nouveau fichier devient une **version supplémentaire** de la même fiche (voir [Films en plusieurs versions](#films-en-plusieurs-versions)). **Série** : l'existant est isolé dans `.sandbox/`.
 - `sandbox` — déplacer le nouveau dans `.sandbox/` pour décision ultérieure.
 
 Le bouton de transfert reste **grisé** tant que tous les conflits ne sont pas tranchés.
@@ -1152,6 +1154,31 @@ uv run python -m src.main link-movie-parts --apply
 
 La commande `link-movie-parts` parcourt la zone `video/` à la recherche de symlinks contenant `Partie N` (N ≥ 2), retrouve le film propriétaire via son symlink de Partie 1, et crée les enregistrements `MoviePart` manquants. **Le storage n'est jamais modifié.** La commande est idempotente : une partie déjà enregistrée est ignorée.
 
+### Films en plusieurs versions
+
+Un film peut être conservé volontairement en plusieurs versions (ex. *Interstellar* en AV1 4K et en HEVC 2160p IMAX). CineOrg les gère comme une **fiche unique** : la version par défaut est portée par la fiche, les autres sont enregistrées dans la table `movie_versions`, chacune avec son fichier, son symlink et ses caractéristiques (résolution, codecs, langues, taille).
+
+**Version par défaut = meilleure qualité.** À chaque rattachement, les versions sont comparées avec le score qualité des doublons (résolution, codecs, débits normalisés) ; la meilleure devient la version par défaut, celle que lance **Visionner** (et qu'utilisent Jellyfin et le partage).
+
+**Dans l'interface web** :
+
+- la fiche affiche un bloc **Versions** : une ligne par version (résolution · codec vidéo · codec audio · taille), la version par défaut marquée « par défaut », un bouton de lecture par ligne ;
+- la vignette de la bibliothèque porte un badge **« N versions »**.
+
+**Au transfert**, choisir « Garder les deux » sur un doublon de film rattache le nouveau fichier comme version (l'existant n'est plus envoyé au sandbox).
+
+**Rattacher une version déjà présente** dans `video/` mais absente de la fiche :
+
+```bash
+# Simulation : affiche ce qui serait fait
+uv run python -m src.main link-movie-version 3625 "/chemin/video/Films/.../Gladiator (2000) MULTi HEVC 2160p.mkv"
+
+# Écriture : crée la version et désigne la meilleure par défaut
+uv run python -m src.main link-movie-version 3625 "/chemin/video/Films/.../Gladiator (2000) MULTi HEVC 2160p.mkv" --apply
+```
+
+Le premier argument est l'identifiant de la fiche (visible dans l'URL `/library/movies/<id>`), le second le symlink de la version dans `video/`. **Le storage n'est jamais modifié.** La suppression d'une fiche retire aussi les symlinks de ses versions et les archive en corbeille ; la restauration les recrée.
+
 ### Surveillance de complétude des séries
 
 **Objectif** : détecter les séries **incomplètes** — celles dont il manque des épisodes ou des saisons déjà diffusés, suite à un téléchargement raté/interrompu ou à la perte d'un fichier. La vérification compare la liste des épisodes attendus (déjà diffusés) à ceux réellement présents en vidéothèque.
@@ -1390,6 +1417,8 @@ Le bouton **« Départager »** (sur la fiche ou via le bandeau rouge « Partage
 ```
 Titre (Année) Langue Codec-Audio Codec-Video Résolution.ext
 ```
+
+Les caractères invisibles (marques de direction U+200E/U+200F, espaces de largeur nulle, BOM…) sont retirés du titre.
 
 Exemples :
 - `Inception (2010) FR DTS-HD MA HEVC 2160p.mkv`

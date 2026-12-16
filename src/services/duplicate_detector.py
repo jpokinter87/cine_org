@@ -241,6 +241,33 @@ def _extract_metadata_from_filename(
     return resolution, video_codec, audio_codec
 
 
+def score_video_file(path: Path) -> float:
+    """Score qualité d'un fichier isolé (nom standardisé complété par mediainfo).
+
+    Même barème que la comparaison des doublons ; sert à désigner la version
+    par défaut d'un film conservé en plusieurs versions.
+    """
+    resolved = path.resolve()
+    try:
+        size_bytes = resolved.stat().st_size
+    except OSError:
+        size_bytes = 0
+    resolution, video_codec, audio_codec = _extract_metadata_from_filename(path.name)
+    mi = DuplicateDetector._extract_mediainfo(resolved)
+    return _score_file_info(
+        ExistingFileInfo(
+            path=path,
+            size_bytes=size_bytes,
+            resolution=resolution,
+            video_codec=video_codec or mi.video_codec,
+            audio_codec=audio_codec or mi.audio_codec,
+            duration_seconds=mi.duration,
+            video_bitrate_kbps=mi.video_bitrate_kbps,
+            audio_bitrate_kbps=mi.audio_bitrate_kbps,
+        )
+    )
+
+
 class DuplicateDetector:
     """
     Détecte les doublons pré-transfert dans les répertoires symlinks.

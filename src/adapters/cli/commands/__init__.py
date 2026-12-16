@@ -84,6 +84,9 @@ from src.adapters.cli.commands.relink_command import (
 from src.adapters.cli.commands.link_movie_parts_command import (
     link_movie_parts,
 )
+from src.adapters.cli.commands.link_movie_version_command import (
+    link_movie_version,
+)
 from src.adapters.cli.commands.completeness_command import (
     check_completeness,
 )
@@ -143,6 +146,7 @@ __all__ = [
     "rename_canonical",
     "relink_movies",
     "link_movie_parts",
+    "link_movie_version",
     "check_completeness",
     "missing_episodes",
     "jellyfin_sync",

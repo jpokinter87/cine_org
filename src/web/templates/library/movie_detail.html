@@ -231,6 +231,23 @@
             </details>
             {% endif %}
 
+            {% if versions %}
+            <div class="lib-detail-versions">
+                <h2 class="lib-detail-section-title">Versions</h2>
+                <div class="lib-episode-list">
+                    {% for v in versions %}
+                    <div class="lib-episode-row lib-episode-playable" title="{{ v.filename }}">
+                        <span class="lib-episode-title">{{ v.label or v.filename }}</span>
+                        {% if v.is_default %}<span class="lib-version-default">par défaut</span>{% endif %}
+                        {% with play_entity_type=v.entity_type, play_entity_id=v.entity_id, play_btn_class="lib-episode-play-btn", play_show_label=false %}
+                        {% include "library/_play_btn.html" %}
+                        {% endwith %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
             {% if parts %}
             <div class="lib-detail-parts">
                 <h2 class="lib-detail-section-title">Parties</h2>

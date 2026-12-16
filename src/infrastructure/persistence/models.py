@@ -275,6 +275,29 @@ class MoviePartModel(SQLModel, table=True):
     created_at: datetime | None = Field(default_factory=datetime.utcnow)
 
 
+class MovieVersionModel(SQLModel, table=True):
+    """
+    Version supplementaire d'un film (ex. 1080p et 2160p conserves ensemble).
+
+    La version par defaut (la meilleure qualite) reste portee par MovieModel
+    (file_path/symlink_path et champs techniques). Cette table ne contient que
+    les autres versions, liees au film via movie_id.
+    """
+
+    __tablename__ = "movie_versions"
+
+    id: int | None = Field(default=None, primary_key=True)
+    movie_id: int = Field(foreign_key="movies.id", index=True)
+    file_path: str | None = Field(default=None, index=True)
+    symlink_path: str | None = Field(default=None, index=True)
+    resolution: str | None = None  # ex: "3840x2160"
+    codec_video: str | None = None
+    codec_audio: str | None = None
+    languages_json: str | None = None  # JSON: ["fr", "en"]
+    file_size_bytes: int | None = None
+    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+
+
 class VideoFileModel(SQLModel, table=True):
     """
     Modele representant un fichier video scanne.
