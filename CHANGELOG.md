@@ -1,3 +1,9 @@
+## v2.35.0 (2026-12-16)
+
+### Feat
+
+- **library**: recherche par titre alternatif IMDb + alias français affiché
+
 ## v2.34.0 (2026-12-16)
 
 ### Fix
