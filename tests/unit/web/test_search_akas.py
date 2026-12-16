@@ -5,10 +5,16 @@ Contexte : certaines fiches stockent un `title` dans la langue originale
 (ex. « The Man in the High Castle ») alors que l'utilisateur cherche par titre
 localisé (ex. « Le Maître du Haut-Château »). Le titre localisé n'existe pas dans
 la table `series`/`movies`, mais il figure dans la table `imdb_akas` (titres
-alternatifs IMDb, toutes régions) rattaché au même `imdb_id`.
+alternatifs IMDb) rattaché au même `imdb_id`.
+
+Seuls les akas français et anglais sont retenus (région FR/US/GB ou langue
+fr/en) : interroger toutes les langues en sous-chaîne noyait les recherches
+courtes (« star » ramenait « Der starke Mann »). Le titre original, lui, est lu
+sur la fiche (`original_title`), l'import IMDb n'en gardant pas la ligne.
 
 Couvre :
-- `_title_search_filter(..., include_akas=True)` matche via imdb_akas (toutes régions)
+- `_title_search_filter(..., include_akas=True)` matche via les akas FR/anglais
+- le titre original de la fiche est toujours cherché
 - include_akas désactivé : pas de match sur le titre alternatif
 - `_akas_table_exists` : détection de la présence de la table (bases anciennes)
 """
@@ -23,6 +29,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 # Import database.py pour activer l'UDF unaccent (listener connect)
 from src.infrastructure.persistence import database as _db_module  # noqa: F401
 from src.infrastructure.persistence.models import MovieModel, SeriesModel
+from tests.unit.test_browse_incomplete_filter import isolated_db  # noqa: F401
 from src.web.routes.library.helpers import (
     _akas_table_exists,
     _matched_french_aliases,
@@ -126,10 +133,52 @@ class TestSearchViaAkas:
         results = _search(session_with_akas, "haut château")
         assert "The Man in the High Castle" in results
 
-    def test_spanish_title_finds_series(self, session_with_akas):
-        """Toutes régions : un titre espagnol trouve aussi la série."""
+    def test_spanish_title_ignored(self, session_with_akas):
+        """Un aka d'une autre langue (ES) ne ramène plus la série."""
         results = _search(session_with_akas, "el hombre en el castillo")
-        assert "The Man in the High Castle" in results
+        assert results == []
+
+    def test_english_aka_by_region_without_language(self, session):
+        """Aka anglais signalé par la seule région (US/GB, langue vide)."""
+        _create_akas_table(session)
+        session.add(MovieModel(title="Le Parrain", year=1972, imdb_id="tt1"))
+        session.commit()
+        _add_aka(session, 1, "tt1", "Mario Puzo's The Godfather", "US")
+        results = _search(session, "mario puzo", model_class=MovieModel)
+        assert results == ["Le Parrain"]
+
+    def test_english_aka_by_language(self, session):
+        """Aka de langue « en » hors US/GB (ex. XWW, titre international)."""
+        _create_akas_table(session)
+        session.add(MovieModel(title="Le Parrain", year=1972, imdb_id="tt1"))
+        session.commit()
+        _add_aka(session, 1, "tt1", "Godfather International", "XWW", "en")
+        results = _search(session, "godfather international", model_class=MovieModel)
+        assert results == ["Le Parrain"]
+
+    def test_foreign_aka_does_not_add_noise(self, session):
+        """Cas réel du bruit : « star » ne doit pas ramener « Der starke Mann »."""
+        _create_akas_table(session)
+        session.add(MovieModel(title="L'Homme fort", year=1950, imdb_id="tt1"))
+        session.commit()
+        _add_aka(session, 1, "tt1", "Der starke Mann", "DE")
+        _add_aka(session, 2, "tt1", "Rakkaustarina", "FI")
+        assert _search(session, "star", model_class=MovieModel) == []
+
+    def test_original_title_found(self, session):
+        """Le titre original de la fiche est cherché, même sans table akas."""
+        session.add(
+            MovieModel(
+                title="Le Voyage de Chihiro",
+                original_title="Sen to Chihiro no kamikakushi",
+                year=2001,
+            )
+        )
+        session.commit()
+        results = _search(
+            session, "kamikakushi", model_class=MovieModel, include_akas=False
+        )
+        assert results == ["Le Voyage de Chihiro"]
 
     def test_unaccented_query_finds_accented_aka(self, session_with_akas):
         """Query sans accent matche l'aka accentué (insensible aux accents)."""
@@ -170,12 +219,18 @@ class TestMatchedFrenchAliases:
         aliases = _matched_french_aliases(session, ["tt1"], "maitre")
         assert aliases["tt1"] == "Le maître de France"
 
-    def test_falls_back_to_any_match_when_no_french(self, session):
-        """Sans alias français, on explique quand même via l'alias matchant."""
+    def test_falls_back_to_english_when_no_french(self, session):
+        """Sans alias français, on explique via l'alias anglais matchant."""
+        _create_akas_table(session)
+        _add_aka(session, 1, "tt1", "The Master", "US")
+        aliases = _matched_french_aliases(session, ["tt1"], "master")
+        assert aliases["tt1"] == "The Master"
+
+    def test_ignores_alias_of_other_languages(self, session):
+        """Un alias hors français/anglais n'est jamais affiché."""
         _create_akas_table(session)
         _add_aka(session, 1, "tt1", "El maestro español", "ES", "es")
-        aliases = _matched_french_aliases(session, ["tt1"], "maestro")
-        assert aliases["tt1"] == "El maestro español"
+        assert _matched_french_aliases(session, ["tt1"], "maestro") == {}
 
     def test_non_matching_tconst_absent(self, session_with_akas):
         """Un tconst dont aucun alias ne matche n'apparaît pas."""
@@ -210,3 +265,31 @@ class TestAkasTableExists:
         _add_aka(session, 1, "tt9999", "Titre Français du Film", "FR")
         results = _search(session, "Titre Français", model_class=MovieModel)
         assert "Original English Movie" in results
+
+
+class TestCardExplainsMatch:
+    """La carte de résultat explique pourquoi une fiche apparaît."""
+
+    def test_card_shows_original_title_when_it_matched(self, isolated_db):  # noqa: F811
+        """Trouvée par son titre original (sans table akas) : la carte l'affiche."""
+        from fastapi.testclient import TestClient
+
+        from src.infrastructure.persistence.database import get_session
+        from src.web.app import app
+
+        session = next(get_session())
+        try:
+            session.add(
+                MovieModel(
+                    title="Le Voyage de Chihiro",
+                    original_title="Sen to Chihiro no kamikakushi",
+                    year=2001,
+                )
+            )
+            session.commit()
+        finally:
+            session.close()
+        with TestClient(app) as client:
+            resp = client.get("/library/?q=kamikakushi")
+        assert "Le Voyage de Chihiro" in resp.text
+        assert "aussi : « Sen to Chihiro no kamikakushi »" in resp.text

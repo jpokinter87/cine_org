@@ -176,6 +176,7 @@ async def library_index(
                         "type": "movie",
                         "title": m.title,
                         "imdb_id": m.imdb_id,
+                        "original_title": m.original_title,
                         "year": m.year,
                         "genres": _parse_genres(m.genres_json),
                         "poster_url": _effective_poster_url(
@@ -277,6 +278,7 @@ async def library_index(
                         "type": "series",
                         "title": s.title,
                         "imdb_id": s.imdb_id,
+                        "original_title": s.original_title,
                         "year": s.year,
                         "genres": _parse_genres(s.genres_json),
                         "poster_url": _effective_poster_url(
@@ -350,25 +352,28 @@ async def library_index(
         start = (page - 1) * ITEMS_PER_PAGE
         page_items = items[start : start + ITEMS_PER_PAGE]
 
-        # Si un résultat n'apparaît que via un titre alternatif (akas IMDb),
-        # afficher l'alias français qui a matché pour expliquer sa présence.
-        if q and akas_available:
+        # Si un résultat n'apparaît que via un titre alternatif (akas IMDb FR
+        # ou anglais) ou via son titre original, afficher ce titre pour
+        # expliquer sa présence. L'alias français est préféré.
+        if q:
             norm_q = normalize_accents(q).lower().replace("-", " ")
-            need = [
-                it
-                for it in page_items
-                if it.get("imdb_id")
-                and norm_q
-                not in normalize_accents(it["title"]).lower().replace("-", " ")
-            ]
-            if need:
-                aliases = _matched_french_aliases(
-                    session, [it["imdb_id"] for it in need], q
-                )
-                for it in need:
-                    alias = aliases.get(it["imdb_id"])
-                    if alias:
-                        it["matched_alias"] = alias
+
+            def _norm(t: str) -> str:
+                return normalize_accents(t).lower().replace("-", " ")
+
+            need = [it for it in page_items if norm_q not in _norm(it["title"])]
+            aliases = {}
+            if akas_available:
+                tconsts = [it["imdb_id"] for it in need if it.get("imdb_id")]
+                if tconsts:
+                    aliases = _matched_french_aliases(session, tconsts, q)
+            for it in need:
+                alias = aliases.get(it.get("imdb_id"))
+                original = it.get("original_title")
+                if not alias and original and norm_q in _norm(original):
+                    alias = original
+                if alias:
+                    it["matched_alias"] = alias
 
         # --- Genres distincts pour le filtre (normalisés EN→FR) ---
         raw_genres: set[str] = set()

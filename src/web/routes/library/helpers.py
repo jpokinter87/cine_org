@@ -23,7 +23,16 @@ _AKAS_TABLE = sa_table(
     "imdb_akas",
     sa_column("tconst"),
     sa_column("title_normalized"),
+    sa_column("region"),
+    sa_column("language"),
 )
+
+# Akas retenus pour la recherche : français et anglais seulement. Interroger
+# toutes les langues en sous-chaîne noyait les recherches courtes (« star »
+# ramenait « Der starke Mann », « Rakkaustarina »). Les titres anglais IMDb
+# n'ont souvent qu'une région (US/GB) sans langue, d'où le double critère.
+_AKAS_REGIONS = ("FR", "US", "GB")
+_AKAS_LANGUAGES = ("fr", "en")
 
 
 def _akas_table_exists(session) -> bool:
@@ -48,8 +57,9 @@ def _matched_french_aliases(session, tconsts, q: str) -> dict[str, str]:
 
     Sert à expliquer pourquoi une fiche stockée sous son titre original apparaît
     dans les résultats : on affiche le titre alternatif qui a déclenché le match.
-    Priorité de sélection : région « FR », puis langue « fr » (ex. CA-fr), sinon
-    le premier alias matchant (toute langue) afin de toujours justifier le match.
+    Seuls les akas français/anglais (ceux que la recherche interroge) sont
+    candidats. Priorité : région « FR », puis langue « fr » (ex. CA-fr), puis
+    l'alias anglais matchant.
 
     Renvoie un dict ``{tconst: titre_alias}`` ne contenant que les tconst dont au
     moins un alias matche. Dict vide si entrées vides ou table ``imdb_akas``
@@ -65,9 +75,12 @@ def _matched_french_aliases(session, tconsts, q: str) -> dict[str, str]:
     stmt = text(
         "SELECT tconst, title, region, language FROM imdb_akas "
         "WHERE tconst IN :tconsts "
-        "AND REPLACE(LOWER(title_normalized), '-', ' ') LIKE :pat"
+        "AND REPLACE(LOWER(title_normalized), '-', ' ') LIKE :pat "
+        "AND (region IN :regions OR language IN :languages)"
     ).bindparams(
         bindparam("tconsts", value=tconsts, expanding=True),
+        bindparam("regions", value=list(_AKAS_REGIONS), expanding=True),
+        bindparam("languages", value=list(_AKAS_LANGUAGES), expanding=True),
         bindparam("pat", value=f"%{q_norm}%"),
     )
     try:
@@ -105,8 +118,10 @@ def _title_search_filter(
     2. LIKE sur ``unaccent(title)`` contre la query accent-stripped —
        indispensable pour matcher les titres DB accentués quand la query
        ne l'est pas (ex: "Millenium" → "Millénium").
-    3. Si ``include_akas`` : match via les titres alternatifs IMDb
-       (``imdb_akas``, toutes régions) rattachés au même ``imdb_id``. Permet de
+    3. LIKE sur ``original_title`` (et sa version sans accents).
+    4. Si ``include_akas`` : match via les titres alternatifs IMDb français et
+       anglais (``imdb_akas``, région FR/US/GB ou langue fr/en) rattachés au
+       même ``imdb_id``. Permet de
        retrouver une fiche stockée en langue originale via un titre localisé
        (ex: « Le Maître du Haut-Château » → « The Man in the High Castle »).
 
@@ -123,6 +138,11 @@ def _title_search_filter(
         conditions.append(model_class.title.contains(v))
     # Pattern unaccent (UDF SQLite) : couvre les cas accent DB / sans-accent query
     conditions.append(func.unaccent(model_class.title).like(f"%{unaccent_q}%"))
+    # Titre original de la fiche : l'import IMDb ne conserve pas la ligne aka
+    # « original », c'est donc la fiche qui porte ce titre.
+    for v in variants:
+        conditions.append(model_class.original_title.contains(v))
+    conditions.append(func.unaccent(model_class.original_title).like(f"%{unaccent_q}%"))
 
     if extended and hasattr(model_class, "overview"):
         for v in variants:
@@ -142,6 +162,12 @@ def _title_search_filter(
             .where(_AKAS_TABLE.c.tconst == model_class.imdb_id)
             .where(
                 func.replace(_AKAS_TABLE.c.title_normalized, "-", " ").like(aka_pattern)
+            )
+            .where(
+                or_(
+                    _AKAS_TABLE.c.region.in_(_AKAS_REGIONS),
+                    _AKAS_TABLE.c.language.in_(_AKAS_LANGUAGES),
+                )
             )
         )
         conditions.append(aka_subquery.exists())
