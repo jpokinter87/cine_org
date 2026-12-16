@@ -258,7 +258,7 @@ def score_video_file(path: Path) -> float:
         ExistingFileInfo(
             path=path,
             size_bytes=size_bytes,
-            resolution=resolution,
+            resolution=resolution or mi.resolution,
             video_codec=video_codec or mi.video_codec,
             audio_codec=audio_codec or mi.audio_codec,
             duration_seconds=mi.duration,
@@ -580,6 +580,7 @@ class DuplicateDetector:
         audio_bitrate_kbps: Optional[int] = None
         video_codec: Optional[str] = None
         audio_codec: Optional[str] = None
+        resolution: Optional[str] = None  # « LxH » de la piste vidéo
 
     @staticmethod
     def _extract_mediainfo(file_path: Path) -> "_MediaInfoResult":
@@ -599,6 +600,8 @@ class DuplicateDetector:
                     if track.duration is not None:
                         result.duration = int(float(track.duration) / 1000)
                 elif track.track_type == "Video":
+                    if result.resolution is None and track.width and track.height:
+                        result.resolution = f"{track.width}x{track.height}"
                     if result.video_bitrate_kbps is None and track.bit_rate is not None:
                         result.video_bitrate_kbps = int(float(track.bit_rate) / 1000)
                     if result.video_codec is None and track.codec_id:

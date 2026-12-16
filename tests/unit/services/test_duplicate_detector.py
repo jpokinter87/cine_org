@@ -469,3 +469,22 @@ class TestScoreVideoFile:
         with patch.object(DuplicateDetector, "_extract_mediainfo", return_value=high):
             s_high = score_video_file(f)
         assert s_high > s_low
+
+    def test_resolution_mediainfo_si_absente_du_nom(self, tmp_path: Path):
+        """Nom brut (« 4KLight ») : la résolution vient de mediainfo."""
+        from src.services.duplicate_detector import score_video_file
+
+        uhd = tmp_path / "Apocalypse.Now.1979.REDUX.4KLight.HDR.x265.mkv"
+        fhd = tmp_path / "apocalypse now 1979 multi 1080p hdrip x265.mkv"
+        uhd.write_bytes(b"x")
+        fhd.write_bytes(b"x")
+        by_name = {
+            uhd.name: DuplicateDetector._MediaInfoResult(resolution="3840x1636"),
+            fhd.name: DuplicateDetector._MediaInfoResult(resolution="1920x816"),
+        }
+        with patch.object(
+            DuplicateDetector,
+            "_extract_mediainfo",
+            side_effect=lambda p: by_name[Path(p).name],
+        ):
+            assert score_video_file(uhd) > score_video_file(fhd)
