@@ -25,11 +25,9 @@ from ....infrastructure.persistence.models import (
     TrashModel,
     VideoFileModel,
 )
+from ...deps import is_master_request
 
 router = APIRouter()
-
-# Adresses considérées comme locales (machine maître)
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 class DeleteItem(BaseModel):
@@ -203,8 +201,7 @@ async def delete_batch(request: Request):
     Supprime les symlinks vidéo mais conserve les fichiers storage.
     """
     # Sécurité : suppression uniquement depuis la machine maître
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return JSONResponse(
             {"error": "Suppression autorisée uniquement depuis la machine maître."},
             status_code=403,
@@ -252,8 +249,7 @@ async def delete_phantom_series(request: Request, series_id: int):
     Garde-fou : refuse (400) si la série possède au moins un épisode
     porteur d'un ``file_path`` — indépendant de l'affichage du bouton.
     """
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return JSONResponse(
             {"error": "Suppression autorisée uniquement depuis la machine maître."},
             status_code=403,
@@ -287,8 +283,7 @@ async def delete_phantom_movie(request: Request, movie_id: int):
 
     Garde-fou : refuse (400) si le film possède un ``file_path``.
     """
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return JSONResponse(
             {"error": "Suppression autorisée uniquement depuis la machine maître."},
             status_code=403,

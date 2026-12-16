@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from loguru import logger
 from sqlmodel import Session, select
 
-from ..deps import templates
+from ..deps import is_master_request, templates
 from ...services.sandbox_service import SandboxService
 
 router = APIRouter()
@@ -29,7 +29,6 @@ router = APIRouter()
 _SCOPED_SUBDIRS = ("Films", "Series", "Documentaires")
 
 # Adresses considerees comme locales (machine maitre)
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 # Cache en memoire des resultats d'analyse (evite de rescanner 30K fichiers)
 _analysis_cache: dict[str, object] = {}
@@ -195,8 +194,7 @@ async def maintenance_page(request: Request):
     from ...infrastructure.persistence.models import TrashModel
 
     container = request.app.state.container
-    client_host = request.client.host if request.client else ""
-    is_local = client_host in _LOCAL_HOSTS
+    is_local = is_master_request(request)
 
     # Charger les elements de la corbeille
     session = next(get_session())
@@ -354,8 +352,7 @@ async def run_check_sse(request: Request):
     """SSE endpoint : diagnostic d'integrite avec progression par phase."""
     container = request.app.state.container
     settings = container.config()
-    client_host = request.client.host if request.client else ""
-    is_local = client_host in _LOCAL_HOSTS
+    is_local = is_master_request(request)
 
     checker = container.integrity_checker(
         storage_dir=settings.storage_dir,
@@ -614,8 +611,7 @@ async def run_cleanup_sse(request: Request):
     """SSE endpoint : analyse cleanup avec progression par phase."""
     container = request.app.state.container
     settings = container.config()
-    client_host = request.client.host if request.client else ""
-    is_local = client_host in _LOCAL_HOSTS
+    is_local = is_master_request(request)
 
     phases_info = [
         "Construction de l'index des fichiers",
@@ -942,8 +938,7 @@ def _run_cleanup_fix(container, settings):
 @router.get("/maintenance/cleanup/fix")
 async def run_cleanup_fix_sse(request: Request):
     """SSE endpoint : execute les corrections cleanup avec progression."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Corrections autorisees uniquement depuis la machine maitre.</p>",
             status_code=403,
@@ -1008,8 +1003,7 @@ async def maintenance_restore_trash(request: Request, trash_id: int):
     )
     from ...web.routes.library.trash import _apply_metadata
 
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             '<div class="action-msg action-error">Restauration autorisee uniquement depuis la machine maitre.</div>',
             status_code=403,
@@ -1068,8 +1062,7 @@ async def maintenance_empty_trash(request: Request):
     from ...infrastructure.persistence.database import get_session
     from ...infrastructure.persistence.models import TrashModel
 
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             '<div class="action-msg action-error">Vidage autorise uniquement depuis la machine maitre.</div>',
             status_code=403,
@@ -1177,8 +1170,7 @@ def _run_check_fix_symlinks(container, settings):
 @router.get("/maintenance/check/fix-symlinks")
 async def run_check_fix_symlinks_sse(request: Request):
     """SSE endpoint : repare les symlinks casses detectes par l'integrite."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Corrections autorisees uniquement depuis la machine maitre.</p>",
             status_code=403,
@@ -1281,8 +1273,7 @@ def _run_purge_ghosts(container):
 @router.get("/maintenance/check/purge-ghosts")
 async def purge_ghosts_sse(request: Request):
     """SSE endpoint : supprime les entrees fantomes de la DB."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Corrections autorisees uniquement depuis la machine maitre.</p>",
             status_code=403,
@@ -1471,8 +1462,7 @@ def _run_reconcile_db(dry_run: bool = True):
 @router.get("/maintenance/check/reconcile-db")
 async def reconcile_db_sse(request: Request):
     """SSE endpoint : dry-run de la reconciliation DB (symlink_path)."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Corrections autorisees uniquement depuis la machine maitre.</p>",
             status_code=403,
@@ -1507,8 +1497,7 @@ async def reconcile_db_sse(request: Request):
 @router.get("/maintenance/check/reconcile-db-apply")
 async def reconcile_db_apply_sse(request: Request):
     """SSE endpoint : applique la reconciliation DB (symlink_path)."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Corrections autorisees uniquement depuis la machine maitre.</p>",
             status_code=403,
@@ -1548,8 +1537,7 @@ async def reconcile_db_apply_sse(request: Request):
 @router.get("/maintenance/sandbox/move-orphans")
 async def sandbox_move_orphans_sse(request: Request):
     """SSE endpoint : déplace les fichiers orphelins vers le sandbox avec progression."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Action autorisee uniquement depuis la machine maitre.</p>",
             status_code=403,
@@ -1619,8 +1607,7 @@ async def sandbox_move_orphans_sse(request: Request):
 @router.post("/maintenance/sandbox/delete", response_class=HTMLResponse)
 async def sandbox_delete(request: Request):
     """Supprime définitivement les fichiers sélectionnés du sandbox."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             '<div class="action-msg action-error">Action autorisee uniquement depuis la machine maitre.</div>',
             status_code=403,
@@ -1669,8 +1656,7 @@ async def sandbox_delete_start(request: Request):
     EventSource ne sait émettre que des GET : la liste des fichiers (plusieurs
     centaines) ne peut pas transiter par l'URL, d'où ce dépôt préalable.
     """
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             '<div class="action-msg action-error">Action autorisee uniquement depuis la machine maitre.</div>',
             status_code=403,
@@ -1687,8 +1673,7 @@ async def sandbox_delete_start(request: Request):
 @router.get("/maintenance/sandbox/delete-progress")
 async def sandbox_delete_progress(request: Request):
     """Exécute la purge en diffusant la progression (SSE)."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Action autorisee uniquement depuis la machine maitre.</p>",
             status_code=403,
@@ -1754,8 +1739,7 @@ async def sandbox_delete_progress(request: Request):
 @router.post("/maintenance/sandbox/reinject", response_class=HTMLResponse)
 async def sandbox_reinject(request: Request):
     """Réinjecte les fichiers sélectionnés dans le répertoire downloads."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             '<div class="action-msg action-error">Action autorisee uniquement depuis la machine maitre.</div>',
             status_code=403,

@@ -43,3 +43,22 @@ templates.env.globals["asset_version"] = _asset_version
 from ..player_profiles import load_profiles as _load_profiles  # noqa: E402
 
 templates.env.globals["get_player_profiles"] = _load_profiles
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
+def is_master_request(request) -> bool:
+    """Vrai si la requête vient de la machine maître (le serveur lui-même).
+
+    Accepte la boucle locale, et un navigateur du serveur qui l'ouvre par son
+    adresse réseau (ex. http://192.168.1.15:8000) : l'adresse cliente est alors
+    l'adresse locale de la connexion. Un autre poste ne peut pas la présenter.
+    """
+    if not request.client:
+        return False
+    host = request.client.host
+    if host in _LOOPBACK_HOSTS:
+        return True
+    server = request.scope.get("server")
+    return bool(server) and server[0] == host
