@@ -1,3 +1,9 @@
+## v2.35.1 (2026-12-16)
+
+### Fix
+
+- **library**: limiter la recherche akas au français, à l'anglais et au titre original
+
 ## v2.35.0 (2026-12-16)
 
 ### Feat
