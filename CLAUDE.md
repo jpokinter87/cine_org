@@ -191,7 +191,7 @@ Après chaque nouvelle fonctionnalité intégrée (nouvelle commande CLI, nouvea
 
 La version vit dans `pyproject.toml` (`[project].version`), lue par `src/version.py`
 (web + CLI). Pour publier : `uv run cz bump` (commitizen calcule le SemVer depuis les
-commits conventionnels, écrit pyproject + CHANGELOG, tag). Règles : `feat:` → minor,
+commits conventionnels, écrit pyproject + uv.lock (provider `uv`) + CHANGELOG, tag). Règles : `feat:` → minor,
 `fix:` → patch, `BREAKING CHANGE:`/`feat!:` → major. Ne pas bumper à la main.
 
 ## Testing Strategy (TDD)
