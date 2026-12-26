@@ -40,8 +40,19 @@ _YEAR_TOLERANCE = 1
 _FIRST_YEAR = 1900
 _COPYRIGHT_RE = re.compile(r"©|\(c\)|copyright", re.IGNORECASE)
 _YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
-_ROMAN_RE = re.compile(r"\bM[CDLXVIM]{2,}\b")
+# Forme canonique seulement : « MIMI » ou « MVM » sont des noms de sociétés.
+_ROMAN_RE = re.compile(
+    r"\b(?=[MDCLXVI]{3})M{1,2}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})\b"
+)
+# Copyright d'une réédition ou d'un doublage, pas du film (texte normalisé).
+_REISSUE_RE = re.compile(
+    r"\b(?:restor\w*|restaur\w*|remaster\w*|dubb\w*|doublage|synchron\w*"
+    r"|subtit\w*|sous titr\w*)\b"
+)
 _ROMAN_VALUES = {"M": 1000, "D": 500, "C": 100, "L": 50, "X": 10, "V": 5, "I": 1}
+
+# Sépare les lignes de deux images : la fin de l'une ne se lit pas avec l'autre.
+FRAME_BREAK = "\f"
 
 # Preuve forte : assez de noms pour conclure sans lire les autres zones.
 _STRONG_MIN_NAMES = 4
@@ -135,6 +146,8 @@ class CreditsVerdict:
     files_read: int = 0
     year: Optional[int] = None  # année de copyright la plus récente (films)
     by_year: bool = False  # l'année suffit à désigner le candidat
+    # L'année peut être celle d'une réédition d'un candidat plus ancien
+    unsure_year: bool = False
 
     @property
     def without_cast(self) -> list[CreditsCandidate]:
@@ -151,7 +164,7 @@ class CreditsVerdict:
         """
         if self.recommended is None:
             return False
-        if self.by_year:
+        if self.by_year and not self.unsure_year:
             return True
         expected = len(self.recommended.candidate.names) * _STRONG_SHARE
         return len(self.recommended.exclusive) >= max(_STRONG_MIN_NAMES, expected)
@@ -185,16 +198,36 @@ def _in_line(name: str, line: str) -> bool:
     )
 
 
+def _with_following(
+    lines: Iterable[str], clean: Callable[[str], str]
+) -> list[tuple[str, str]]:
+    """Lignes non vides, chacune avec la suivante de la même image (sinon vide)."""
+    pairs: list[tuple[str, str]] = []
+    joined = False
+    for line in lines:
+        if line == FRAME_BREAK:
+            joined = False
+            continue
+        text = clean(line)
+        if not text:
+            continue
+        if joined:
+            pairs[-1] = (pairs[-1][0], text)
+        pairs.append((text, ""))
+        joined = True
+    return pairs
+
+
 def find_names(names: Iterable[str], lines: Iterable[str]) -> tuple[str, ...]:
     """
     Noms retrouvés dans les lignes lues.
 
     Seuls les noms d'au moins deux mots et six caractères sont cherchés.
     """
-    texts = [text for text in map(_normalize, lines) if text]
+    entries = _with_following(lines, _normalize)
     # Prénom et nom sur deux lignes : elles doivent former le nom à elles seules
-    pairs = {f"{first} {second}" for first, second in zip(texts, texts[1:])}
-    texts = set(texts)
+    pairs = {f"{first} {second}" for first, second in entries if second}
+    texts = {text for text, _ in entries}
     found = []
     for name in names:
         wanted = _normalize(name)
@@ -274,12 +307,12 @@ def copyright_years(lines: Sequence[str]) -> list[int]:
     """
     Années lues à côté d'une mention de copyright (même ligne ou suivante).
 
-    Les années en chiffres romains sont comprises (« MCMLXXVIII »).
+    Les années en chiffres romains sont comprises (« MCMLXXVIII »). Le copyright
+    d'une restauration ou d'un doublage ne compte pas.
     """
-    texts = [line for line in lines if line.strip()]
     years = []
-    for text, following in zip(texts, [*texts[1:], ""]):
-        if not _COPYRIGHT_RE.search(text):
+    for text, following in _with_following(lines, str.strip):
+        if not _COPYRIGHT_RE.search(text) or _REISSUE_RE.search(_normalize(text)):
             continue
         near = f"{text} {following}"
         years += [int(y) for y in _YEAR_RE.findall(near)]
@@ -319,6 +352,10 @@ def decide_movie(
     Seule l'année la plus récente compte : chansons et archives affichent des
     copyrights plus anciens que le film. Si l'année et le casting désignent deux
     candidats différents, rien n'est recommandé.
+
+    Une réédition peut afficher un copyright récent sans se nommer : si un rival
+    plus ancien a un casting connu, l'année n'est une preuve forte qu'avec au
+    moins un nom propre au candidat. Le casting est donc lu avant de conclure.
     """
     verdict = decide(candidates, lines)
     verdict.year = max(copyright_years(lines), default=None)
@@ -332,6 +369,11 @@ def decide_movie(
         return verdict
     verdict.recommended = next(e for e in verdict.evidences if e.candidate is chosen)
     verdict.by_year = True
+    verdict.unsure_year = not verdict.recommended.exclusive and any(
+        c.names and c.result.year and c.result.year < chosen.result.year
+        for c in candidates
+        if c is not chosen
+    )
     verdict.reason = ""
     return verdict
 
@@ -521,7 +563,7 @@ class CreditsReader:
                 stdin=image,
             )
         read = text.decode("utf-8", errors="replace").splitlines()
-        lines.extend(read)
+        lines.extend([*read, FRAME_BREAK])
         return read
 
 
