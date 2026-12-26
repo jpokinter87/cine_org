@@ -639,6 +639,60 @@ class TMDBClient(IMediaAPIClient):
         await self._cache.set_details(cache_key, counts)
         return counts
 
+    async def get_trailer(
+        self, media_id: str, media_type: str = "movie"
+    ) -> Optional[dict[str, str]]:
+        """Récupère la meilleure bande-annonce YouTube (FR prioritaire, puis EN).
+
+        Résultat mis en cache (`api_cache`) pour éviter les appels répétés.
+        Retourne ``{"key": ..., "name": ..., "lang": ...}`` ou ``None``.
+        """
+        kind = "tv" if media_type in ("tv", "series") else "movie"
+        cache_key = f"tmdb:trailer:{kind}:{media_id}"
+        cached = await self._cache.get(cache_key)
+        if cached is not None:
+            return cached or None
+
+        client = self._get_client()
+        chosen: Optional[dict[str, str]] = None
+
+        for lang in ("fr-FR", "en-US"):
+            try:
+                response = await request_with_retry(
+                    client,
+                    "GET",
+                    f"/{kind}/{media_id}/videos",
+                    params={"language": lang},
+                )
+            except httpx.HTTPError:
+                continue
+
+            results = response.json().get("results") or []
+            yt_videos = [
+                v for v in results if v.get("site") == "YouTube" and v.get("key")
+            ]
+            if not yt_videos:
+                continue
+
+            def _priority(v: dict) -> tuple[int, int]:
+                vtype = v.get("type") or ""
+                type_rank = 2 if vtype == "Trailer" else (1 if vtype == "Teaser" else 0)
+                official_rank = 1 if v.get("official") else 0
+                return (type_rank, official_rank)
+
+            yt_videos.sort(key=_priority, reverse=True)
+            best = yt_videos[0]
+            chosen = {
+                "key": str(best["key"]),
+                "name": str(best.get("name") or "Bande-annonce"),
+                "lang": lang,
+            }
+            break
+
+        # Mémoriser aussi l'absence (dict vide) pour ne pas re-taper TMDB en boucle
+        await self._cache.set_details(cache_key, chosen or {})
+        return chosen
+
     async def close(self) -> None:
         """
         Ferme le client HTTP.

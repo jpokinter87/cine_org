@@ -1,0 +1,32 @@
+{% if similar_items %}
+<section class="lib-similar-section">
+    <h2 class="lib-detail-section-title">Dans votre vidéothèque</h2>
+    <div class="lib-similar-grid">
+        {% for item in similar_items %}
+        <a href="{{ item.href }}" class="lib-card lib-similar-card">
+            <div class="lib-card-poster">
+                {% if item.poster_url %}
+                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
+                {% else %}
+                <div class="lib-card-no-poster">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+                </div>
+                {% endif %}
+                {% if item.rating %}
+                <span class="lib-card-rating {% if item.rating >= 7 %}rating-good{% elif item.rating >= 5 %}rating-ok{% else %}rating-low{% endif %}">
+                    {{ '%.1f'|format(item.rating) }}
+                </span>
+                {% endif %}
+            </div>
+            <div class="lib-card-body">
+                <h3 class="lib-card-title">{{ item.title }}</h3>
+                <div class="lib-card-meta">
+                    {% if item.year %}<span>{{ item.year }}</span>{% endif %}
+                    <span class="lib-similar-reason">{{ item.reason }}</span>
+                </div>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}

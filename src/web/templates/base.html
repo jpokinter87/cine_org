@@ -103,6 +103,11 @@
             {% endif %}
             <li><a href="/library" class="nav-link {% block nav_library %}{% endblock %}">Bibliothèque</a></li>
             <li><a href="/library/collections" class="nav-link {% block nav_collections %}{% endblock %}">Collections</a></li>
+            <li>
+                <button type="button" class="nav-link nav-link-icon qs-trigger-btn" onclick="openQuickSearch()" title="Recherche rapide (/ ou Ctrl+K)" aria-label="Recherche rapide">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                </button>
+            </li>
             {% if is_master_request(request) %}
             <li><a href="/quality" class="nav-link {% block nav_quality %}{% endblock %}">Qualité</a></li>
             <li><a href="/maintenance" class="nav-link nav-link-icon {% block nav_maintenance %}{% endblock %}" title="Maintenance">
@@ -121,6 +126,23 @@
         <div id="share-banner" hx-get="/share/status" hx-trigger="load" hx-swap="outerHTML"></div>
         {% block content %}{% endblock %}
     </main>
+    <div id="quick-search-overlay" class="qs-overlay" hidden onclick="if (event.target === this) closeQuickSearch()">
+        <div class="qs-dialog" role="dialog" aria-modal="true" aria-label="Recherche rapide">
+            <div class="qs-input-row">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <input type="search" id="quick-search-input" name="q" class="qs-input"
+                       placeholder="Rechercher un film, une série, un réalisateur…"
+                       autocomplete="off"
+                       hx-get="/library/quick-search"
+                       hx-trigger="keyup changed delay:200ms, search"
+                       hx-target="#quick-search-results">
+                <kbd class="qs-kbd">Esc</kbd>
+            </div>
+            <div id="quick-search-results" class="qs-results">
+                <div class="qs-hint">Tapez au moins 2 caractères pour rechercher un film, une série ou une personne…</div>
+            </div>
+        </div>
+    </div>
     <div id="dunehd-remote-bar" hx-get="/remote/dunehd/bar" hx-trigger="load, dunehdStarted from:body" hx-swap="innerHTML"></div>
     <footer class="main-footer">
         <span class="footer-text">{{ app_version }}</span>
@@ -232,6 +254,59 @@
             document.querySelectorAll('.play-wrapper.popover-open').forEach(function(el) {
                 el.classList.remove('popover-open', 'popover-above', 'popover-right');
             });
+        }
+    });
+    /* Recherche rapide globale : / (hors champ) ou Ctrl+K / Cmd+K */
+    var _qsIndex = -1;
+    function openQuickSearch() {
+        var ov = document.getElementById('quick-search-overlay');
+        var inp = document.getElementById('quick-search-input');
+        if (!ov || !inp) return;
+        ov.hidden = false;
+        _qsIndex = -1;
+        setTimeout(function() { inp.focus(); inp.select(); }, 10);
+    }
+    function closeQuickSearch() {
+        var ov = document.getElementById('quick-search-overlay');
+        if (ov) ov.hidden = true;
+    }
+    document.addEventListener('keydown', function(e) {
+        var ov = document.getElementById('quick-search-overlay');
+        if (!ov) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (ov.hidden) openQuickSearch(); else closeQuickSearch();
+            return;
+        }
+        if (e.key === '/' && ov.hidden && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            var tag = (e.target && e.target.tagName) || '';
+            if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !e.target.isContentEditable) {
+                e.preventDefault();
+                openQuickSearch();
+                return;
+            }
+        }
+        if (ov.hidden) return;
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            closeQuickSearch();
+            return;
+        }
+        var items = Array.from(ov.querySelectorAll('[data-qs-item]'));
+        if (!items.length) return;
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            _qsIndex = (_qsIndex + 1) % items.length;
+            items.forEach(function(el, i) { el.classList.toggle('qs-active', i === _qsIndex); });
+            items[_qsIndex].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            _qsIndex = (_qsIndex - 1 + items.length) % items.length;
+            items.forEach(function(el, i) { el.classList.toggle('qs-active', i === _qsIndex); });
+            items[_qsIndex].scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter' && _qsIndex >= 0 && items[_qsIndex]) {
+            e.preventDefault();
+            window.location.href = items[_qsIndex].getAttribute('href');
         }
     });
     </script>
