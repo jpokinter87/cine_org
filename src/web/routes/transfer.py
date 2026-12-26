@@ -171,7 +171,7 @@ def _clear_settled_pendings(container, settled: list[dict]) -> None:
             if video_file is not None and video_file.id:
                 video_file_repo.delete(video_file.id)
         except Exception as e:
-            logger.warning("Retrait de la file échoué pour %s : %s", pending.id, e)
+            logger.warning("Retrait de la file échoué pour {} : {}", pending.id, e)
 
 
 def _free_names(
@@ -203,7 +203,7 @@ def _maybe_trash_source(transfer: dict, choice: str, settings, dry_run: bool) ->
             downloads_root=Path(downloads) if downloads else None,
         )
     except Exception as e:
-        logger.warning("Échec mise en corbeille de la source %s : %s", source, e)
+        logger.warning("Échec mise en corbeille de la source {} : {}", source, e)
 
 
 def _resolve_storage_path(existing_dir: Path, storage_dir: Path) -> Path | None:
@@ -244,7 +244,7 @@ def _resolve_storage_path(existing_dir: Path, storage_dir: Path) -> Path | None:
                         continue
                     return storage_path
     except (PermissionError, OSError) as e:
-        logger.warning("Erreur parcours symlinks dans %s: %s", existing_dir, e)
+        logger.warning("Erreur parcours symlinks dans {}: {}", existing_dir, e)
 
     return None
 
@@ -662,7 +662,9 @@ async def _run_web_transfer(
             m = re.search(r"(S\d+E\d+)", fn, re.IGNORECASE)
             return m.group(1).upper() if m else None
 
-        def _record_transfer(name: str, dest: Path, sym: Optional[Path]) -> None:
+        def _record_transfer(
+            transfer: dict, name: str, dest: Path, sym: Optional[Path]
+        ) -> None:
             """Enregistre les détails d'un transfert réussi."""
             progress.transferred_files.append(name)
             try:
@@ -682,7 +684,7 @@ async def _run_web_transfer(
                     "symlink": symlink_rel,
                 }
             )
-            # Élément courant de la boucle : réglé, à retirer de la file
+            # Réglé : à retirer de la file
             settled.append(transfer)
             transferred.append(transfer)
 
@@ -696,9 +698,8 @@ async def _run_web_transfer(
         # Suivi des répertoires déjà déplacés vers sandbox (éviter de move N fois)
         _moved_to_sandbox: set[str] = set()
 
-        for i, transfer in enumerate(transfers):
-            if progress.stop_requested:
-                break
+        async def _transfer_one(i: int, transfer: dict) -> None:
+            """Range un élément du lot, en demandant un choix si besoin."""
             source = transfer["source"]
             destination = transfer["destination"]
             symlink_dest = transfer.get("symlink_destination")
@@ -735,12 +736,14 @@ async def _run_web_transfer(
                         f"pour {display_name}"
                     )
                     await asyncio.sleep(0.1)
-                    continue
+                    return
 
                 elif pre_resolution == "keep_new":
                     if dry_run:
                         progress.transferred += 1
-                        _record_transfer(display_name, destination, symlink_dest)
+                        _record_transfer(
+                            transfer, display_name, destination, symlink_dest
+                        )
                         progress.message = (
                             f"[Simulation] Remplacement (pré) : {display_name}"
                         )
@@ -778,7 +781,7 @@ async def _run_web_transfer(
                             )
                             progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
                             progress.conflicts_resolved += 1
-                            continue
+                            return
 
                         # Transférer le nouveau fichier
                         try:
@@ -792,7 +795,7 @@ async def _run_web_transfer(
                             if result.success:
                                 progress.transferred += 1
                                 _record_transfer(
-                                    display_name, destination, symlink_dest
+                                    transfer, display_name, destination, symlink_dest
                                 )
                             else:
                                 if result.conflict:
@@ -803,18 +806,18 @@ async def _run_web_transfer(
                                 else:
                                     err = result.error or "Erreur inconnue"
                                 logger.warning(
-                                    "Échec transfert (pré-résolu) %s: %s",
+                                    "Échec transfert (pré-résolu) {}: {}",
                                     source_name,
                                     err,
                                 )
                                 progress.errors += 1
                                 progress.error_files.append(f"{display_name} ({err})")
                         except Exception as e:
-                            logger.warning("Erreur transfert %s: %s", source_name, e)
+                            logger.warning("Erreur transfert {}: {}", source_name, e)
                             progress.errors += 1
                             progress.error_files.append(f"{display_name} ({e})")
                     progress.conflicts_resolved += 1
-                    continue
+                    return
 
                 elif pre_resolution == "keep_both":
                     # Film : l'existant reste en place, le nouveau devient une
@@ -853,7 +856,7 @@ async def _run_web_transfer(
                             )
                             progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
                             progress.conflicts_resolved += 1
-                            continue
+                            return
                     progress.conflicts_resolved += 1
                     # Le nouveau sera transféré normalement ci-dessous
 
@@ -862,7 +865,7 @@ async def _run_web_transfer(
                     progress.conflicts_resolved += 1
                     progress.message = f"Doublon passé (pré) : {display_name}"
                     await asyncio.sleep(0.1)
-                    continue
+                    return
 
             # Doublon non résolu au résumé → dialogue SSE interactif (comportement existant)
             elif transfer.get("has_duplicate") and duplicate_match:
@@ -970,12 +973,14 @@ async def _run_web_transfer(
                         f"Doublon résolu : ancien conservé{suffix} pour {display_name}"
                     )
                     await asyncio.sleep(0.1)
-                    continue
+                    return
 
                 elif choice == "keep_new":
                     if dry_run:
                         progress.transferred += 1
-                        _record_transfer(display_name, destination, symlink_dest)
+                        _record_transfer(
+                            transfer, display_name, destination, symlink_dest
+                        )
                         progress.message = f"[Simulation] Remplacement : {display_name}"
                     else:
                         # Sandbox : sandboxer l'épisode spécifique (séries)
@@ -1010,7 +1015,7 @@ async def _run_web_transfer(
                             )
                             progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
                             progress.conflicts_resolved += 1
-                            continue
+                            return
                         # Transférer le nouveau normalement
                         try:
                             result = await asyncio.to_thread(
@@ -1023,17 +1028,17 @@ async def _run_web_transfer(
                             if result.success:
                                 progress.transferred += 1
                                 _record_transfer(
-                                    display_name, destination, symlink_dest
+                                    transfer, display_name, destination, symlink_dest
                                 )
                             else:
                                 progress.errors += 1
                                 progress.error_files.append(display_name)
                         except Exception as e:
-                            logger.warning("Erreur transfert %s: %s", source_name, e)
+                            logger.warning("Erreur transfert {}: {}", source_name, e)
                             progress.errors += 1
                             progress.error_files.append(display_name)
                     progress.conflicts_resolved += 1
-                    continue
+                    return
 
                 elif choice == "keep_both":
                     # Film : l'existant reste en place, le nouveau devient une
@@ -1072,7 +1077,7 @@ async def _run_web_transfer(
                             )
                             progress.message = f"Remplacement bloqué (ancien conservé) : {display_name}"
                             progress.conflicts_resolved += 1
-                            continue
+                            return
                     # Le nouveau sera transféré normalement ci-dessous
                     progress.conflicts_resolved += 1
 
@@ -1080,7 +1085,7 @@ async def _run_web_transfer(
                     progress.conflicts_resolved += 1
                     progress.message = f"Doublon passé : {display_name}"
                     await asyncio.sleep(0.1)
-                    continue
+                    return
 
             # Vérifier les conflits de fichier (hash)
             conflict = await asyncio.to_thread(
@@ -1109,7 +1114,7 @@ async def _run_web_transfer(
                         else f"Doublon ignoré : {display_name}"
                     )
                     await asyncio.sleep(0.1)
-                    continue
+                    return
 
                 elif conflict.conflict_type in (
                     ConflictType.NAME_COLLISION,
@@ -1186,12 +1191,14 @@ async def _run_web_transfer(
                             f"pour {display_name}"
                         )
                         await asyncio.sleep(0.1)
-                        continue
+                        return
 
                     elif choice == "keep_new":
                         if dry_run:
                             progress.transferred += 1
-                            _record_transfer(display_name, destination, symlink_dest)
+                            _record_transfer(
+                                transfer, display_name, destination, symlink_dest
+                            )
                             progress.message = (
                                 f"[Simulation] Remplacement : {display_name}"
                             )
@@ -1211,7 +1218,10 @@ async def _run_web_transfer(
                                 if result.success:
                                     progress.transferred += 1
                                     _record_transfer(
-                                        display_name, destination, symlink_dest
+                                        transfer,
+                                        display_name,
+                                        destination,
+                                        symlink_dest,
                                     )
                                 else:
                                     if result.conflict:
@@ -1222,7 +1232,7 @@ async def _run_web_transfer(
                                     else:
                                         err = result.error or "Erreur inconnue"
                                     logger.warning(
-                                        "Échec transfert (SSE) %s: %s",
+                                        "Échec transfert (SSE) {}: {}",
                                         source_name,
                                         err,
                                     )
@@ -1232,12 +1242,12 @@ async def _run_web_transfer(
                                     )
                             except Exception as e:
                                 logger.warning(
-                                    "Erreur transfert %s: %s", source_name, e
+                                    "Erreur transfert {}: {}", source_name, e
                                 )
                                 progress.errors += 1
                                 progress.error_files.append(f"{display_name} ({e})")
                         progress.conflicts_resolved += 1
-                        continue
+                        return
 
                     elif choice == "keep_both":
                         destination, symlink_dest = _free_names(
@@ -1255,12 +1265,12 @@ async def _run_web_transfer(
                         progress.conflicts_resolved += 1
                         progress.message = f"Conflit passé : {display_name}"
                         await asyncio.sleep(0.1)
-                        continue
+                        return
 
             # Transfert normal (pas de conflit ou conflit résolu avec keep_both)
             if dry_run:
                 progress.transferred += 1
-                _record_transfer(display_name, destination, symlink_dest)
+                _record_transfer(transfer, display_name, destination, symlink_dest)
                 progress.message = f"[Simulation] {display_name} → OK"
                 await asyncio.sleep(0.15)
             else:
@@ -1274,7 +1284,9 @@ async def _run_web_transfer(
                     )
                     if result.success:
                         progress.transferred += 1
-                        _record_transfer(display_name, destination, symlink_dest)
+                        _record_transfer(
+                            transfer, display_name, destination, symlink_dest
+                        )
                         progress.message = f"Transféré : {display_name}"
                     else:
                         if result.conflict:
@@ -1284,13 +1296,29 @@ async def _run_web_transfer(
                             )
                         else:
                             error_msg = result.error or "Erreur inconnue"
-                        logger.warning("Échec transfert %s: %s", source_name, error_msg)
+                        logger.warning("Échec transfert {}: {}", source_name, error_msg)
                         progress.errors += 1
                         progress.error_files.append(f"{display_name} ({error_msg})")
                 except Exception as e:
-                    logger.exception("Erreur transfert %s: %s", source_name, e)
+                    logger.exception("Erreur transfert {}: {}", source_name, e)
                     progress.errors += 1
                     progress.error_files.append(display_name)
+
+        for i, transfer in enumerate(transfers):
+            if progress.stop_requested:
+                break
+            try:
+                await _transfer_one(i, transfer)
+            except Exception as e:
+                # Un fichier en échec n'arrête pas le lot : les fiches des
+                # fichiers déjà rangés doivent être enregistrées.
+                name = transfer.get("new_filename") or Path(transfer["source"]).name
+                logger.exception("Erreur pendant le rangement de {} : {}", name, e)
+                progress.errors += 1
+                progress.error_files.append(f"{name} ({e})")
+                progress.conflict_pending = False
+                progress.conflict_data = None
+                progress.conflict_event.set()
 
             # Laisser respirer l'event loop
             if i % 2 == 0:
@@ -1301,13 +1329,19 @@ async def _run_web_transfer(
         if not dry_run:
             from src.services.transfer_persistence import persist_transfers
 
-            session = container.session()
             try:
-                series_ids, failures = await asyncio.to_thread(
-                    persist_transfers, session, transferred
-                )
-            finally:
-                session.close()
+                session = container.session()
+                try:
+                    series_ids, failures = await asyncio.to_thread(
+                        persist_transfers, session, transferred
+                    )
+                finally:
+                    session.close()
+            except Exception as e:
+                # Base inaccessible : les fichiers sont en place, le dire pour chacun
+                logger.exception("Enregistrement des fiches impossible : {}", e)
+                series_ids = set()
+                failures = [(t.get("new_filename", ""), str(e)) for t in transferred]
             for name, error in failures:
                 progress.errors += 1
                 progress.error_files.append(
@@ -1326,7 +1360,7 @@ async def _run_web_transfer(
                         session, container.tvdb_client(), series_ids
                     )
                 except Exception as e:
-                    logger.warning("Recalcul complétude post-transfert échoué : %s", e)
+                    logger.warning("Recalcul complétude post-transfert échoué : {}", e)
                 finally:
                     session.close()
 
@@ -1340,7 +1374,7 @@ async def _run_web_transfer(
             _write_transfer_log(progress.transferred_details, storage_dir)
 
     except Exception as e:
-        logger.exception("Erreur lors du transfert web: %s", e)
+        logger.exception("Erreur lors du transfert web: {}", e)
         progress.error = str(e)
         progress.complete = True
 
@@ -1412,7 +1446,7 @@ async def _prepare_batch_async(
         progress.complete = True
 
     except Exception as e:
-        logger.exception("Erreur préparation batch: %s", e)
+        logger.exception("Erreur préparation batch: {}", e)
         progress.error = str(e)
         progress.complete = True
     finally:

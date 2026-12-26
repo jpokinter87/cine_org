@@ -77,7 +77,7 @@ def _cleanup_previous_posters(
             try:
                 p.unlink()
             except OSError as exc:
-                logger.debug("Impossible de supprimer %s : %s", p, exc)
+                logger.debug("Impossible de supprimer {} : {}", p, exc)
 
 
 def save_poster_upload(

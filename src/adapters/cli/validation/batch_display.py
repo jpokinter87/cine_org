@@ -370,12 +370,21 @@ async def execute_batch_transfer(transfers: list[dict], transferer) -> list[dict
             # Appel transferer.transfer_file(source, destination, create_symlink=True)
             # Retourne TransferResult avec .success, .error, .conflict
             symlink_dest = transfer.get("symlink_destination")
-            result: "TransferResult" = transferer.transfer_file(
-                source=source,
-                destination=destination,
-                create_symlink=True,
-                symlink_destination=symlink_dest,
-            )
+            try:
+                result: "TransferResult" = transferer.transfer_file(
+                    source=source,
+                    destination=destination,
+                    create_symlink=True,
+                    symlink_destination=symlink_dest,
+                )
+            except Exception as e:
+                # Un fichier en échec n'arrête pas le lot : les fiches des
+                # fichiers déjà rangés doivent être enregistrées.
+                results.append(
+                    {"success": False, "filename": filename, "error": str(e)}
+                )
+                progress.advance(task)
+                continue
 
             if result.success:
                 results.append({"success": True, "filename": filename, "error": None})
