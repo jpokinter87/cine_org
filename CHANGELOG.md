@@ -1,3 +1,11 @@
+## v2.42.0 (2026-12-27)
+
+### Feat
+
+- **library**: filtres avancés (note, décennie, durée) et recherche rapide globale (/ / Ctrl+K)
+- **library**: bandes-annonces TMDB à la demande et suggestions croisées locales
+- **home**: écran d'accueil Salon (reprise, À voir, ajouts récents, bandeau admin)
+
 ## v2.41.0 (2026-12-27)
 
 ### Feat
