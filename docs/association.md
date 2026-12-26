@@ -222,6 +222,8 @@ l'écran Import (`src/web/credits_check.py`, tâche de fond, résultats en mémo
 candidats, fournis par `get_credit_names()` (TMDB : 15 acteurs et réalisateurs ; TVDB : 15 acteurs).
 Les règles sont des fonctions pures : `decide()` pour le casting, `decide_movie()` qui essaie d'abord
 l'année du copyright (films). Le service recommande et ne valide jamais.
+`CreditsReader` choisit où lire : `_opening_sequences()` situe le générique de début à partir d'une sonde,
+`dubbing_start()` repère les crédits de doublage pour lire la fin réelle qui les précède.
 Usage et motifs : voir le README. Banc d'essai : `scripts/bench_generique.py`.
 
 ## Enrichissement post-validation

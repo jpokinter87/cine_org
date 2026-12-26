@@ -76,18 +76,47 @@ Séries : casting seul, le copyright étant celui de l'épisode.
 Risque connu : un remake qui cite le copyright de l'original alors que le sien est mal lu.
 
 ## Lecture du générique
-1. `ffmpeg` extrait une image toutes les 6 s, par saut direct, sans décoder toute la zone.
-2. Lecture de la dernière minute, des **5 dernières minutes**, puis, tant que la preuve n'est pas forte, de **5 à 12
-   minutes avant la fin** (films seulement, une image toutes les 8 s ; ajouté en PR 1), puis des
-   **5 premières minutes**.
+1. `ffmpeg` extrait des images par saut direct, sans décoder toute la zone.
+2. Ordre de lecture, tant que la preuve n'est pas forte : **dernière minute**, **générique de début**,
+   **5 dernières minutes**, **fin réelle avant le doublage**, puis de **5 à 12 minutes avant la fin**
+   (films seulement). Voir « Révision après le test réel ».
 3. `tesseract` est appelé directement (`fra+eng`, `--psm 11`), sans dépendance Python.
 4. **Séries** : si le fichier ne conclut pas, on cumule les noms de 2 autres épisodes au plus,
    pris dans le **même dossier et la même saison**. Cette limite évite de mélanger deux séries
    homonymes présentes dans le lot.
-5. Au plus 4 `ffmpeg` et 8 `tesseract` simultanés, en priorité basse ; 90 s maximum par fichier.
+5. Au plus 8 `ffmpeg` et 16 `tesseract` simultanés, en priorité basse ; 90 s maximum par fichier.
    Les processus sont tués à l'échéance ; les images passent en mémoire, sans fichier temporaire.
 
 La vidéo n'est que lue : ni déplacée, ni modifiée.
+
+### Révision après le test réel (2026-12-26)
+*Dark Matter* (2024), saison 2 : un seul nom retrouvé dans S02E01. Causes mesurées sur les 10 épisodes :
+- les vedettes ne figurent **que** dans le générique de début, qui passe entre 20 s et 7 min 30 selon
+  l'épisode ; la lecture s'arrêtait à 5 minutes, à raison d'une image toutes les 6 s pour des cartons de
+  2 à 3 s ;
+- les noms, peu contrastés, sont posés sur l'image, et parfois coupés en deux lignes ;
+- les 100 dernières secondes sont des crédits de doublage, sans aucun nom utile.
+
+Corrections, dont les deux premières demandées par l'utilisateur :
+- **Début ou fin ?** Une sonde (une image toutes les 8 s sur 12 minutes) cherche les mentions de métier.
+  Trouvées : lecture d'une image par seconde, de 64 s avant à 24 s après, en décodant la séquence d'un
+  trait (8 fois moins de calcul que par sauts, nécessaire en 4K). Absentes : passage direct à la fin.
+- **Doublage.** Ses cartons (« Deutsche Fassung », « Version française »…) sont repérés depuis la fin ;
+  les 90 s qui les précèdent sont relues, une image toutes les 2 s.
+- **Fond retiré** au début : seul ce qui est plus clair que son entourage est gardé.
+- **Nom sur deux lignes** accepté si elles forment le nom à elles seules.
+
+La règle de décision est inchangée.
+
+| Banc relancé | Correct | Sans conclusion | Erreur |
+|---|---|---|---|
+| *Dark Matter* S02, 10 épisodes, un seul fichier lu | **10** (5 à 7 noms sur 8) | 0 | 0 |
+| 119 films homonymes | 109 | 10 | 0 |
+| 10 séries, avec cumul | 8 | 2 | 0 |
+
+*Superman* (2025), compté en erreur par le script, est encore le film de 1978 (voir plus haut). Dark Matter :
+8 à 14 s par épisode, 36 s au pire. Films : médiane 4 s, 9 sur 10 sous 39 s. Une série 4K HDR (*Silo*) reste
+lente : 56 s seule, 238 s quand trois analyses tournent en parallèle.
 
 ## Castings
 Nouvelle méthode dans les clients API, qui renvoie jusqu'à **15 acteurs** et le réalisateur :
@@ -170,5 +199,6 @@ l'année, ce que l'application ne fait pas.
 
 ## Limites connues
 Générique absent ou coupé, écriture non latine, lettrages très stylisés, animation (voix
-originales au casting, voix françaises au générique), générique de série placé après 5 minutes.
+originales au casting, voix françaises au générique), générique de début placé après 12
+minutes, ou écrit en sombre sur fond clair.
 Dans tous ces cas, l'analyse ne conclut pas et l'arbitrage reste celui d'aujourd'hui.
