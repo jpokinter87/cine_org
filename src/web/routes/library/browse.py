@@ -2,11 +2,13 @@
 Route de navigation de la bibliothèque — listing avec filtres et pagination.
 """
 
+import json as _json
 import math
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Request
+from sqlalchemy import func
 from sqlmodel import select
 
 from ....infrastructure.persistence.database import get_session
@@ -49,6 +51,121 @@ for _en, _fr in _GENRE_NORMALIZE.items():
         _GENRE_VARIANTS.setdefault(_fr, []).append(_en)
 
 router = APIRouter()
+
+# Cache mémoire des facettes de la bibliothèque, invalidé automatiquement
+# dès que le nombre ou la date de mise à jour des films/séries change.
+_FACETS_CACHE: dict[int, tuple[tuple[Any, ...], dict[str, list]]] = {}
+
+
+def _facets_signature(session) -> tuple[Any, ...]:
+    """Signature légère (2 agrégats) détectant toute mutation films/séries."""
+    m_sig = session.exec(
+        select(
+            func.count(MovieModel.id),
+            func.max(MovieModel.id),
+            func.max(MovieModel.updated_at),
+        )
+    ).one()
+    s_sig = session.exec(
+        select(
+            func.count(SeriesModel.id),
+            func.max(SeriesModel.id),
+            func.max(SeriesModel.updated_at),
+        )
+    ).one()
+    return (m_sig, s_sig)
+
+
+def _get_library_facets(session) -> dict[str, list]:
+    """Calcule (ou sert du cache) les valeurs distinctes pour les filtres /library."""
+    bind_key = id(session.get_bind())
+    sig = _facets_signature(session)
+    cached = _FACETS_CACHE.get(bind_key)
+    if cached is not None and cached[0] == sig:
+        return cached[1]
+
+    # Genres distincts (normalisés EN→FR)
+    raw_genres: set[str] = set()
+    for gj in session.exec(
+        select(MovieModel.genres_json).where(MovieModel.genres_json.is_not(None))
+    ).all():
+        raw_genres.update(_parse_genres(gj))
+    for gj in session.exec(
+        select(SeriesModel.genres_json).where(SeriesModel.genres_json.is_not(None))
+    ).all():
+        raw_genres.update(_parse_genres(gj))
+
+    all_genres: set[str] = set()
+    for g in raw_genres:
+        if g in _GENRE_NORMALIZE:
+            normalized = _GENRE_NORMALIZE[g]
+            if normalized is not None:
+                all_genres.add(normalized)
+        else:
+            all_genres.add(g)
+
+    # Années distinctes
+    movie_years = session.exec(
+        select(MovieModel.year).where(MovieModel.year.is_not(None)).distinct()
+    ).all()
+    series_years = session.exec(
+        select(SeriesModel.year).where(SeriesModel.year.is_not(None)).distinct()
+    ).all()
+    all_years = sorted(set(movie_years + series_years), reverse=True)
+
+    # Valeurs techniques (films)
+    raw_resolutions = session.exec(
+        select(MovieModel.resolution)
+        .where(MovieModel.resolution.is_not(None))
+        .distinct()
+    ).all()
+    res_labels = {label for r in raw_resolutions if (label := _resolution_label(r))}
+    all_resolutions = sorted(
+        res_labels,
+        key=lambda x: {"4K": 0, "1080p": 1, "720p": 2, "SD": 3}.get(x, 4),
+    )
+
+    all_codecs_video = sorted(
+        r
+        for r in session.exec(
+            select(MovieModel.codec_video)
+            .where(MovieModel.codec_video.is_not(None))
+            .distinct()
+        ).all()
+        if r
+    )
+    all_codecs_audio = sorted(
+        r
+        for r in session.exec(
+            select(MovieModel.codec_audio)
+            .where(MovieModel.codec_audio.is_not(None))
+            .distinct()
+        ).all()
+        if r
+    )
+
+    raw_langs: set[str] = set()
+    for lj in session.exec(
+        select(MovieModel.languages_json).where(MovieModel.languages_json.is_not(None))
+    ).all():
+        try:
+            raw_langs.update(_json.loads(lj))
+        except (ValueError, TypeError):
+            pass
+
+    facets = {
+        "genres": sorted(all_genres),
+        "years": all_years,
+        "resolutions": all_resolutions,
+        "codecs_video": all_codecs_video,
+        "codecs_audio": all_codecs_audio,
+        "languages": sorted(raw_langs),
+    }
+    # Garder le cache borné (utile pour les suites de tests créant de nombreux engines)
+    if len(_FACETS_CACHE) > 32:
+        _FACETS_CACHE.clear()
+    _FACETS_CACHE[bind_key] = (sig, facets)
+    return facets
 
 
 @router.get("/")
@@ -389,90 +506,7 @@ async def library_index(
                 if alias:
                     it["matched_alias"] = alias
 
-        # --- Genres distincts pour le filtre (normalisés EN→FR) ---
-        raw_genres: set[str] = set()
-        all_movie_genres = session.exec(
-            select(MovieModel.genres_json).where(MovieModel.genres_json.is_not(None))
-        ).all()
-        for gj in all_movie_genres:
-            raw_genres.update(_parse_genres(gj))
-        all_series_genres = session.exec(
-            select(SeriesModel.genres_json).where(SeriesModel.genres_json.is_not(None))
-        ).all()
-        for gj in all_series_genres:
-            raw_genres.update(_parse_genres(gj))
-
-        # Normaliser : remplacer les variantes anglaises par le français
-        all_genres: set[str] = set()
-        for g in raw_genres:
-            if g in _GENRE_NORMALIZE:
-                normalized = _GENRE_NORMALIZE[g]
-                if normalized is not None:
-                    all_genres.add(normalized)
-            else:
-                all_genres.add(g)
-
-        # --- Annees distinctes pour le filtre ---
-        movie_years = session.exec(
-            select(MovieModel.year).where(MovieModel.year.is_not(None)).distinct()
-        ).all()
-        series_years = session.exec(
-            select(SeriesModel.year).where(SeriesModel.year.is_not(None)).distinct()
-        ).all()
-        all_years = sorted(set(movie_years + series_years), reverse=True)
-
-        # --- Valeurs distinctes techniques (films uniquement) ---
-        raw_resolutions = session.exec(
-            select(MovieModel.resolution)
-            .where(MovieModel.resolution.is_not(None))
-            .distinct()
-        ).all()
-        # Convertir en labels et deduper
-        res_labels: set[str] = set()
-        for r in raw_resolutions:
-            label = _resolution_label(r)
-            if label:
-                res_labels.add(label)
-        all_resolutions = sorted(
-            res_labels,
-            key=lambda x: {"4K": 0, "1080p": 1, "720p": 2, "SD": 3}.get(x, 4),
-        )
-
-        all_codecs_video = sorted(
-            r
-            for r in session.exec(
-                select(MovieModel.codec_video)
-                .where(MovieModel.codec_video.is_not(None))
-                .distinct()
-            ).all()
-            if r
-        )
-
-        all_codecs_audio = sorted(
-            r
-            for r in session.exec(
-                select(MovieModel.codec_audio)
-                .where(MovieModel.codec_audio.is_not(None))
-                .distinct()
-            ).all()
-            if r
-        )
-
-        # --- Langues distinctes pour le filtre ---
-        import json as _json
-
-        raw_langs: set[str] = set()
-        all_movie_langs = session.exec(
-            select(MovieModel.languages_json).where(
-                MovieModel.languages_json.is_not(None)
-            )
-        ).all()
-        for lj in all_movie_langs:
-            try:
-                raw_langs.update(_json.loads(lj))
-            except (ValueError, TypeError):
-                pass
-        all_languages = sorted(raw_langs)
+        facets = _get_library_facets(session)
 
     finally:
         session.close()
@@ -482,12 +516,12 @@ async def library_index(
         "total_items": total_items,
         "page": page,
         "total_pages": total_pages,
-        "genres": sorted(all_genres),
-        "years": all_years,
-        "resolutions": all_resolutions,
-        "codecs_video": all_codecs_video,
-        "codecs_audio": all_codecs_audio,
-        "languages": all_languages,
+        "genres": facets["genres"],
+        "years": facets["years"],
+        "resolutions": facets["resolutions"],
+        "codecs_video": facets["codecs_video"],
+        "codecs_audio": facets["codecs_audio"],
+        "languages": facets["languages"],
         "current_type": type,
         "current_genre": genre,
         "current_year": year_int,
