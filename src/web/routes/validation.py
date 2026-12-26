@@ -72,7 +72,7 @@ _SERIES_SOURCES = ("tvdb", "tmdb_tv")
 
 # S01E01, S1E1, S01E100 ou 1x01 (mais pas 1920x1080 ni x264)
 _EPISODE_RE = re.compile(
-    r"\bS\d{1,2}[ ._-]?E\d{1,3}|\b\d{1,2}x\d{2,3}(?!\d)", re.IGNORECASE
+    r"(?<![A-Za-z0-9])(?:S\d{1,2}[ ._-]?E\d{1,3}|\d{1,2}x\d{2,3}(?!\d))", re.IGNORECASE
 )
 
 
