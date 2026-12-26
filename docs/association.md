@@ -215,7 +215,8 @@ Le bouton de transfert est **grisé** tant que tous les doublons ne sont pas tra
 
 ## Vérification par le générique
 
-**Fichier** : `src/services/credits_analyzer.py` — option `a` de la validation manuelle CLI.
+**Fichier** : `src/services/credits_analyzer.py` — option `a` de la validation manuelle CLI, et bouton de
+l'écran Import (`src/web/credits_check.py`, tâche de fond, résultats en mémoire).
 
 `verify_by_credits()` lit le générique (ffmpeg + Tesseract) et cherche les castings des 10 meilleurs
 candidats, fournis par `get_credit_names()` (TMDB : 15 acteurs et réalisateurs ; TVDB : 15 acteurs).

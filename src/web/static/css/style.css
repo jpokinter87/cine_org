@@ -10316,6 +10316,28 @@ details[open] > .maint-issue-toggle::before {
 
 .import-message { margin: 0; }
 
+.import-credits {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.9rem 1.1rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.import-credits p { margin: 0; }
+.import-credits .import-credits-title { color: var(--text-primary); font-size: 1rem; }
+.import-credits-found { border-color: var(--accent); }
+
+.action-btn-play:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
 .import-report-list {
     margin: 0;
     padding-left: 1.25rem;

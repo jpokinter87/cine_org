@@ -12,6 +12,10 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from loguru import logger
 
+from src.services.credits_analyzer import missing_prerequisites
+from src.utils.helpers import parse_candidates
+
+from ..credits_check import CreditsCheck, candidate_keys, get_checks, run_check
 from ..deps import templates
 from ..import_state import ImportView, build_import_view
 from .transfer import (
@@ -25,7 +29,7 @@ from .transfer import (
     resolve_duplicate_in_batch,
     send_back_pending,
 )
-from .validation import apply_choice, build_detail_context
+from .validation import _is_series, apply_choice, build_detail_context
 from ..season_split import SplitProgress, run_split
 from .workflow import start_workflow
 
@@ -169,7 +173,17 @@ async def _render_item_or_overview(
     if pending is None or pending.id not in arbitrable:
         return templates.TemplateResponse(request, "import/_overview.html", ctx)
 
-    ctx.update(await build_detail_context(container, pending, page))
+    checks = get_checks(request.app.state)
+    verdict = checks.verdict_for(pending.id, parse_candidates(pending.candidates))
+    best = verdict.recommended if verdict else None
+    ctx.update(
+        await build_detail_context(
+            container, pending, page, first=best.candidate.result if best else None
+        )
+    )
+    ctx["credits"] = verdict
+    ctx["credits_running"] = checks.is_running(pending.id)
+    ctx["credits_missing"] = await asyncio.to_thread(missing_prerequisites)
     ctx["choose_url"] = f"/import/item/{pending.id}/choose"
     return templates.TemplateResponse(request, "import/_item.html", ctx)
 
@@ -227,6 +241,42 @@ async def import_ignore(request: Request, pending_id: str):
         service.reject_pending(pending)
         message = "Fichier ignoré : il reste dans les téléchargements."
     return await _render_item_or_overview(request, None, message=message)
+
+
+@router.post("/item/{pending_id}/credits", response_class=HTMLResponse)
+async def import_credits(request: Request, pending_id: str):
+    """Lance la lecture du générique d'un fichier à arbitrer (tâche de fond)."""
+    state = request.app.state
+    service = state.container.validation_service()
+    pending = service.get_pending_by_id(pending_id)
+    checks = get_checks(state)
+    message = _busy_message(state)
+    if checks.running is not None:
+        message = "Un générique est déjà en cours de lecture : attends sa fin."
+    missing = await asyncio.to_thread(missing_prerequisites)
+    if missing:
+        message = f"Erreur : {missing}"
+    candidates = parse_candidates(pending.candidates) if pending else []
+    video = pending.video_file if pending else None
+    # Aucun await entre ce contrôle et l'affectation : deux clics rapprochés ne
+    # lancent pas deux lectures
+    if not message and candidates and video and video.path and not checks.running:
+        checks.done.pop(pending_id, None)
+        checks.running = CreditsCheck(pending_id, candidate_keys(candidates))
+        is_series = _is_series(candidates, video.filename or video.path.name)
+        state.credits_task = asyncio.create_task(
+            run_check(checks, service, pending, is_series)
+        )
+    return await _render_item_or_overview(request, pending_id, message=message)
+
+
+@router.get("/item/{pending_id}/credits", response_class=HTMLResponse)
+async def import_credits_progress(request: Request, pending_id: str):
+    """Fin de lecture : réaffiche le fichier avec le résultat."""
+    if get_checks(request.app.state).is_running(pending_id):
+        # 204 : htmx laisse l'affichage tel quel
+        return Response(status_code=204)
+    return await _render_item_or_overview(request, pending_id)
 
 
 @router.post("/item/{pending_id}/change", response_class=HTMLResponse)

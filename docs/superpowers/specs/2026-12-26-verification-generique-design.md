@@ -1,7 +1,7 @@
 # Vérification par le générique — spec
 
 Date : 2026-12-26 · Branche `feat/verif-generique` (worktree `../cine_org-verif-generique`) ·
-État : validée par l'utilisateur le 2026-12-26, PR 1 terminée sur la branche ; PR 2 (écran Import) à faire
+État : validée par l'utilisateur le 2026-12-26, PR 1 ouverte (#58) ; PR 2 (écran Import) terminée sur `feat/verif-generique-import`
 
 ## Problème
 Quand plusieurs films ou séries portent le même titre, le score (titre, année, durée) ne les
