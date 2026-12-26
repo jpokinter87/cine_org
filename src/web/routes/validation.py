@@ -7,9 +7,11 @@ série (apply_choice), « Visionner » et les recherches manuelles (par titre et
 par ID externe). Les anciennes pages redirigent vers /import.
 """
 
+import html
 import logging
 import re
-from typing import Optional
+from typing import Literal, Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -22,6 +24,17 @@ from ..deps import templates
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/validation")
+
+ExternalIdType = Literal["tmdb", "tvdb", "imdb"]
+
+
+def no_result_text(id_type: str, id_value: str) -> str:
+    """Message « aucun résultat » d'une recherche par ID, saisie échappée."""
+    return (
+        f"Aucun résultat pour {html.escape(id_type.upper())} ID : "
+        f"<strong>{html.escape(id_value)}</strong>"
+    )
+
 
 # Nombre max de candidats enrichis par page détail
 _MAX_ENRICHED_CANDIDATES = 10
@@ -291,6 +304,9 @@ async def play_pending(
     service = container.validation_service()
     pending = service.get_pending_by_id(pending_id)
 
+    # Repris de l'URL dans le HTML : jamais tel quel
+    pending_id = quote(pending_id, safe="")
+
     if pending is None or not pending.video_file or not pending.video_file.path:
         return HTMLResponse(
             '<span class="play-error"'
@@ -313,10 +329,8 @@ async def play_pending(
     pid, is_remote, pname = _launch_player(resolved, profile_name=profile)
 
     # Retourner un fragment "Lecture en cours" avec polling pour revenir au bouton
-    import html as _html
-
     label = (
-        f"Lecture en cours… ({_html.escape(pname)})" if pname else "Lecture en cours…"
+        f"Lecture en cours… ({html.escape(pname)})" if pname else "Lecture en cours…"
     )
     html_resp = (
         f'<span class="play-launched"'
@@ -337,14 +351,15 @@ async def play_status_pending(
     """Verifie si le lecteur tourne encore, sinon retourne le bouton Visionner."""
     from ..routes.library.player import _active_players
 
+    # Repris de l'URL dans le HTML : jamais tel quel
+    pending_id = quote(pending_id, safe="")
+
     if pid in _active_players:
         proc, is_remote, pname = _active_players[pid]
         if proc.poll() is None:
             # Encore en cours
-            import html as _html
-
             label = (
-                f"Lecture en cours… ({_html.escape(pname)})"
+                f"Lecture en cours… ({html.escape(pname)})"
                 if pname
                 else "Lecture en cours…"
             )
@@ -449,7 +464,7 @@ async def search_manual(
 async def search_by_id(
     request: Request,
     pending_id: str,
-    id_type: str = Query(...),
+    id_type: ExternalIdType = Query(...),
     id_value: str = Query(...),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) via HTMX."""
@@ -479,7 +494,7 @@ async def search_by_id(
     if details is None:
         return HTMLResponse(
             '<div class="search-empty">'
-            f"<p>Aucun résultat pour {id_type.upper()} ID : <strong>{id_value}</strong></p>"
+            f"<p>{no_result_text(id_type, id_value)}</p>"
             "</div>"
         )
 

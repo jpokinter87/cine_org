@@ -7,6 +7,7 @@ Traitement redirige vers /import.
 """
 
 import asyncio
+import html
 import json
 import logging
 from datetime import datetime
@@ -583,15 +584,15 @@ async def anomalies_accept(
         except Exception as exc:
             logger.warning("validate_candidate échec pour %s : %s", pending.id, exc)
 
-    html = (
+    fragment = (
         '<div class="anomaly-resolved anomaly-resolved-success">'
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         'width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>'
         f"<span>{validated} épisode(s) acceptés comme découpage alternatif — "
-        f"{group.series_title} S{season:02d}.</span>"
+        f"{html.escape(group.series_title)} S{season:02d}.</span>"
         "</div>"
     )
-    return HTMLResponse(html)
+    return HTMLResponse(fragment)
 
 
 @router.post("/anomalies/dismiss", response_class=HTMLResponse)
@@ -630,14 +631,14 @@ async def anomalies_trash(
         except Exception as exc:
             logger.warning("reject_pending échec pour %s : %s", pending.id, exc)
 
-    html = (
+    fragment = (
         '<div class="anomaly-resolved anomaly-resolved-trash">'
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         'width="18" height="18"><polyline points="3 6 5 6 21 6"/>'
         '<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'
         "</svg>"
         f"<span>{trashed} fichier(s) mis à la corbeille — "
-        f"{group.series_title} S{season:02d}.</span>"
+        f"{html.escape(group.series_title)} S{season:02d}.</span>"
         "</div>"
     )
-    return HTMLResponse(html)
+    return HTMLResponse(fragment)

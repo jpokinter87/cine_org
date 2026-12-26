@@ -24,6 +24,7 @@ from ....infrastructure.persistence.models import (
 )
 from ...deps import templates
 from ..quality import _remove_from_cache as _remove_from_quality_cache
+from ..validation import ExternalIdType, no_result_text
 from .helpers import (
     _duration_indicator,
     _find_movie_file,
@@ -419,7 +420,7 @@ async def movie_reassociate_search(request: Request, movie_id: int, q: str = "")
 async def movie_reassociate_search_by_id(
     request: Request,
     movie_id: int,
-    id_type: str = Query(...),
+    id_type: ExternalIdType = Query(...),
     id_value: str = Query(...),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) pour ré-association film."""
@@ -435,8 +436,7 @@ async def movie_reassociate_search_by_id(
     if details is None:
         return HTMLResponse(
             '<p class="reassociate-empty">'
-            f"Aucun résultat pour {id_type.upper()} ID : <strong>{id_value}</strong>"
-            "</p>"
+            f"{no_result_text(id_type, id_value)}</p>"
         )
 
     # Récupérer la durée locale et le tmdb_id actuel
@@ -714,7 +714,7 @@ async def series_reassociate_search(request: Request, series_id: int, q: str = "
 async def series_reassociate_search_by_id(
     request: Request,
     series_id: int,
-    id_type: str = Query(...),
+    id_type: ExternalIdType = Query(...),
     id_value: str = Query(...),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) pour ré-association série."""
@@ -732,8 +732,7 @@ async def series_reassociate_search_by_id(
     if details is None:
         return HTMLResponse(
             '<p class="reassociate-empty">'
-            f"Aucun résultat pour {id_type.upper()} ID : <strong>{id_value}</strong>"
-            "</p>"
+            f"{no_result_text(id_type, id_value)}</p>"
         )
 
     # Récupérer le tmdb_id actuel et les stats locales
