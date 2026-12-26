@@ -22,7 +22,6 @@ from .helpers import (
     _genre_json_escaped,
     _parse_genres,
     _effective_poster_url,
-    _poster_url,
     _resolution_label,
     _resolution_pixels,
     _title_search_filter,
@@ -85,6 +84,9 @@ async def library_index(
         except (ValueError, TypeError):
             pass
 
+    # Des espaces seuls ne sont pas une recherche
+    q = (q or "").strip()
+
     session = next(get_session())
     try:
         # Filtres propres aux séries : dès qu'un est actif, aucun film ne doit
@@ -128,13 +130,21 @@ async def library_index(
                 movie_stmt = movie_stmt.where(sa_or(*genre_conditions))
             if person:
                 if person_role == "director":
-                    movie_stmt = movie_stmt.where(MovieModel.director.contains(person))
+                    movie_stmt = movie_stmt.where(
+                        MovieModel.director.contains(person, autoescape=True)
+                    )
                 elif person_role == "actor":
-                    movie_stmt = movie_stmt.where(MovieModel.cast_json.contains(person))
+                    movie_stmt = movie_stmt.where(
+                        MovieModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
+                    )
                 else:
                     movie_stmt = movie_stmt.where(
-                        MovieModel.director.contains(person)
-                        | MovieModel.cast_json.contains(person)
+                        MovieModel.director.contains(person, autoescape=True)
+                        | MovieModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
                     )
             if codec_video:
                 movie_stmt = movie_stmt.where(MovieModel.codec_video == codec_video)
@@ -235,16 +245,20 @@ async def library_index(
             if person:
                 if person_role == "director":
                     series_stmt = series_stmt.where(
-                        SeriesModel.director.contains(person)
+                        SeriesModel.director.contains(person, autoescape=True)
                     )
                 elif person_role == "actor":
                     series_stmt = series_stmt.where(
-                        SeriesModel.cast_json.contains(person)
+                        SeriesModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
                     )
                 else:
                     series_stmt = series_stmt.where(
-                        SeriesModel.director.contains(person)
-                        | SeriesModel.cast_json.contains(person)
+                        SeriesModel.director.contains(person, autoescape=True)
+                        | SeriesModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
                     )
 
             if no_poster == "1":

@@ -47,6 +47,22 @@ def resolve_series_info(session, video_file) -> tuple[int, int]:
     return _extract_series_info(video_file.filename or "" if video_file else "")
 
 
+def _is_storage_reachable(path: Path) -> bool:
+    """
+    Faux si le stockage d'un fichier absent paraît démonté.
+
+    Un point de montage vide est le premier dossier existant en remontant ; un
+    fichier simplement supprimé laisse des voisins ou un parent non vide.
+    """
+    if path.parent.is_dir():
+        return True
+    folder = next((p for p in path.parents if p.is_dir()), None)
+    try:
+        return folder is not None and any(folder.iterdir())
+    except OSError:
+        return False
+
+
 def _merged_file_exists(session: Session, remap: EpisodeRemapModel) -> bool:
     """Vrai si le fichier fusionné d'une partie existe (à ranger ou rangé)."""
     if remap.merged_path and Path(remap.merged_path).exists():
@@ -54,6 +70,9 @@ def _merged_file_exists(session: Session, remap: EpisodeRemapModel) -> bool:
     if not remap.storage_path:
         return False
     if Path(remap.storage_path).exists():
+        return True
+    if not _is_storage_reachable(Path(remap.storage_path)):
+        # Stockage démonté : ne rien conclure, tout est gardé
         return True
     # Rangé puis renommé (réassociation, renommage) : la fiche fait foi
     file_path = session.exec(
@@ -130,14 +149,23 @@ def drop_stale_remaps(session: Session) -> set[str]:
         and Path(r.source_path).exists()
         and not _merged_file_exists(session, r)
     }
-    dropped = [r for r in rows if _key(r) in stale]
+    # Saison dont plus aucun fichier n'est là : sa renumérotation s'appliquerait
+    # à tort à un autre fichier arrivant plus tard au même chemin.
+    present = {
+        _key(r)
+        for r in rows
+        if os.path.lexists(r.source_path)
+        or not _is_storage_reachable(Path(r.source_path))
+    }
+    gone = {_key(r) for r in rows} - present
+    dropped = [r for r in rows if _key(r) in stale | gone]
     paths = {r.source_path for r in dropped}
     for row in dropped:
         session.delete(row)
     if dropped:
         session.commit()
         logger.warning(
-            "Fichier fusionné disparu : renumérotation oubliée pour {} fichier(s)",
+            "Fichiers disparus : renumérotation oubliée pour {} fichier(s)",
             len(dropped),
         )
     return paths

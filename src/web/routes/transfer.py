@@ -7,16 +7,22 @@ conflits. L'ancienne page Transfert redirige vers /import.
 """
 
 import asyncio
+import itertools
 import json
+import os
+import re
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.responses import StreamingResponse
 
 from loguru import logger
+
+from src.services.transferer import ConflictType
+from src.utils.helpers import parse_candidates
 
 
 router = APIRouter(prefix="/transfer")
@@ -25,6 +31,9 @@ router = APIRouter(prefix="/transfer")
 # ═══════════════════════════════════════
 # Structures de données
 # ═══════════════════════════════════════
+
+# Réponses possibles à un doublon ou à un conflit de rangement
+DuplicateChoice = Literal["keep_old", "keep_old_trash", "keep_new", "keep_both", "skip"]
 
 
 class BatchPrepareProgress:
@@ -55,6 +64,9 @@ class TransferProgress:
         self.conflict_data: Optional[dict] = None
         self.conflict_choice: Optional[str] = None
         self.conflict_event: asyncio.Event = asyncio.Event()
+
+        # Arrêt du service : finir le fichier en cours, enregistrer, puis sortir
+        self.stop_requested: bool = False
 
         # Mode simulation
         self.dry_run: bool = False
@@ -160,6 +172,20 @@ def _clear_settled_pendings(container, settled: list[dict]) -> None:
                 video_file_repo.delete(video_file.id)
         except Exception as e:
             logger.warning("Retrait de la file échoué pour %s : %s", pending.id, e)
+
+
+def _free_names(
+    destination: Path, symlink_dest: Optional[Path]
+) -> tuple[Path, Optional[Path]]:
+    """Premier suffixe « (2) », « (3) »… libre à la fois dans storage/ et video/."""
+    for n in itertools.count(2):
+        names = [
+            p.with_name(f"{p.stem} ({n}){p.suffix}") if p else None
+            for p in (destination, symlink_dest)
+        ]
+        if not any(p and os.path.lexists(p) for p in names):
+            return names[0], names[1]
+    raise AssertionError("inatteignable")
 
 
 def _maybe_trash_source(transfer: dict, choice: str, settings, dry_run: bool) -> None:
@@ -345,9 +371,7 @@ def _sandbox_existing(
             return False
 
         if episode_key:
-            import re
-
-            pattern = re.compile(re.escape(episode_key), re.IGNORECASE)
+            pattern = re.compile(re.escape(episode_key) + r"(?!\d)", re.IGNORECASE)
             for item in entries:
                 if item.is_symlink() and pattern.search(item.name):
                     item.unlink()
@@ -394,14 +418,16 @@ def _sandbox_existing(
 
     if episode_key:
         # Séries : ne sandboxer que les fichiers de l'épisode spécifique
-        import re
-
-        pattern = re.compile(re.escape(episode_key), re.IGNORECASE)
+        # « S01E10 » ne doit pas emporter « S01E100 »
+        pattern = re.compile(re.escape(episode_key) + r"(?!\d)", re.IGNORECASE)
         moved = 0
         for item in storage_path.rglob("*"):
             if item.is_file() and pattern.search(item.name):
                 item_rel = item.relative_to(storage_dir)
                 dest = sandbox_dir / item_rel
+                if os.path.lexists(dest):
+                    # Une ancienne version y est déjà : ne pas l'écraser
+                    dest, _ = _free_names(dest, None)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(item), str(dest))
                 moved += 1
@@ -468,7 +494,10 @@ def _write_transfer_log(details: list[dict], storage_dir: Path) -> None:
 
 
 def new_group_stats(transfers: list[dict]) -> dict[str, dict]:
-    """Nombre et taille totale des nouveaux fichiers par groupe doublon."""
+    """
+    Par groupe doublon : nombre et taille des nouveaux fichiers, et taille de
+    chaque fichier existant concerné (les épisodes d'une série se cumulent).
+    """
     _new_group_stats: dict[str, dict] = {}  # group_key → {count, total_size}
     for t in transfers:
         if t.get("has_duplicate"):
@@ -476,9 +505,11 @@ def new_group_stats(transfers: list[dict]) -> dict[str, dict]:
             source = t.get("source")
             size = source.stat().st_size if source and source.exists() else 0
             if gk not in _new_group_stats:
-                _new_group_stats[gk] = {"count": 0, "total_size": 0}
+                _new_group_stats[gk] = {"count": 0, "total_size": 0, "existing": {}}
             _new_group_stats[gk]["count"] += 1
             _new_group_stats[gk]["total_size"] += size
+            for info in getattr(t.get("duplicate_match"), "existing_files", None) or []:
+                _new_group_stats[gk]["existing"][info.path] = info.size_bytes
 
     return _new_group_stats
 
@@ -489,12 +520,14 @@ def duplicate_info_for(t: dict, group_stats: dict[str, dict]) -> Optional[dict]:
     duplicate_info = None
     if t.get("has_duplicate") and duplicate_match:
         quality = duplicate_match.quality
-        existing_count = len(duplicate_match.existing_files)
-        existing_total = sum(f.size_bytes for f in duplicate_match.existing_files)
-        existing_avg = existing_total // existing_count if existing_count else 0
-
         gk = f"{t.get('title', '')}|{t.get('year')}"
         new_stats = group_stats.get(gk, {"count": 1, "total_size": 0})
+        existing = new_stats.get("existing") or {
+            f.path: f.size_bytes for f in duplicate_match.existing_files
+        }
+        existing_count = len(existing)
+        existing_total = sum(existing.values())
+        existing_avg = existing_total // existing_count if existing_count else 0
         new_count = new_stats["count"]
         new_avg = new_stats["total_size"] // new_count if new_count else 0
 
@@ -548,6 +581,44 @@ def duplicate_info_for(t: dict, group_stats: dict[str, dict]) -> Optional[dict]:
 # ═══════════════════════════════════════
 # Logique de transfert web
 # ═══════════════════════════════════════
+
+
+async def stop_transfer(app_state, timeout: float = 60.0) -> None:
+    """
+    Arrêt du service pendant un rangement : laisse finir le fichier en cours et
+    enregistrer les fiches, le reste du lot attendra le prochain démarrage.
+    """
+    task = getattr(app_state, "transfer_task", None)
+    progress = getattr(app_state, "transfer_progress", None)
+    if task is None or task.done() or progress is None:
+        return
+    progress.stop_requested = True
+    progress.conflict_event.set()  # un conflit affiché : fichier passé
+    await asyncio.wait({task}, timeout=timeout)
+
+
+CONFLICT_TIMEOUT = 1800.0  # secondes laissées à l'utilisateur pour trancher
+
+
+async def _wait_for_choice(progress: TransferProgress, name: str) -> Optional[str]:
+    """
+    Attend le choix de l'utilisateur sur le conflit affiché.
+
+    Sans réponse à temps, le fichier est passé. Dans tous les cas l'événement
+    finit posé : le flux SSE qui l'attend aussi repart.
+    """
+    try:
+        await asyncio.wait_for(progress.conflict_event.wait(), timeout=CONFLICT_TIMEOUT)
+        choice = progress.conflict_choice
+    except asyncio.TimeoutError:
+        logger.warning("Conflit sans réponse pour {} — passé", name)
+        choice = "skip"
+    finally:
+        progress.conflict_pending = False
+        progress.conflict_data = None
+        progress.conflict_choice = None
+        progress.conflict_event.set()
+    return choice
 
 
 async def _run_web_transfer(
@@ -613,15 +684,21 @@ async def _run_web_transfer(
             )
             # Élément courant de la boucle : réglé, à retirer de la file
             settled.append(transfer)
+            transferred.append(transfer)
 
         # Éléments réglés (transférés, doublon identique, ancien conservé) :
         # retirés de la file en fin de transfert. Erreurs et conflits passés y restent.
         settled: list[dict] = []
+        # Seuls éléments dont la fiche est écrite. L'existence de la destination
+        # ne suffit pas : c'est peut-être l'ancien fichier, conservé.
+        transferred: list[dict] = []
 
         # Suivi des répertoires déjà déplacés vers sandbox (éviter de move N fois)
         _moved_to_sandbox: set[str] = set()
 
         for i, transfer in enumerate(transfers):
+            if progress.stop_requested:
+                break
             source = transfer["source"]
             destination = transfer["destination"]
             symlink_dest = transfer.get("symlink_destination")
@@ -633,6 +710,9 @@ async def _run_web_transfer(
             progress.filename = source_name
             progress.message = f"{mode_label} : {source_name}"
 
+            # Posé plus bas selon le choix fait : ne rien garder d'un essai précédent
+            transfer.pop("movie_version", None)
+
             # Vérifier les doublons pré-transfert (titres similaires existants)
             duplicate_match = transfer.get("duplicate_match")
             pre_resolution = transfer.get("duplicate_resolution")
@@ -641,7 +721,9 @@ async def _run_web_transfer(
             if transfer.get("has_duplicate") and duplicate_match and pre_resolution:
                 if pre_resolution in ("keep_old", "keep_old_trash"):
                     progress.conflicts_resolved += 1
-                    _maybe_trash_source(transfer, pre_resolution, settings, dry_run)
+                    await asyncio.to_thread(
+                        _maybe_trash_source, transfer, pre_resolution, settings, dry_run
+                    )
                     settled.append(transfer)
                     suffix = (
                         " + source en corbeille"
@@ -671,7 +753,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -699,7 +782,8 @@ async def _run_web_transfer(
 
                         # Transférer le nouveau fichier
                         try:
-                            result = transferer.transfer_file(
+                            result = await asyncio.to_thread(
+                                transferer.transfer_file,
                                 source,
                                 destination,
                                 create_symlink=True,
@@ -745,7 +829,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -783,6 +868,7 @@ async def _run_web_transfer(
             elif transfer.get("has_duplicate") and duplicate_match:
                 quality = duplicate_match.quality
 
+                progress.conflict_event.clear()
                 progress.conflict_pending = True
                 progress.conflict_data = {
                     "type": "similar_content",
@@ -840,8 +926,8 @@ async def _run_web_transfer(
                             else None
                         )
                         if best_existing:
-                            existing_info = transferer._get_file_info(
-                                best_existing.path
+                            existing_info = await asyncio.to_thread(
+                                transferer._get_file_info, best_existing.path
                             )
                             progress.conflict_data.update(
                                 {
@@ -853,7 +939,9 @@ async def _run_web_transfer(
                                     or "?",
                                 }
                             )
-                        new_info = transferer._get_file_info(source)
+                        new_info = await asyncio.to_thread(
+                            transferer._get_file_info, source
+                        )
                         progress.conflict_data.update(
                             {
                                 "new_resolution": new_info.resolution or "?",
@@ -864,27 +952,16 @@ async def _run_web_transfer(
                     except Exception:
                         pass
 
-                progress.conflict_event.clear()
                 progress.message = (
                     f"Doublon détecté : {display_name} — en attente de résolution"
                 )
-                try:
-                    await asyncio.wait_for(progress.conflict_event.wait(), timeout=1800)
-                except asyncio.TimeoutError:
-                    logger.warning(
-                        "Timeout attente résolution conflit doublon pour {} — passé",
-                        display_name,
-                    )
-                    progress.conflict_choice = "skip"
-
-                choice = progress.conflict_choice
-                progress.conflict_pending = False
-                progress.conflict_data = None
-                progress.conflict_choice = None
+                choice = await _wait_for_choice(progress, display_name)
 
                 if choice in ("keep_old", "keep_old_trash"):
                     progress.conflicts_resolved += 1
-                    _maybe_trash_source(transfer, choice, settings, dry_run)
+                    await asyncio.to_thread(
+                        _maybe_trash_source, transfer, choice, settings, dry_run
+                    )
                     settled.append(transfer)
                     suffix = (
                         " + source en corbeille" if choice == "keep_old_trash" else ""
@@ -909,7 +986,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -935,7 +1013,8 @@ async def _run_web_transfer(
                             continue
                         # Transférer le nouveau normalement
                         try:
-                            result = transferer.transfer_file(
+                            result = await asyncio.to_thread(
+                                transferer.transfer_file,
                                 source,
                                 destination,
                                 create_symlink=True,
@@ -969,7 +1048,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -1003,11 +1083,22 @@ async def _run_web_transfer(
                     continue
 
             # Vérifier les conflits de fichier (hash)
-            conflict = transferer.check_conflict(source, destination)
+            conflict = await asyncio.to_thread(
+                transferer.check_conflict, source, destination
+            )
+
+            if (
+                conflict
+                and transfer.get("movie_version")
+                and conflict.conflict_type != ConflictType.DUPLICATE
+            ):
+                # « Garder les deux » déjà choisi : un nom libre, sans redemander
+                destination, symlink_dest = _free_names(destination, symlink_dest)
+                transfer["destination"] = destination
+                transfer["symlink_destination"] = symlink_dest
+                conflict = None
 
             if conflict:
-                from src.services.transferer import ConflictType
-
                 if conflict.conflict_type == ConflictType.DUPLICATE:
                     progress.duplicates_ignored += 1
                     progress.duplicate_files.append(display_name)
@@ -1030,6 +1121,7 @@ async def _run_web_transfer(
                     )
                     new_size = source.stat().st_size if source.exists() else 0
 
+                    progress.conflict_event.clear()
                     progress.conflict_pending = True
                     progress.conflict_data = {
                         "type": conflict.conflict_type.value,
@@ -1043,8 +1135,12 @@ async def _run_web_transfer(
                     }
 
                     try:
-                        existing_info = transferer._get_file_info(existing_path)
-                        new_info = transferer._get_file_info(source)
+                        existing_info = await asyncio.to_thread(
+                            transferer._get_file_info, existing_path
+                        )
+                        new_info = await asyncio.to_thread(
+                            transferer._get_file_info, source
+                        )
                         progress.conflict_data.update(
                             {
                                 "existing_resolution": existing_info.resolution or "?",
@@ -1069,29 +1165,17 @@ async def _run_web_transfer(
                             }
                         )
 
-                    progress.conflict_event.clear()
                     progress.message = (
                         f"Conflit : {display_name} — en attente de résolution"
                     )
-                    try:
-                        await asyncio.wait_for(
-                            progress.conflict_event.wait(), timeout=1800
-                        )
-                    except asyncio.TimeoutError:
-                        logger.warning(
-                            "Timeout attente résolution conflit pour {} — passé",
-                            display_name,
-                        )
-                        progress.conflict_choice = "skip"
-
-                    choice = progress.conflict_choice
-                    progress.conflict_pending = False
-                    progress.conflict_data = None
-                    progress.conflict_choice = None
+                    choice = await _wait_for_choice(progress, display_name)
 
                     if choice in ("keep_old", "keep_old_trash"):
                         progress.conflicts_resolved += 1
-                        _maybe_trash_source(transfer, choice, settings, dry_run)
+                        settled.append(transfer)
+                        await asyncio.to_thread(
+                            _maybe_trash_source, transfer, choice, settings, dry_run
+                        )
                         suffix = (
                             " + source en corbeille"
                             if choice == "keep_old_trash"
@@ -1114,8 +1198,11 @@ async def _run_web_transfer(
                         else:
                             try:
                                 trash_dir = _get_trash_dir(settings)
-                                transferer.move_to_staging(existing_path, trash_dir)
-                                result = transferer.transfer_file(
+                                await asyncio.to_thread(
+                                    transferer.move_to_staging, existing_path, trash_dir
+                                )
+                                result = await asyncio.to_thread(
+                                    transferer.transfer_file,
                                     source,
                                     destination,
                                     create_symlink=True,
@@ -1153,15 +1240,9 @@ async def _run_web_transfer(
                         continue
 
                     elif choice == "keep_both":
-                        stem = destination.stem
-                        suffix = destination.suffix
-                        destination = destination.with_name(f"{stem} (2){suffix}")
-                        if symlink_dest:
-                            sym_stem = symlink_dest.stem
-                            sym_suffix = symlink_dest.suffix
-                            symlink_dest = symlink_dest.with_name(
-                                f"{sym_stem} (2){sym_suffix}"
-                            )
+                        destination, symlink_dest = _free_names(
+                            destination, symlink_dest
+                        )
                         # La fiche est enregistrée d'après le dict du transfert :
                         # sans ces chemins, elle pointerait sur l'ancien fichier.
                         transfer["destination"] = destination
@@ -1184,7 +1265,8 @@ async def _run_web_transfer(
                 await asyncio.sleep(0.15)
             else:
                 try:
-                    result = transferer.transfer_file(
+                    result = await asyncio.to_thread(
+                        transferer.transfer_file,
                         source,
                         destination,
                         create_symlink=True,
@@ -1219,14 +1301,11 @@ async def _run_web_transfer(
         if not dry_run:
             from src.services.transfer_persistence import persist_transfers
 
-            done = [
-                t
-                for t in transfers
-                if t.get("destination") and Path(str(t["destination"])).exists()
-            ]
             session = container.session()
             try:
-                series_ids, failures = persist_transfers(session, done)
+                series_ids, failures = await asyncio.to_thread(
+                    persist_transfers, session, transferred
+                )
             finally:
                 session.close()
             for name, error in failures:
@@ -1307,12 +1386,14 @@ async def _prepare_batch_async(
             progress.filename = filename
             progress.message = f"Préparation : {filename}"
 
+        skipped: dict[str, str] = {}
         transfers = await build_transfers_batch(
             validated_list,
             container,
             storage_dir,
             video_dir,
             on_progress=_on_progress,
+            skipped=skipped,
         )
 
         # Reporter les doublons déjà tranchés (clé titre + année, comme
@@ -1323,6 +1404,7 @@ async def _prepare_batch_async(
 
         # Stocker les résultats
         app_state.transfer_batch = transfers
+        app_state.transfer_batch_skipped = skipped
         app_state.transfer_storage_dir = storage_dir
         app_state.transfer_video_dir = video_dir
 
@@ -1359,6 +1441,22 @@ def mark_batch_stale(app_state) -> None:
     app_state.transfer_batch_stale = True
 
 
+_BUSY = (
+    ("transfer_progress", "Un rangement est déjà en cours."),
+    ("workflow_progress", "Un scan est en cours : attends sa fin."),
+    ("split_progress", "Une fusion est en cours : attends sa fin."),
+)
+
+
+def busy_message(app_state, ignore: tuple[str, ...] = ()) -> str:
+    """Message si un rangement, un scan ou une fusion tourne, sinon chaîne vide."""
+    for name, message in _BUSY:
+        running = getattr(app_state, name, None)
+        if name not in ignore and running is not None and not running.complete:
+            return message
+    return ""
+
+
 def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     """
     Reconstruit le lot en arrière-plan s'il est absent ou périmé.
@@ -1366,7 +1464,7 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     Une seule reconstruction à la fois : si une est en cours, elle est
     renvoyée telle quelle. Un lot marqué périmé pendant qu'elle tourne
     sera reconstruit à l'appel suivant. Rien n'est lancé pendant un
-    rangement ni pendant un scan.
+    rangement, un scan ou une fusion.
 
     Returns:
         La tâche de reconstruction (en cours ou lancée), ou None si le lot
@@ -1375,12 +1473,10 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     task = getattr(app_state, "batch_prepare_task", None)
     if task is not None and not task.done():
         return task
-    # Pas de reconstruction pendant un rangement (fichiers en mouvement) ni
-    # pendant un scan (le workflow vide puis remplit la file de validation)
-    for name in ("transfer_progress", "workflow_progress"):
-        running = getattr(app_state, name, None)
-        if running is not None and not running.complete:
-            return None
+    # Pas de reconstruction pendant un rangement (fichiers en mouvement), un
+    # scan ou une fusion (la file de validation change sous nos pieds)
+    if busy_message(app_state):
+        return None
     is_stale = getattr(app_state, "transfer_batch_stale", False)
     if getattr(app_state, "transfer_batch", None) is not None and not is_stale:
         return None
@@ -1414,12 +1510,20 @@ async def transfer_progress_sse(request: Request):
 
         last_sent = ""
         while not progress.complete:
+            if await request.is_disconnected():
+                return
             # Conflit en attente ?
             if progress.conflict_pending and progress.conflict_data:
                 conflict_json = json.dumps(progress.conflict_data, ensure_ascii=False)
                 yield f"event: conflict\ndata: {conflict_json}\n\n"
                 # Attendre que le conflit soit résolu avant de continuer
-                await progress.conflict_event.wait()
+                while not progress.conflict_event.is_set():
+                    if await request.is_disconnected():
+                        return
+                    try:
+                        await asyncio.wait_for(progress.conflict_event.wait(), 2)
+                    except asyncio.TimeoutError:
+                        yield ": attente\n\n"
                 # Petit délai pour laisser le temps au front de se mettre à jour
                 await asyncio.sleep(0.3)
                 continue
@@ -1511,12 +1615,25 @@ def send_back_pending(app_state, validation_service, pending) -> set[str]:
     Returns:
         Les identifiants renvoyés en arbitrage.
     """
-    candidate_id = pending.selected_candidate_id
+
+    def _selected_ref(entry) -> tuple:
+        """(source, id) retenus : TMDB et TVDB ont des numéros en commun."""
+        selected = next(
+            (
+                c
+                for c in parse_candidates(entry.candidates)
+                if c.id == entry.selected_candidate_id
+            ),
+            None,
+        )
+        return (selected.source if selected else None, entry.selected_candidate_id)
+
+    candidate = _selected_ref(pending)
     validation_service.reset_to_pending(pending)
     sent_back_ids = {pending.id}
-    if candidate_id:
+    if candidate[1]:
         for other in validation_service.list_validated():
-            if other.id != pending.id and other.selected_candidate_id == candidate_id:
+            if other.id != pending.id and _selected_ref(other) == candidate:
                 validation_service.reset_to_pending(other)
                 sent_back_ids.add(other.id)
     _drop_from_batch(app_state, sent_back_ids)
@@ -1542,7 +1659,7 @@ def resolve_duplicate_in_batch(
 @router.post("/resolve-conflict", response_class=HTMLResponse)
 async def resolve_conflict(
     request: Request,
-    choice: str = Form(...),
+    choice: DuplicateChoice = Form(...),
 ):
     """Résout un conflit en attente."""
     progress = getattr(request.app.state, "transfer_progress", None)

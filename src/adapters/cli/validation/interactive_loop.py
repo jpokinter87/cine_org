@@ -8,10 +8,12 @@ et la determination du type de media (film/serie).
 import re
 from typing import TYPE_CHECKING
 
+import httpx
 from guessit import guessit
 from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 
+from src.adapters.api.retry import RateLimitError
 from src.core.entities.video import PendingValidation
 from src.core.ports.api_clients import MediaDetails, SearchResult
 from src.services.credits_analyzer import missing_prerequisites, verify_by_credits
@@ -27,8 +29,8 @@ from .candidate_display import (
 if TYPE_CHECKING:
     from src.services.validation import ValidationService
 
-# Pattern pour detecter un ID IMDB (tt suivi de 7-8 chiffres)
-IMDB_PATTERN = re.compile(r"^tt\d{7,8}$", re.IGNORECASE)
+# Pattern pour detecter un ID IMDB (tt suivi d'au moins 7 chiffres)
+IMDB_PATTERN = re.compile(r"^tt\d{7,}$", re.IGNORECASE)
 
 # Pattern pour detecter les series dans les noms de fichiers (SxxExx, saison, season, episode)
 SERIES_PATTERNS = [
@@ -85,8 +87,10 @@ def determine_is_series(pending: PendingValidation) -> bool:
     if pending.candidates:
         for candidate in pending.candidates:
             source = (
-                candidate.source if hasattr(candidate, "source")
-                else candidate.get("source", "") if isinstance(candidate, dict)
+                candidate.source
+                if hasattr(candidate, "source")
+                else candidate.get("source", "")
+                if isinstance(candidate, dict)
                 else ""
             )
             if source == "tvdb":
@@ -165,13 +169,17 @@ async def _verify_by_credits(
         console.print(f"[red]Vérification indisponible : {missing}[/red]")
         return None
 
-    with console.status("Lecture du générique…"):
-        verdict = await verify_by_credits(
-            pending.video_file.path,
-            candidates,
-            service.get_credit_names,
-            is_series=determine_is_series(pending),
-        )
+    try:
+        with console.status("Lecture du générique…"):
+            verdict = await verify_by_credits(
+                pending.video_file.path,
+                candidates,
+                service.get_credit_names,
+                is_series=determine_is_series(pending),
+            )
+    except OSError as e:
+        console.print(f"[red]Lecture du générique impossible : {escape(str(e))}[/red]")
+        return None
 
     if verdict.year:
         console.print(f"  Copyright le plus récent : {verdict.year}")
@@ -249,7 +257,9 @@ async def validation_loop(
                 display_enriched_candidates(paginator, pending, details_map)
             else:
                 filename = (
-                    pending.video_file.filename if pending.video_file else "Fichier inconnu"
+                    pending.video_file.filename
+                    if pending.video_file
+                    else "Fichier inconnu"
                 )
                 console.print(f"\n[bold cyan]Fichier:[/bold cyan] {filename}")
                 console.print("[yellow]Aucun candidat disponible[/yellow]")
@@ -328,7 +338,9 @@ async def validation_loop(
                     paginator = CandidatePaginator(scored_results)
                     # Reinitialiser le cache des details pour les nouveaux candidats
                     details_cache.clear()
-                    console.print(f"[green]{len(results)} resultat(s) trouve(s)[/green]")
+                    console.print(
+                        f"[green]{len(results)} resultat(s) trouve(s)[/green]"
+                    )
                 else:
                     console.print("[yellow]Aucun resultat[/yellow]")
 
@@ -339,24 +351,29 @@ async def validation_loop(
 
             if id_type == "numeric":
                 # Demander la source pour un ID numerique
-                source = Prompt.ask(
-                    "Source", choices=["tmdb", "tvdb"], default="tmdb"
-                )
+                source = Prompt.ask("Source", choices=["tmdb", "tvdb"], default="tmdb")
                 id_type = source
 
             if id_type and id_value:
-                console.print(f"[dim]Recherche {id_type.upper()} ID {id_value}...[/dim]")
+                console.print(
+                    f"[dim]Recherche {id_type.upper()} ID {id_value}...[/dim]"
+                )
                 # Import differe : helpers importe deja ce paquet
                 from src.adapters.cli.helpers import _looks_like_episode
 
                 # Un episode n'accepte qu'une serie : retenir un film le
                 # rangerait en film. L'ID TVDB reste natif.
                 filename = pending.video_file.filename if pending.video_file else ""
-                details = await service.search_by_external_id(
-                    id_type,
-                    id_value,
-                    is_series=id_type != "tvdb" and _looks_like_episode(filename or ""),
-                )
+                try:
+                    details = await service.search_by_external_id(
+                        id_type,
+                        id_value,
+                        is_series=id_type != "tvdb"
+                        and _looks_like_episode(filename or ""),
+                    )
+                except (httpx.HTTPError, RateLimitError) as e:
+                    console.print(f"[red]{id_type.upper()} ne répond pas : {e}[/red]")
+                    continue
 
                 if details:
                     # Afficher les details et demander confirmation
@@ -398,11 +415,16 @@ async def validation_loop(
             if pending.video_file and pending.video_file.path:
                 import subprocess
                 import sys
+
                 file_path = str(pending.video_file.path)
                 console.print(f"[dim]Ouverture de {file_path}...[/dim]")
                 try:
                     if sys.platform == "linux":
-                        subprocess.Popen(["xdg-open", file_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        subprocess.Popen(
+                            ["xdg-open", file_path],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
                     elif sys.platform == "darwin":
                         subprocess.Popen(["open", file_path])
                     else:
@@ -418,6 +440,7 @@ async def validation_loop(
             # y ou y1, y2, etc.
             import urllib.parse
             import webbrowser
+
             num = 1
             if len(choice) > 1 and choice[1:].isdigit():
                 num = int(choice[1:])

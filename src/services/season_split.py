@@ -15,14 +15,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from src.adapters.file_system import IGNORED_PATTERNS
 from src.core.entities.video import PendingValidation
 from src.services.split_merger import MediaProbe, MergeError, common_tracks, probe_media
 from src.utils.constants import VIDEO_EXTENSIONS
+from src.utils.helpers import filename_title, normalize_accents
 
 MAX_PARTS = 3
 # Écart admis avec la durée officielle, arrondie au créneau par TVDB
 TOLERANCE_RATIO = 0.12
 TOLERANCE_MIN_MINUTES = 4.0
+# Épisodes très courts : l'écart minimal ne dépasse pas cette part de la durée
+TOLERANCE_MAX_RATIO = 0.25
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,8 @@ class SplitProposal:
 
 
 def _within_tolerance(actual: float, official: float) -> bool:
-    allowed = max(TOLERANCE_MIN_MINUTES, TOLERANCE_RATIO * official)
+    minimum = min(TOLERANCE_MIN_MINUTES, TOLERANCE_MAX_RATIO * official)
+    allowed = max(minimum, TOLERANCE_RATIO * official)
     return abs(actual - official) <= allowed
 
 
@@ -93,6 +98,9 @@ def solve_split(
         Les solutions, chacune donnant le nombre de fichiers par épisode.
     """
     solutions: list[tuple[int, ...]] = []
+    # (fichier, épisode) déjà explorés sans solution : sans cette mémoire, le
+    # nombre de chemins explose sur une longue saison d'épisodes courts.
+    dead: set[tuple[int, int]] = set()
 
     def _search(start: int, sizes: tuple[int, ...]) -> None:
         if len(solutions) >= limit:
@@ -105,12 +113,18 @@ def solve_split(
             return
         if not episodes_left <= files_left <= episodes_left * MAX_PARTS:
             return
+        state = (start, len(sizes))
+        if state in dead:
+            return
+        found_before = len(solutions)
         for size in range(1, MAX_PARTS + 1):
             group = durations[start : start + size]
             if len(group) == size and _within_tolerance(
                 sum(group), runtimes[len(sizes)]
             ):
                 _search(start + size, (*sizes, size))
+        if len(solutions) == found_before:
+            dead.add(state)
 
     _search(0, ())
     return solutions
@@ -123,22 +137,39 @@ def _is_unstored(path: Path) -> bool:
         return False
 
 
+def _series_title(path: Path) -> str:
+    """Titre de série lu dans un nom de fichier, réduit pour la comparaison."""
+    return normalize_accents(filename_title(path.name)).lower().strip()
+
+
 def _outside_season_files(
     directory: Path,
     season: int,
     known: set[Path],
     parse: Callable[[str], tuple[Optional[int], Optional[int]]],
 ) -> list[Path]:
-    """Vidéos de la même saison présentes dans le dossier mais absentes de la file."""
+    """
+    Vidéos de la même saison présentes dans le dossier mais absentes de la file.
+
+    Dans un dossier commun à plusieurs séries, celles d'un autre titre ne
+    comptent pas, ni les extraits et bonus que le scan ignore.
+    """
+    titles = {_series_title(p) for p in known}
     try:
         candidates = [
             p
             for p in directory.iterdir()
-            if p.suffix.lower() in VIDEO_EXTENSIONS and p not in known
+            if p.suffix.lower() in VIDEO_EXTENSIONS
+            and p not in known
+            and not any(word in p.name.lower() for word in IGNORED_PATTERNS)
         ]
     except OSError:
         return []
-    return [p for p in candidates if parse(p.name)[0] == season]
+    return [
+        p
+        for p in candidates
+        if parse(p.name)[0] == season and _series_title(p) in titles | {""}
+    ]
 
 
 def propose_split(
@@ -161,6 +192,8 @@ def propose_split(
     Returns:
         La proposition ; ``reason`` explique un refus.
     """
+    if season == 0:
+        return SplitProposal(reason="les épisodes spéciaux ne sont pas redécoupés")
     sources = [
         SplitSource(
             pending=pending,

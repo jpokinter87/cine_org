@@ -167,7 +167,7 @@ def retire_file(
     """
     storage_dir = Path(storage_dir)
     try:
-        relative = Path(file_path).relative_to(storage_dir)
+        relative = Path(file_path).resolve().relative_to(storage_dir.resolve())
     except ValueError as exc:
         raise ValueError(f"{file_path} n'est pas dans {storage_dir}") from exc
     target = storage_dir / ".trash" / relative

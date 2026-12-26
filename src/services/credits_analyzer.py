@@ -8,6 +8,7 @@ Le service ne valide rien : il fournit une recommandation et ses preuves.
 """
 
 import asyncio
+import contextlib
 import re
 import shutil
 import subprocess
@@ -23,8 +24,9 @@ from rapidfuzz import fuzz
 
 from src.core.ports.api_clients import SearchResult
 from src.services.matcher import MatcherService, calculate_series_score
+from src.services.split_merger import media_url
 from src.utils.constants import VIDEO_EXTENSIONS
-from src.utils.helpers import normalize_accents
+from src.utils.helpers import filename_title, normalize_accents
 
 # Règle de décision : noms propres au candidat, et avance sur chaque rival.
 MIN_EXCLUSIVE_NAMES = 2
@@ -40,8 +42,19 @@ _YEAR_TOLERANCE = 1
 _FIRST_YEAR = 1900
 _COPYRIGHT_RE = re.compile(r"©|\(c\)|copyright", re.IGNORECASE)
 _YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
-_ROMAN_RE = re.compile(r"\bM[CDLXVIM]{2,}\b")
+# Forme canonique seulement : « MIMI » ou « MVM » sont des noms de sociétés.
+_ROMAN_RE = re.compile(
+    r"\b(?=[MDCLXVI]{3})M{1,2}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})\b"
+)
+# Copyright d'une réédition ou d'un doublage, pas du film (texte normalisé).
+_REISSUE_RE = re.compile(
+    r"\b(?:restor\w*|restaur\w*|remaster\w*|dubb\w*|doublage|synchron\w*"
+    r"|subtit\w*|sous titr\w*)\b"
+)
 _ROMAN_VALUES = {"M": 1000, "D": 500, "C": 100, "L": 50, "X": 10, "V": 5, "I": 1}
+
+# Sépare les lignes de deux images : la fin de l'une ne se lit pas avec l'autre.
+FRAME_BREAK = "\f"
 
 # Preuve forte : assez de noms pour conclure sans lire les autres zones.
 _STRONG_MIN_NAMES = 4
@@ -99,6 +112,8 @@ _DUBBING_RE = re.compile(
 # Écart maximal entre deux cartons reconnus : les langues non latines sont illisibles.
 _DUBBING_GAP = 45
 _FILE_TIMEOUT = 90.0
+# Part du temps laissée au générique de début, pour toujours lire aussi la fin.
+_OPENING_SHARE = 0.6
 _LANGUAGES = ("fra", "eng")
 
 _MAX_SIBLINGS = 2
@@ -135,6 +150,8 @@ class CreditsVerdict:
     files_read: int = 0
     year: Optional[int] = None  # année de copyright la plus récente (films)
     by_year: bool = False  # l'année suffit à désigner le candidat
+    # L'année peut être celle d'une réédition d'un candidat plus ancien
+    unsure_year: bool = False
 
     @property
     def without_cast(self) -> list[CreditsCandidate]:
@@ -151,7 +168,7 @@ class CreditsVerdict:
         """
         if self.recommended is None:
             return False
-        if self.by_year:
+        if self.by_year and not self.unsure_year:
             return True
         expected = len(self.recommended.candidate.names) * _STRONG_SHARE
         return len(self.recommended.exclusive) >= max(_STRONG_MIN_NAMES, expected)
@@ -166,6 +183,11 @@ class CreditsVerdict:
 def _normalize(text: str) -> str:
     """Minuscules, sans accents ni ponctuation."""
     return re.sub(r"[^a-z0-9]+", " ", normalize_accents(text).lower()).strip()
+
+
+def _is_searchable(name: str) -> bool:
+    """Vrai si un nom normalisé est assez long pour être cherché dans le texte."""
+    return len(name) >= _MIN_NAME_LENGTH and " " in name
 
 
 def _in_line(name: str, line: str) -> bool:
@@ -185,20 +207,40 @@ def _in_line(name: str, line: str) -> bool:
     )
 
 
+def _with_following(
+    lines: Iterable[str], clean: Callable[[str], str]
+) -> list[tuple[str, str]]:
+    """Lignes non vides, chacune avec la suivante de la même image (sinon vide)."""
+    pairs: list[tuple[str, str]] = []
+    joined = False
+    for line in lines:
+        if line == FRAME_BREAK:
+            joined = False
+            continue
+        text = clean(line)
+        if not text:
+            continue
+        if joined:
+            pairs[-1] = (pairs[-1][0], text)
+        pairs.append((text, ""))
+        joined = True
+    return pairs
+
+
 def find_names(names: Iterable[str], lines: Iterable[str]) -> tuple[str, ...]:
     """
     Noms retrouvés dans les lignes lues.
 
     Seuls les noms d'au moins deux mots et six caractères sont cherchés.
     """
-    texts = [text for text in map(_normalize, lines) if text]
+    entries = _with_following(lines, _normalize)
     # Prénom et nom sur deux lignes : elles doivent former le nom à elles seules
-    pairs = {f"{first} {second}" for first, second in zip(texts, texts[1:])}
-    texts = set(texts)
+    pairs = {f"{first} {second}" for first, second in entries if second}
+    texts = {text for text, _ in entries}
     found = []
     for name in names:
         wanted = _normalize(name)
-        if len(wanted) < _MIN_NAME_LENGTH or " " not in wanted:
+        if not _is_searchable(wanted):
             continue
         if any(_in_line(wanted, text) for text in texts) or any(
             fuzz.ratio(wanted, pair) >= _MIN_SIMILARITY for pair in pairs
@@ -208,12 +250,17 @@ def find_names(names: Iterable[str], lines: Iterable[str]) -> tuple[str, ...]:
 
 
 def _is_shared(name: str, others: Iterable[str]) -> bool:
-    """Vrai si un autre casting contient ce nom, ou un nom qu'on confondrait."""
+    """
+    Vrai si un autre casting contient ce nom, ou un nom qu'on confondrait.
+
+    Un nom jamais cherché (trop court, un seul mot) ne masque pas les autres :
+    « Lee » ne rend pas « Christopher Lee » commun.
+    """
     wanted = _normalize(name)
     return any(
         _in_line(wanted, other) or _in_line(other, wanted)
         for other in map(_normalize, others)
-        if other
+        if _is_searchable(other)
     )
 
 
@@ -274,12 +321,12 @@ def copyright_years(lines: Sequence[str]) -> list[int]:
     """
     Années lues à côté d'une mention de copyright (même ligne ou suivante).
 
-    Les années en chiffres romains sont comprises (« MCMLXXVIII »).
+    Les années en chiffres romains sont comprises (« MCMLXXVIII »). Le copyright
+    d'une restauration ou d'un doublage ne compte pas.
     """
-    texts = [line for line in lines if line.strip()]
     years = []
-    for text, following in zip(texts, [*texts[1:], ""]):
-        if not _COPYRIGHT_RE.search(text):
+    for text, following in _with_following(lines, str.strip):
+        if not _COPYRIGHT_RE.search(text) or _REISSUE_RE.search(_normalize(text)):
             continue
         near = f"{text} {following}"
         years += [int(y) for y in _YEAR_RE.findall(near)]
@@ -319,6 +366,10 @@ def decide_movie(
     Seule l'année la plus récente compte : chansons et archives affichent des
     copyrights plus anciens que le film. Si l'année et le casting désignent deux
     candidats différents, rien n'est recommandé.
+
+    Une réédition peut afficher un copyright récent sans se nommer : si un rival
+    plus ancien a un casting connu, l'année n'est une preuve forte qu'avec au
+    moins un nom propre au candidat. Le casting est donc lu avant de conclure.
     """
     verdict = decide(candidates, lines)
     verdict.year = max(copyright_years(lines), default=None)
@@ -332,6 +383,11 @@ def decide_movie(
         return verdict
     verdict.recommended = next(e for e in verdict.evidences if e.candidate is chosen)
     verdict.by_year = True
+    verdict.unsure_year = not verdict.recommended.exclusive and any(
+        c.names and c.result.year and c.result.year < chosen.result.year
+        for c in candidates
+        if c is not chosen
+    )
     verdict.reason = ""
     return verdict
 
@@ -384,9 +440,13 @@ def missing_prerequisites() -> str:
     install = "sudo apt install tesseract-ocr tesseract-ocr-fra"
     if not shutil.which("tesseract"):
         return f"Tesseract est absent ({install})"
-    listing = subprocess.run(
-        ["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10
-    )
+    try:
+        listing = subprocess.run(
+            ["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        logger.warning(f"Tesseract ne répond pas : {e}")
+        return "Tesseract ne répond pas"
     installed = (listing.stdout + listing.stderr).split()
     missing = [lang for lang in _LANGUAGES if lang not in installed]
     if missing:
@@ -413,7 +473,8 @@ async def _run(*command: str, stdin: Optional[bytes] = None) -> bytes:
         output, _ = await process.communicate(stdin)
     finally:
         if process.returncode is None:
-            process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
             await process.wait()
     return output if process.returncode == 0 else b""
 
@@ -446,7 +507,7 @@ class CreditsReader:
 
         output = await _run(
             *("ffprobe", "-v", "error", "-show_entries", "format=duration"),
-            *("-of", "csv=p=0", str(path)),
+            *("-of", "csv=p=0", media_url(path)),
         )
         try:
             duration = float(output)
@@ -492,7 +553,8 @@ class CreditsReader:
         """Lit une image, ajoute son texte à ``lines`` et le rend."""
         async with self._ffmpeg:
             image = await _run(
-                *("ffmpeg", "-v", "error", "-ss", f"{time:.2f}", "-i", str(path)),
+                *("ffmpeg", "-v", "error", "-ss", f"{time:.2f}"),
+                *("-i", media_url(path)),
                 *("-frames:v", "1", "-vf", _TITLE_CARD if title_card else _SCALE),
                 *("-f", "image2pipe", "-c:v", "png", "-"),
             )
@@ -505,7 +567,7 @@ class CreditsReader:
         async with self._ffmpeg:
             output = await _run(
                 *("ffmpeg", "-v", "error", "-ss", str(first), "-t", str(length)),
-                *("-i", str(path), "-vf", f"fps=1,{_TITLE_CARD}"),
+                *("-i", media_url(path), "-vf", f"fps=1,{_TITLE_CARD}"),
                 *("-f", "image2pipe", "-c:v", "png", "-"),
             )
         async with asyncio.TaskGroup() as group:
@@ -521,7 +583,7 @@ class CreditsReader:
                 stdin=image,
             )
         read = text.decode("utf-8", errors="replace").splitlines()
-        lines.extend(read)
+        lines.extend([*read, FRAME_BREAK])
         return read
 
 
@@ -530,9 +592,9 @@ def _episode_key(filename: str) -> Optional[tuple]:
     match = _SEASON_RE.search(filename)
     if not match:
         return None
-    info = guessit(filename)
-    title = str(info.get("title", "")).lower().strip()
-    return (title, info.get("year"), int(match.group(1))) if title else None
+    title = filename_title(filename).lower().strip()
+    year = guessit(filename).get("year")
+    return (title, year, int(match.group(1))) if title else None
 
 
 def sibling_episodes(path: Path) -> list[Path]:
@@ -602,7 +664,7 @@ async def verify_by_credits(
     candidates = await asyncio.gather(*(_load_candidate(r, fetch_names) for r in best))
 
     lines: list[str] = []
-    title = str(guessit(path.name).get("title", ""))
+    title = filename_title(path.name)
 
     def judge() -> CreditsVerdict:
         if is_series:
@@ -625,7 +687,14 @@ async def verify_by_credits(
         try:
             async with asyncio.timeout(timeout):
                 for zone in zones:
-                    await reader.read(file, zone, lines)
+                    if zone == "opening":
+                        try:
+                            async with asyncio.timeout(timeout * _OPENING_SHARE):
+                                await reader.read(file, zone, lines)
+                        except TimeoutError:
+                            logger.info(f"Générique de début écourté : {file.name}")
+                    else:
+                        await reader.read(file, zone, lines)
                     verdict = judge()
                     if verdict.is_strong:
                         break

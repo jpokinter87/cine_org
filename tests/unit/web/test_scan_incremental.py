@@ -33,7 +33,9 @@ def _result(name: str):
 @pytest.fixture
 def env(monkeypatch):
     """Base réelle en mémoire, scanner et matching simulés."""
-    engine = create_engine("sqlite:///:memory:")
+    engine = create_engine(
+        "sqlite:///:memory:", connect_args={"check_same_thread": False}
+    )
     SQLModel.metadata.create_all(engine)
     session = Session(engine)
     prepo = SQLModelPendingValidationRepository(session)

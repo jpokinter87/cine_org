@@ -1,0 +1,226 @@
+# Sorties brutes des preuves — Round 1 sur 021f876 (2026-12-26)
+# Commande : uv run --extra dev pytest -q -s --tb=short docs/audits/2026-12-26-preuves/
+
+transferred=0 | DB resolution='1280x720', codec='x264', size=1000000
+Fsolve_split(32 fichiers, 22 épisodes) -> [] en 1.194s
+Fprogress.message = 'Test Show · Saison 1 : le redécoupage a échoué (erreur disque simulée). Relance un scan avant de ranger cette saison.'
+anomaly_groups restants = 0
+_unchecked_seasons_message = ''
+Fversions restaurées via /maintenance : 0
+Ffichier actif encore sur disque : False
+Fvalidation/search-id -> <div class="search-empty"><p>Aucun résultat pour TMDB ID : <strong><img src=x onerror=alert(1)></strong></p></div>
+Freassociate/search-id -> <p class="reassociate-empty">Aucun résultat pour TMDB ID : <strong><img src=x onerror=alert(1)></strong></p>
+Fcopyright_years('© 1978 MIMI PRODUCTIONS') -> [1978, 2000]
+Fcopyright_years('COPYRIGHT MVM ENTERTAINMENT 1985') -> [1985, 1995]
+Fcopyright_years('© 1982 MXM MUSIC') -> [1982, 1990]
+Fdecide_movie(restoration 2011) -> recommended=2011, by_year=True, is_strong=True
+F_is_shared("Christopher Lee", ["Lee"]) -> True
+Fverify_by_credits('1984.mkv') -> recommended=None, by_year=False, year=1984
+FFseason_pending_ids détectés : ['2', '3']
+F
+=================================== FAILURES ===================================
+____________ test_keep_old_does_not_overwrite_existing_movie_in_db _____________
+docs/audits/2026-12-26-preuves/test_p1_keep_old_overwrites_db.py:93: in test_keep_old_does_not_overwrite_existing_movie_in_db
+    assert movie.resolution == "3840x2160", (
+E   AssertionError: la fiche existante a été écrasée malgré keep_old
+E   assert '1280x720' == '3840x2160'
+E     
+E     - 3840x2160
+E     + 1280x720
+____________________ test_solve_split_no_exponential_blowup ____________________
+docs/audits/2026-12-26-preuves/test_p2_solve_split_exponential.py:27: in test_solve_split_no_exponential_blowup
+    assert elapsed < 0.05, f"explosion combinatoire détectée : {elapsed:.3f}s (> 0.05s)"
+E   AssertionError: explosion combinatoire détectée : 1.194s (> 0.05s)
+E   assert 1.194421569001861 < 0.05
+________________ test_failed_validate_season_still_blocks_store ________________
+docs/audits/2026-12-26-preuves/test_p3_split_removes_guard_before_validate.py:94: in test_failed_validate_season_still_blocks_store
+    assert guard_msg != "", (
+E   AssertionError: le garde-fou anti-rangement a été levé alors que validate_season a échoué
+E   assert '' != ''
+______________ test_maintenance_restore_preserves_movie_versions _______________
+docs/audits/2026-12-26-preuves/test_p4_maintenance_trash_versions_and_active.py:75: in test_maintenance_restore_preserves_movie_versions
+    assert len(versions) == 1, (
+E   AssertionError: les MovieVersionModel archivées ont été perdues à la restauration /maintenance
+E   assert 0 == 1
+E    +  where 0 = len([])
+______________ test_maintenance_empty_trash_protects_active_file _______________
+docs/audits/2026-12-26-preuves/test_p4_maintenance_trash_versions_and_active.py:118: in test_maintenance_empty_trash_protects_active_file
+    assert live_file.exists(), (
+E   AssertionError: maintenance_empty_trash a supprimé physiquement un fichier encore référencé par un film actif
+E   assert False
+E    +  where False = exists()
+E    +    where exists = PosixPath('/tmp/pytest-of-jp/pytest-175/test_maintenance_empty_trash_p0/shared_movie.mkv').exists
+__________________ test_validation_search_by_id_escapes_html ___________________
+docs/audits/2026-12-26-preuves/test_p5_xss_search_by_id.py:45: in test_validation_search_by_id_escapes_html
+    assert PAYLOAD not in body, (
+E   AssertionError: XSS réfléchi non échappé dans /validation/.../search-id
+E   assert '<img src=x ...or=alert(1)>' not in '<div class=...g></p></div>'
+E     
+E     '<img src=x onerror=alert(1)>' is contained here:
+E        <strong><img src=x onerror=alert(1)></strong></p></div>
+__________________ test_reassociate_search_by_id_escapes_html __________________
+docs/audits/2026-12-26-preuves/test_p5_xss_search_by_id.py:64: in test_reassociate_search_by_id_escapes_html
+    assert PAYLOAD not in body, (
+E   AssertionError: XSS réfléchi non échappé dans /library/movies/.../reassociate/search-id
+E   assert '<img src=x ...or=alert(1)>' not in '<p class="r.../strong></p>'
+E     
+E     '<img src=x onerror=alert(1)>' is contained here:
+E        <strong><img src=x onerror=alert(1)></strong></p>
+_ test_copyright_years_rejects_non_canonical_roman_words[\xa9 1978 MIMI PRODUCTIONS-expected0] _
+docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py:35: in test_copyright_years_rejects_non_canonical_roman_words
+    assert found == expected, f"faux positif romain dans {line!r} : {found}"
+E   AssertionError: faux positif romain dans '© 1978 MIMI PRODUCTIONS' : [1978, 2000]
+E   assert [1978, 2000] == [1978]
+E     
+E     Left contains one more item: 2000
+E     Use -v to get more diff
+_ test_copyright_years_rejects_non_canonical_roman_words[COPYRIGHT MVM ENTERTAINMENT 1985-expected1] _
+docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py:35: in test_copyright_years_rejects_non_canonical_roman_words
+    assert found == expected, f"faux positif romain dans {line!r} : {found}"
+E   AssertionError: faux positif romain dans 'COPYRIGHT MVM ENTERTAINMENT 1985' : [1985, 1995]
+E   assert [1985, 1995] == [1985]
+E     
+E     Left contains one more item: 1995
+E     Use -v to get more diff
+_ test_copyright_years_rejects_non_canonical_roman_words[\xa9 1982 MXM MUSIC-expected2] _
+docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py:35: in test_copyright_years_rejects_non_canonical_roman_words
+    assert found == expected, f"faux positif romain dans {line!r} : {found}"
+E   AssertionError: faux positif romain dans '© 1982 MXM MUSIC' : [1982, 1990]
+E   assert [1982, 1990] == [1982]
+E     
+E     Left contains one more item: 1990
+E     Use -v to get more diff
+_______ test_restoration_copyright_in_last_minute_does_not_short_circuit _______
+docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py:60: in test_restoration_copyright_in_last_minute_does_not_short_circuit
+    assert not (verdict.by_year and verdict.is_strong and rec_year == 2011), (
+E   AssertionError: un carton de restauration 2011 court-circuite l'analyse sans lire le casting
+E   assert not (True and True and 2011 == 2011)
+E    +  where True = CreditsVerdict(evidences=[CandidateEvidence(candidate=CreditsCandidate(result=SearchResult(id='1', title='The Thing', ...Mary Elizabeth Winstead', 'Joel Edgerton')), found=(), exclusive=()), reason='', files_read=0, year=2011, by_year=True).by_year
+E    +  and   True = CreditsVerdict(evidences=[CandidateEvidence(candidate=CreditsCandidate(result=SearchResult(id='1', title='The Thing', ...Mary Elizabeth Winstead', 'Joel Edgerton')), found=(), exclusive=()), reason='', files_read=0, year=2011, by_year=True).is_strong
+_______________ test_is_shared_ignores_single_word_rival_mononym _______________
+docs/audits/2026-12-26-preuves/test_p7_credits_is_shared_and_numeric_title.py:23: in test_is_shared_ignores_single_word_rival_mononym
+    assert shared is False, (
+E   AssertionError: un mononyme rival 'Lee' ne doit pas masquer 'Christopher Lee'
+E   assert True is False
+______________ test_verify_by_credits_handles_numeric_title_1984 _______________
+docs/audits/2026-12-26-preuves/test_p7_credits_is_shared_and_numeric_title.py:58: in test_verify_by_credits_handles_numeric_title_1984
+    assert rec == 1984, (
+E   AssertionError: le film au titre numérique '1984.mkv' n'est pas reconnu via son copyright
+E   assert None == 1984
+_______ test_split_merger_check_converts_single_timestamp_to_merge_error _______
+docs/audits/2026-12-26-preuves/test_p8_split_merger_max_empty.py:41: in test_split_merger_check_converts_single_timestamp_to_merge_error
+    _check(Path("o.mkv"), [probe, probe], [100.0, 100.0], list(probe.tracks))
+src/services/split_merger.py:234: in _check
+    gap = max(b - a for a, b in zip(times, times[1:], strict=False))
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   ValueError: max() iterable argument is empty
+_______________ test_anomaly_detector_keeps_episode_1_named_1x01 _______________
+docs/audits/2026-12-26-preuves/test_p8_split_merger_max_empty.py:87: in test_anomaly_detector_keeps_episode_1_named_1x01
+    assert "1" in ids, (
+E   AssertionError: l'épisode 1 nommé Show.1x01.mkv a été écarté par le filtre s01e01
+E   assert '1' in {'2', '3'}
+=========================== short test summary info ============================
+FAILED docs/audits/2026-12-26-preuves/test_p1_keep_old_overwrites_db.py::test_keep_old_does_not_overwrite_existing_movie_in_db
+FAILED docs/audits/2026-12-26-preuves/test_p2_solve_split_exponential.py::test_solve_split_no_exponential_blowup
+FAILED docs/audits/2026-12-26-preuves/test_p3_split_removes_guard_before_validate.py::test_failed_validate_season_still_blocks_store
+FAILED docs/audits/2026-12-26-preuves/test_p4_maintenance_trash_versions_and_active.py::test_maintenance_restore_preserves_movie_versions
+FAILED docs/audits/2026-12-26-preuves/test_p4_maintenance_trash_versions_and_active.py::test_maintenance_empty_trash_protects_active_file
+FAILED docs/audits/2026-12-26-preuves/test_p5_xss_search_by_id.py::test_validation_search_by_id_escapes_html
+FAILED docs/audits/2026-12-26-preuves/test_p5_xss_search_by_id.py::test_reassociate_search_by_id_escapes_html
+FAILED docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py::test_copyright_years_rejects_non_canonical_roman_words[\xa9 1978 MIMI PRODUCTIONS-expected0]
+FAILED docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py::test_copyright_years_rejects_non_canonical_roman_words[COPYRIGHT MVM ENTERTAINMENT 1985-expected1]
+FAILED docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py::test_copyright_years_rejects_non_canonical_roman_words[\xa9 1982 MXM MUSIC-expected2]
+FAILED docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py::test_restoration_copyright_in_last_minute_does_not_short_circuit
+FAILED docs/audits/2026-12-26-preuves/test_p7_credits_is_shared_and_numeric_title.py::test_is_shared_ignores_single_word_rival_mononym
+FAILED docs/audits/2026-12-26-preuves/test_p7_credits_is_shared_and_numeric_title.py::test_verify_by_credits_handles_numeric_title_1984
+FAILED docs/audits/2026-12-26-preuves/test_p8_split_merger_max_empty.py::test_split_merger_check_converts_single_timestamp_to_merge_error
+FAILED docs/audits/2026-12-26-preuves/test_p8_split_merger_max_empty.py::test_anomaly_detector_keeps_episode_1_named_1x01
+15 failed in 1.76s
+
+================================================================================
+# Round 2 — Contre-vérification sur d82ade0 (2026-12-26)
+# 1) Preuves Round 1 (test_p1..test_p8) :
+transferred=0 | DB resolution='3840x2160', codec='x265', size=20000000000
+.solve_split(32 fichiers, 22 épisodes) -> [] en 0.000s
+.progress.message = 'Test Show · Saison 1 : le redécoupage a échoué (erreur disque simulée). Relance un scan avant de ranger cette saison.'
+anomaly_groups restants = 1
+_unchecked_seasons_message = 'Erreur : aucun scan réussi depuis le démarrage du service ou la dernière fusion. Clique sur « Rescanner » pour vérifier la numérotation des épisodes avant de ranger.'
+.versions restaurées via /maintenance : 1
+.fichier actif encore sur disque : True
+.validation/search-id -> <div class="search-empty"><p>Aucun résultat pour TMDB ID : <strong>&lt;img src=x onerror=alert(1)&gt;</strong></p></div>
+.reassociate/search-id -> <p class="reassociate-empty">Aucun résultat pour TMDB ID : <strong>&lt;img src=x onerror=alert(1)&gt;</strong></p>
+.copyright_years('© 1978 MIMI PRODUCTIONS') -> [1978]
+.copyright_years('COPYRIGHT MVM ENTERTAINMENT 1985') -> [1985]
+.copyright_years('© 1982 MXM MUSIC') -> [1982]
+.decide_movie(restoration 2011) -> recommended=None, by_year=False, is_strong=False
+._is_shared("Christopher Lee", ["Lee"]) -> False
+.verify_by_credits('1984.mkv') -> recommended=1984, by_year=True, year=1984
+..season_pending_ids détectés : ['1', '2', '3']
+.
+15 passed in 0.58s
+
+# 2) Contre-preuve m9 (reponse_m9_proxy_headers.py) :
+proxy_headers=True : poste distant vu maître = False
+proxy_headers=False : poste distant vu maître = True
+
+# 3) Nouvelles preuves Round 2 (test_p9..test_p10) :
+status='error' | db_file.exists=False | db_link.exists=False | old_file.exists=True
+F_is_series([], 'Show_S01E01.mkv') -> False
+F_is_series([], 'Show_S01E01_1080p.mkv') -> False
+F_is_series([], 'Show_1x01.mkv') -> False
+F
+=================================== FAILURES ===================================
+__________ test_post_commit_unlink_error_does_not_desync_db_and_disk ___________
+docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py:72: in test_post_commit_unlink_error_does_not_desync_db_and_disk
+    assert db_file.exists(), (
+E   AssertionError: base désynchronisée : DB pointe vers /tmp/pytest-of-jp/pytest-212/test_post_commit_unlink_error_0/storage/Series/Show (2020)/Saison 01/Show (2020) - S01E01 - Pilot.mkv (absent), alors que old_file=/tmp/pytest-of-jp/pytest-212/test_post_commit_unlink_error_0/storage/Series/Show (2020)/Saison 01/AncienNom - S01E01.mkv existe=True
+E   assert False
+E    +  where False = exists()
+E    +    where exists = PosixPath('/tmp/pytest-of-jp/pytest-212/test_post_commit_unlink_error_0/storage/Series/Show (2020)/Saison 01/Show (2020) - S01E01 - Pilot.mkv').exists
+_____ test_is_series_recognizes_underscore_episode_names[Show_S01E01.mkv] ______
+docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py:27: in test_is_series_recognizes_underscore_episode_names
+    assert detected is True, f"{filename!r} n'est plus reconnu comme épisode de série"
+E   AssertionError: 'Show_S01E01.mkv' n'est plus reconnu comme épisode de série
+E   assert False is True
+__ test_is_series_recognizes_underscore_episode_names[Show_S01E01_1080p.mkv] ___
+docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py:27: in test_is_series_recognizes_underscore_episode_names
+    assert detected is True, f"{filename!r} n'est plus reconnu comme épisode de série"
+E   AssertionError: 'Show_S01E01_1080p.mkv' n'est plus reconnu comme épisode de série
+E   assert False is True
+______ test_is_series_recognizes_underscore_episode_names[Show_1x01.mkv] _______
+docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py:27: in test_is_series_recognizes_underscore_episode_names
+    assert detected is True, f"{filename!r} n'est plus reconnu comme épisode de série"
+E   AssertionError: 'Show_1x01.mkv' n'est plus reconnu comme épisode de série
+E   assert False is True
+=========================== short test summary info ============================
+FAILED docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py::test_post_commit_unlink_error_does_not_desync_db_and_disk
+FAILED docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py::test_is_series_recognizes_underscore_episode_names[Show_S01E01.mkv]
+FAILED docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py::test_is_series_recognizes_underscore_episode_names[Show_S01E01_1080p.mkv]
+FAILED docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py::test_is_series_recognizes_underscore_episode_names[Show_1x01.mkv]
+4 failed in 0.32s
+
+================================================================================
+# Round 3 — Contre-vérification finale sur 5906d65 (2026-12-26)
+# Toutes les preuves (test_p1..test_p10) :
+_is_series([], 'Show_S01E01.mkv') -> True
+._is_series([], 'Show_S01E01_1080p.mkv') -> True
+._is_series([], 'Show_1x01.mkv') -> True
+.transferred=0 | DB resolution='3840x2160', codec='x265', size=20000000000
+.solve_split(32 fichiers, 22 épisodes) -> [] en 0.000s
+.progress.message = 'Test Show · Saison 1 : le redécoupage a échoué (erreur disque simulée). Relance un scan avant de ranger cette saison.'
+anomaly_groups restants = 1
+_unchecked_seasons_message = 'Erreur : aucun scan réussi depuis le démarrage du service ou la dernière fusion. Clique sur « Rescanner » pour vérifier la numérotation des épisodes avant de ranger.'
+.versions restaurées via /maintenance : 1
+.fichier actif encore sur disque : True
+.validation/search-id -> <div class="search-empty"><p>Aucun résultat pour TMDB ID : <strong>&lt;img src=x onerror=alert(1)&gt;</strong></p></div>
+.reassociate/search-id -> <p class="reassociate-empty">Aucun résultat pour TMDB ID : <strong>&lt;img src=x onerror=alert(1)&gt;</strong></p>
+.copyright_years('© 1978 MIMI PRODUCTIONS') -> [1978]
+.copyright_years('COPYRIGHT MVM ENTERTAINMENT 1985') -> [1985]
+.copyright_years('© 1982 MXM MUSIC') -> [1982]
+.decide_movie(restoration 2011) -> recommended=None, by_year=False, is_strong=False
+._is_shared("Christopher Lee", ["Lee"]) -> False
+.verify_by_credits('1984.mkv') -> recommended=1984, by_year=True, year=1984
+..season_pending_ids détectés : ['1', '2', '3']
+.status='renamed' | db_file.exists=True | db_link.exists=True | old_file.exists=False
+.
+19 passed in 0.58s

@@ -11,6 +11,7 @@ Responsabilites:
 - Gestion des statuts (pending, validated, rejected)
 """
 
+import re
 from typing import TYPE_CHECKING, Optional
 
 from loguru import logger
@@ -21,7 +22,7 @@ from src.infrastructure.persistence.repositories.pending_validation_repository i
     SQLModelPendingValidationRepository,
 )
 from src.services.matcher import MatcherService
-from src.utils.helpers import parse_candidates
+from src.utils.helpers import filename_title, parse_candidates
 
 if TYPE_CHECKING:
     from src.services.anomaly_detector import ExcessSeasons
@@ -36,6 +37,14 @@ HIGH_CONFIDENCE_THRESHOLD = 95
 # le tri par score ne departage plus, seul l'ordre de l'API tranche, ce qui
 # n'est pas un critere fiable (TMDB classe par popularite).
 AMBIGUITY_MARGIN = 2.0
+
+# Formes acceptees des ID externes : la valeur part dans l'URL de l'API.
+_NUMERIC_ID_RE = re.compile(r"[0-9]+")
+_EXTERNAL_ID_RES = {
+    "tmdb": _NUMERIC_ID_RE,
+    "tvdb": _NUMERIC_ID_RE,
+    "imdb": re.compile(r"tt[0-9]{7,}", re.IGNORECASE),
+}
 
 
 class ValidationService:
@@ -150,23 +159,28 @@ class ValidationService:
         Returns:
             Ensemble des identifiants de PendingValidation a ne pas auto-valider
         """
-        from guessit import guessit
-
         groups: dict[str, list[tuple[str, tuple[str, str]]]] = {}
 
         for pending in pendings:
             if not pending.id:
                 continue
             candidates = self._parse_candidates(pending.candidates)
-            if not candidates or candidates[0].score < HIGH_CONFIDENCE_THRESHOLD:
+            if not candidates:
                 continue
+            # Fichier deja valide : la fiche retenue fait foi, quel que soit son score
+            best = next(
+                (c for c in candidates if c.id == pending.selected_candidate_id), None
+            )
+            if best is None:
+                best = candidates[0]
+                if best.score < HIGH_CONFIDENCE_THRESHOLD:
+                    continue
             filename = pending.video_file.filename if pending.video_file else ""
             if not filename:
                 continue
-            title = str(guessit(filename).get("title", "")).lower().strip()
+            title = filename_title(filename).lower().strip()
             if not title:
                 continue
-            best = candidates[0]
             groups.setdefault(title, []).append((pending.id, (best.id, best.source)))
 
         ambiguous: set[str] = set()
@@ -511,6 +525,11 @@ class ValidationService:
         Returns:
             MediaDetails si trouve, None sinon
         """
+        id_value = id_value.strip()
+        expected = _EXTERNAL_ID_RES.get(id_type)
+        if expected is None or not expected.fullmatch(id_value):
+            return None
+
         if is_series:
             return await self._search_series_by_external_id(id_type, id_value)
 

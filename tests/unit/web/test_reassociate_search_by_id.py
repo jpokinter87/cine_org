@@ -62,7 +62,7 @@ def client(monkeypatch):
         tvdb_client=tvdb,
     )
     app.state.container = container
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 @pytest.mark.parametrize(("id_type", "value"), [("tmdb", "245078"), ("tvdb", "478436")])

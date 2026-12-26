@@ -237,3 +237,17 @@ def managed_roots(base: Path, subdirs: Optional[Sequence[str]] = None) -> list[P
         if (base / name).is_dir()
     ]
     return roots or [base]
+
+
+def filename_title(filename: str) -> str:
+    """
+    Titre lu dans un nom de fichier par guessit, chaîne vide s'il n'y en a pas.
+
+    Un titre fait d'un seul nombre (« 1984.mkv », « 1923.S01E01.mkv ») est pris
+    par guessit pour l'année : il est rendu comme titre.
+    """
+    # Même lecture que le parser de l'application (codec AV1 compris)
+    from src.adapters.parsing.guessit_parser import _guessit_api
+
+    info = _guessit_api.guessit(filename)
+    return str(info.get("title") or info.get("year") or "")

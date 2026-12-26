@@ -5,6 +5,7 @@ import os
 import stat
 from dataclasses import replace
 from pathlib import Path
+from subprocess import TimeoutExpired
 
 import pytest
 
@@ -267,7 +268,9 @@ class TestOpening:
         monkeypatch.setattr(ca, "_run", run)
         lines = []
         await CreditsReader()._read_sequence(Path("f.mkv"), 10, 2, lines)
-        assert sorted(lines) == ["CONNELLY", "JENNIFER", "JOEL EDGERTON"]
+        texts = sorted(line for line in lines if line != ca.FRAME_BREAK)
+        assert texts == ["CONNELLY", "JENNIFER", "JOEL EDGERTON"]
+        assert lines.count(ca.FRAME_BREAK) == 2
 
 
 class FakeReader:
@@ -373,6 +376,22 @@ class TestVerify:
         assert "interrompue" in verdict.reason
 
     @pytest.mark.asyncio
+    async def test_slow_opening_leaves_time_for_the_end(self, tmp_path):
+        """Audit M3 : un début trop long à lire n'empêche pas de lire la fin."""
+
+        class SlowOpening(FakeReader):
+            async def read(self, path, zone, lines):
+                if zone == "opening":
+                    await asyncio.sleep(10)
+                await super().read(path, zone, lines)
+
+        reader = SlowOpening({("f.mkv", "end"): A})
+        verdict = await verify_by_credits(
+            tmp_path / "f.mkv", RESULTS, _names, reader=reader, timeout=0.5
+        )
+        assert verdict.recommended.candidate.result.id == "a"
+
+    @pytest.mark.asyncio
     async def test_unavailable_cast_is_reported(self, tmp_path):
         async def names(source, media_id):
             if media_id == "b":
@@ -416,6 +435,11 @@ class TestVerify:
 
 class TestCopyrightYears:
     """Années lues près d'une mention de copyright."""
+
+    def test_lines_of_two_images_are_not_joined(self):
+        lines = ["© Warner", ca.FRAME_BREAK, "1999"]
+        assert copyright_years(lines) == []
+        assert find_names(["Mireille Enos"], ["Mireille", ca.FRAME_BREAK, "Enos"]) == ()
 
     @pytest.mark.parametrize(
         ("lines", "years"),
@@ -498,6 +522,24 @@ class TestVerifyByYear:
         )
         assert verdict.recommended is None
         assert "contredisent" in verdict.reason
+
+    @pytest.mark.asyncio
+    async def test_recent_copyright_needs_the_cast_when_an_older_rival_has_one(self):
+        """Audit M2 : réédition 2025 du film de 1978, sans mention de restauration."""
+        verdict, zones = await _verify_film(
+            {"last_minute": ["© 2025 Studio"], "end": A}, casts={"old": A, "new": B}
+        )
+        assert "end" in zones
+        assert verdict.recommended is None
+        assert "contredisent" in verdict.reason
+
+    @pytest.mark.asyncio
+    async def test_oldest_candidate_year_still_concludes_at_once(self):
+        verdict, zones = await _verify_film(
+            {"last_minute": ["© 1978 Warner"]}, casts={"old": A, "new": B}
+        )
+        assert verdict.recommended.candidate.result.id == "old"
+        assert zones == ["last_minute"]
 
     @pytest.mark.asyncio
     async def test_series_ignore_the_year(self):
@@ -590,3 +632,15 @@ class TestProcesses:
         assert started
         for pid in started:
             assert not Path(f"/proc/{pid}").exists()
+
+
+@pytest.mark.parametrize("error", [OSError("absent"), TimeoutExpired("tesseract", 10)])
+def test_tesseract_en_panne_est_signale(monkeypatch, error):
+    """Audit M7 : pas d'erreur 500 à l'affichage d'un fichier."""
+
+    def _fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(ca.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(ca.subprocess, "run", _fail)
+    assert "ne répond pas" in ca.missing_prerequisites()

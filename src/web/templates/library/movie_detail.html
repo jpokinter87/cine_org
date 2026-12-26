@@ -108,13 +108,13 @@
             {% if resolution_label or movie.codec_video or movie.codec_audio or languages %}
             <div class="lib-detail-tech-badges">
                 {% if resolution_label %}
-                <a href="/library/?resolution={{ resolution_label }}" class="tech-badge tech-badge-resolution">{{ resolution_label }}</a>
+                <a href="/library/?resolution={{ resolution_label | urlencode }}" class="tech-badge tech-badge-resolution">{{ resolution_label }}</a>
                 {% endif %}
                 {% if movie.codec_video %}
-                <a href="/library/?codec_video={{ movie.codec_video }}" class="tech-badge tech-badge-codec">{{ movie.codec_video }}</a>
+                <a href="/library/?codec_video={{ movie.codec_video | urlencode }}" class="tech-badge tech-badge-codec">{{ movie.codec_video }}</a>
                 {% endif %}
                 {% if movie.codec_audio %}
-                <a href="/library/?codec_audio={{ movie.codec_audio }}" class="tech-badge tech-badge-codec">{{ movie.codec_audio }}</a>
+                <a href="/library/?codec_audio={{ movie.codec_audio | urlencode }}" class="tech-badge tech-badge-codec">{{ movie.codec_audio }}</a>
                 {% endif %}
                 {% if languages|length > 1 %}
                 <span class="tech-badge tech-badge-lang tech-badge-multi">Multi</span>

@@ -39,7 +39,7 @@
             ("arbitrate", "arbitrate", "À arbitrer", view.to_arbitrate),
             ("duplicate", "duplicate", "Doublon", view.duplicates),
             ("ready", "ready", "Prêts", view.ready),
-            ("preparing", "all", "En préparation", view.preparing),
+            ("preparing", "all", "En préparation" if preparing or prepare_error else "Écartés", view.preparing),
         ] %}
         {% if groups and (f == "all" or f == key) %}
         <span class="import-list-heading heading-{{ status }}">{{ title }} · {{ counts[status] }}</span>
@@ -52,7 +52,7 @@
         {% endif %}
             {% include "import/_dot.html" %}
             <span class="import-list-text">
-                <strong>{{ g.label }}{% if g.items | length > 1 %} ({{ g.items | length }} ép.){% endif %}</strong>
+                <strong>{{ g.label }}{% if g.items | length > 1 %} ({{ g.count_label }}){% endif %}</strong>
                 {% if status == "arbitrate" %}<span class="import-list-sub">meilleur {{ g.items[0].score | round | int }} %</span>{% endif %}
             </span>
         {% if status == "arbitrate" %}</a>{% else %}</div>{% endif %}

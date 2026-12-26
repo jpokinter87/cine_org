@@ -9,6 +9,7 @@ rien sur le disque.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -50,6 +51,15 @@ class MediaProbe:
     duration: float
     frame_seconds: float
     tracks: tuple[Track, ...]
+    # Début du conteneur : 0 en MKV, souvent plus en TS
+    start: float = 0.0
+    # Pièces jointes (polices des sous-titres) : (index, nom)
+    attachments: tuple[tuple[int, str], ...] = ()
+
+
+def media_url(path: Path) -> str:
+    """Chemin sans ambiguïté pour ffmpeg (ni option, ni protocole)."""
+    return f"file:{os.path.abspath(path)}"
 
 
 def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess:
@@ -66,6 +76,22 @@ def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess:
         raise MergeError(f"{command[0]} n'est pas installé") from exc
     except subprocess.TimeoutExpired as exc:
         raise MergeError(f"{command[0]} n'a pas répondu à temps") from exc
+
+
+def _parse_json(output: str, path: Path) -> dict:
+    """Sortie JSON de ffprobe ; une sortie tronquée vaut fichier illisible."""
+    try:
+        return json.loads(output)
+    except ValueError as exc:
+        raise MergeError(f"réponse de ffprobe illisible : {path.name}") from exc
+
+
+def _number(value) -> float:
+    """Nombre rendu par ffprobe, 0 s'il est absent ou vaut « N/A »."""
+    try:
+        return float(value or 0)
+    except ValueError:
+        return 0.0
 
 
 def _track(stream: dict) -> Track:
@@ -98,20 +124,20 @@ def probe_media(path: Path) -> MediaProbe:
     result = _run(
         [
             "ffprobe", "-v", "error", "-show_format", "-show_streams",
-            "-show_data_hash", "md5", "-of", "json", str(path),
+            "-show_data_hash", "md5", "-of", "json", media_url(path),
         ],
         PROBE_TIMEOUT,
     )  # fmt: skip
     if result.returncode != 0:
         raise MergeError(f"fichier illisible : {path.name}")
-    data = json.loads(result.stdout)
+    data = _parse_json(result.stdout, path)
     streams = [
         s
         for s in data.get("streams", [])
         if not (s.get("disposition") or {}).get("attached_pic")
     ]
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
-    duration = float((data.get("format") or {}).get("duration") or 0)
+    duration = _number((data.get("format") or {}).get("duration"))
     rate = Fraction(0)
     if video:
         try:
@@ -125,6 +151,12 @@ def probe_media(path: Path) -> MediaProbe:
         duration=duration,
         frame_seconds=float(1 / rate),
         tracks=tuple(_track(s) for s in streams if s.get("codec_type") in _KIND_LABELS),
+        start=_number((data.get("format") or {}).get("start_time")),
+        attachments=tuple(
+            (int(s["index"]), (s.get("tags") or {}).get("filename", ""))
+            for s in streams
+            if s.get("codec_type") == "attachment"
+        ),
     )
 
 
@@ -166,22 +198,26 @@ def _video_times(path: Path, start: float, length: float) -> list[float]:
         [
             "ffprobe", "-v", "error", "-select_streams", "v:0",
             "-read_intervals", interval, "-show_entries", "packet=pts_time",
-            "-of", "json", str(path),
+            "-of", "json", media_url(path),
         ],
         PROBE_TIMEOUT,
     )  # fmt: skip
     if result.returncode != 0:
         raise MergeError(f"horodatages illisibles : {path.name}")
-    packets = json.loads(result.stdout).get("packets", [])
-    return sorted(float(p["pts_time"]) for p in packets if p.get("pts_time"))
+    packets = _parse_json(result.stdout, path).get("packets", [])
+    return sorted(
+        _number(p["pts_time"])
+        for p in packets
+        if p.get("pts_time") not in (None, "", "N/A")
+    )
 
 
 def _video_duration(probe: MediaProbe) -> float:
     """Fin de la dernière image : la durée à imposer à la jointure."""
-    times = _video_times(probe.path, probe.duration - 10, 20)
+    times = _video_times(probe.path, probe.start + probe.duration - 10, 20)
     if not times:
         raise MergeError(f"fin de la vidéo illisible : {probe.path.name}")
-    return times[-1] + probe.frame_seconds
+    return times[-1] + probe.frame_seconds - probe.start
 
 
 def merged_filename(first_part: Path, season: int, episode: int) -> str:
@@ -200,10 +236,35 @@ def temp_path(output: Path) -> Path:
     return output.with_name(output.name + TEMP_SUFFIX)
 
 
+def _attachment_args(probes: list[MediaProbe]) -> tuple[list[str], list[str]]:
+    """
+    Entrées et pistes à ajouter pour garder les polices de toutes les parties.
+
+    La jonction ne transmet pas les pièces jointes : elles sont reprises des
+    fichiers d'origine, une seule fois par nom.
+    """
+    inputs: list[str] = []
+    maps: list[str] = []
+    seen: set[str] = set()
+    for probe in probes:
+        new = [a for a in probe.attachments if a[1] and a[1] not in seen]
+        if not new:
+            continue
+        inputs += ["-i", media_url(probe.path)]
+        for index, name in new:
+            if name not in seen:
+                seen.add(name)
+                maps += ["-map", f"{len(inputs) // 2}:{index}"]
+    return inputs, maps
+
+
 def _concat_list(probes: list[MediaProbe], durations: list[float]) -> str:
     lines = ["ffconcat version 1.0"]
     for probe, duration in zip(probes, durations, strict=True):
-        escaped = str(probe.path).replace("'", "'\\''")
+        name = os.path.abspath(probe.path)
+        if "\n" in name or "\r" in name:
+            raise MergeError("un nom de fichier contient un retour à la ligne")
+        escaped = name.replace("'", "'\\''")
         lines += [f"file '{escaped}'", f"duration {duration:.6f}"]
     return "\n".join(lines) + "\n"
 
@@ -229,7 +290,7 @@ def _check(
     for duration in durations[:-1]:
         joint += duration
         times = _video_times(output, joint - 5, 10)
-        if not times or times[0] > joint or times[-1] < joint:
+        if len(times) < 2 or times[0] > joint or times[-1] < joint:
             raise MergeError("image absente à la jointure")
         gap = max(b - a for a, b in zip(times, times[1:], strict=False))
         if gap > 2.5 * merged.frame_seconds:
@@ -237,7 +298,7 @@ def _check(
         result = _run(
             [
                 "ffmpeg", "-v", "error", "-ss", f"{max(0.0, joint - 5):.3f}",
-                "-i", str(output), "-t", "10", "-map", "0:v:0", "-map", "0:a?",
+                "-i", media_url(output), "-t", "10", "-map", "0:v:0", "-map", "0:a?",
                 "-f", "null", "-",
             ],
             PROBE_TIMEOUT,
@@ -267,7 +328,7 @@ def merge_parts(parts: list[Path], output: Path) -> Path:
     Raises:
         MergeError: fusion impossible ou non conforme ; rien n'est laissé.
     """
-    if output.exists():
+    if os.path.lexists(output):
         raise MergeError(f"le fichier existe déjà : {output.name}")
     probes = [probe_media(p) for p in parts]
     kept, _ = common_tracks(probes)
@@ -285,11 +346,12 @@ def merge_parts(parts: list[Path], output: Path) -> Path:
             listing.write(_concat_list(probes, durations))
             listing.flush()
             maps = [arg for t in kept for arg in ("-map", f"0:{t.index}")]
+            fonts, font_maps = _attachment_args(probes)
             result = _run(
                 [
                     "ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0",
-                    "-i", listing.name, *maps, "-c", "copy", "-f", "matroska",
-                    str(temp),
+                    "-i", listing.name, *fonts, *maps, *font_maps, "-c", "copy", "-f", "matroska",
+                    media_url(temp),
                 ],
                 MERGE_TIMEOUT,
             )  # fmt: skip

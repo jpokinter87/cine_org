@@ -37,7 +37,8 @@ class SplitProgress:
 
 async def run_split(app_state, container, group: ExcessEpisodeGroup, progress) -> None:
     """Fusionne, renumérote et valide la saison ; ne lève jamais."""
-
+    workflow = getattr(app_state, "workflow_progress", None)
+    recorded = False
     try:
         merged = await asyncio.to_thread(run_merges, group.split, group.season_number)
         pending_repo = container.pending_validation_repository()
@@ -53,12 +54,7 @@ async def run_split(app_state, container, group: ExcessEpisodeGroup, progress) -
             pending_repo._session.rollback()
             discard_merges(merged)
             raise
-
-        workflow = getattr(app_state, "workflow_progress", None)
-        if workflow is not None:
-            workflow.anomaly_groups = [
-                g for g in workflow.anomaly_groups if g is not group
-            ]
+        recorded = True
         validated, failed = await validate_season(
             group.split,
             merged,
@@ -74,6 +70,11 @@ async def run_split(app_state, container, group: ExcessEpisodeGroup, progress) -
             container.video_file_repository(),
             container.media_info_extractor(),
         )
+        # Seulement maintenant : c'est ce groupe qui bloque le rangement.
+        if workflow is not None:
+            workflow.anomaly_groups = [
+                g for g in workflow.anomaly_groups if g is not group
+            ]
         progress.message = (
             f"{progress.label} : fusion terminée, {validated} épisode(s) renuméroté(s)."
         )
@@ -89,6 +90,10 @@ async def run_split(app_state, container, group: ExcessEpisodeGroup, progress) -
             f"{progress.label} : le redécoupage a échoué ({exc}). "
             "Relance un scan avant de ranger cette saison."
         )
+        if recorded and workflow is not None:
+            # File et numéros en base ne concordent peut-être plus : aucun
+            # rangement d'épisode avant un nouveau scan.
+            workflow.error = progress.message
     finally:
         mark_batch_stale(app_state)
         progress.complete = True

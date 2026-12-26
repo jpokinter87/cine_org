@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, SQLModel, create_engine
 
 from src.core.value_objects.media_info import (
@@ -20,7 +21,12 @@ from src.core.value_objects.media_info import (
     Resolution,
     VideoCodec,
 )
-from src.infrastructure.persistence.models import EpisodeModel, SeriesModel
+from src.infrastructure.persistence.models import (
+    EpisodeModel,
+    EpisodeRemapModel,
+    SeriesModel,
+    VideoFileModel,
+)
 from src.services.series_renamer import SeriesRenamer
 
 OLD_FOLDER = "Found (2017)"
@@ -355,3 +361,147 @@ def test_dossier_de_saison_vide_est_supprime(session, extractor, tmp_path):
     assert Path(episode.file_path).parent.name == "Saison 17"
     assert not storage_season.exists()
     assert not video_season.exists()
+
+
+# --- Audit M9 : base et disque restent d'accord ---
+
+
+def _other_link(tree, name: str) -> Path:
+    """Symlink d'un autre fichier, déjà présent sous le nom visé."""
+    other = tree["root"] / "autre.mkv"
+    other.write_bytes(b"autre")
+    link = tree["symlink"].with_name(name)
+    link.symlink_to(other)
+    return link
+
+
+def test_le_symlink_d_un_autre_fichier_n_est_pas_ecrase(session, extractor, tree):
+    series, episode = _seed(session, tree)
+    renamer = SeriesRenamer(session, extractor)
+    link = _other_link(tree, renamer.rename_series(series.id)[0].new_name)
+
+    outcomes = renamer.rename_series(series.id, dry_run=False)
+
+    assert [(o.status, o.reason) for o in outcomes] == [
+        ("conflict", "symlink_target_exists")
+    ]
+    moved = link.parent.parent.with_name(NEW_FOLDER) / link.parent.name / link.name
+    assert moved.resolve() == tree["root"] / "autre.mkv"
+    # Le dossier a bougé, l'épisode garde son nom : la base suit
+    assert Path(episode.file_path).exists()
+    assert Path(episode.symlink_path).resolve() == Path(episode.file_path)
+
+
+@pytest.mark.parametrize("failing_commit", [1, 2])
+def test_echec_de_la_base_ne_laisse_pas_de_chemin_perime(
+    session, extractor, tree, monkeypatch, failing_commit
+):
+    """Échec au renommage du dossier (1) ou de l'épisode (2)."""
+    series, episode = _seed(session, tree)
+    real_commit, calls = session.commit, []
+
+    def commit():
+        calls.append(1)
+        if len(calls) == failing_commit:
+            raise OperationalError("commit", {}, Exception("base verrouillée"))
+        real_commit()
+
+    monkeypatch.setattr(session, "commit", commit)
+    outcomes = SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    assert [o.status for o in outcomes] == ["error"]
+    session.refresh(episode)
+    assert Path(episode.file_path).exists()
+    assert Path(episode.symlink_path).is_symlink()
+    assert Path(episode.symlink_path).resolve() == Path(episode.file_path)
+    assert len(list((tree["root"] / "video").rglob("*.mkv"))) == 1
+
+
+def test_les_autres_tables_suivent_le_fichier(session, extractor, tree):
+    series, episode = _seed(session, tree)
+    old = str(tree["storage"])
+    remap = EpisodeRemapModel(
+        source_path="/dl/partie1.mkv",
+        tvdb_id=1,
+        source_season=1,
+        source_episode=1,
+        target_season=1,
+        target_episode=1,
+        merged_path="/dl/fusion.mkv",
+        storage_path=old,
+    )
+    video = VideoFileModel(path=old, filename=tree["storage"].name)
+    session.add_all([remap, video])
+    session.commit()
+
+    SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    assert remap.storage_path == video.path == episode.file_path
+    assert video.symlink_path == episode.symlink_path
+    assert remap.tvdb_id == series.tvdb_id
+
+
+def test_menage_rate_apres_enregistrement_garde_le_renommage(
+    session, extractor, tree, monkeypatch
+):
+    """M15 : l'ancien lien indélébile ne ramène pas le fichier en arrière."""
+    series, episode = _seed(session, tree)
+    real_unlink = Path.unlink
+
+    def unlink(path, *args, **kwargs):
+        if path.name == OLD_FILE:
+            raise PermissionError("NAS")
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    outcomes = SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    assert [o.status for o in outcomes] == ["renamed"]
+    session.refresh(episode)
+    assert Path(episode.file_path).name.startswith(NEW_PREFIX)
+    assert Path(episode.symlink_path).resolve() == Path(episode.file_path)
+
+
+def test_erreur_pendant_le_retour_en_arriere_est_rapportee(
+    session, extractor, tree, monkeypatch
+):
+    """M15 : le disque refuse aussi de rétablir un lien ; pas d'exception."""
+    from src.services import series_renamer
+
+    series, episode = _seed(session, tree)
+
+    def refuse(link, target):
+        raise OSError("NAS")
+
+    monkeypatch.setattr(series_renamer, "_replace_symlink", refuse)
+    outcomes = SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    assert [o.status for o in outcomes] == ["error"]
+    session.refresh(episode)
+    assert Path(episode.file_path).exists()
+
+
+def test_nouvel_identifiant_suivi_sans_renommage(session, extractor, tree):
+    """M15 : ré-association sans changement de nom, l'identifiant TVDB suit."""
+    series, episode = _seed(session, tree)
+    renamer = SeriesRenamer(session, extractor)
+    renamer.rename_series(series.id, dry_run=False)
+    remap = EpisodeRemapModel(
+        source_path="/dl/partie1.mkv",
+        tvdb_id=1,
+        source_season=1,
+        source_episode=1,
+        target_season=1,
+        target_episode=1,
+        merged_path="/dl/fusion.mkv",
+        storage_path=episode.file_path,
+    )
+    video = VideoFileModel(path=episode.file_path, filename="x.mkv")
+    session.add_all([remap, video])
+    session.commit()
+
+    outcomes = renamer.rename_series(series.id, dry_run=False)
+
+    assert [o.status for o in outcomes] == ["already_canonical"]
+    assert remap.tvdb_id == series.tvdb_id
+    assert video.symlink_path == episode.symlink_path

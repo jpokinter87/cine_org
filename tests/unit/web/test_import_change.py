@@ -86,7 +86,9 @@ def _dup_match(recommended="new"):
         existing_title="Heat (1995)",
         existing_dir=Path("/st/Films/Policier/H"),
         similarity_reason="Même titre et même année",
-        existing_files=[SimpleNamespace(size_bytes=1_000_000)],
+        existing_files=[
+            SimpleNamespace(path=Path("/vi/Heat.mkv"), size_bytes=1_000_000)
+        ],
         quality=quality,
     )
 

@@ -25,6 +25,7 @@ from src.core.entities.video import PendingValidation, ValidationStatus
 from src.infrastructure.persistence.models import EpisodeModel, SeriesModel
 from src.services.episode_remap import find_remap
 from src.services.season_split import SplitProposal, propose_split
+from src.utils.helpers import parse_candidates
 
 
 TITLE_SIMILARITY_THRESHOLD = 0.7
@@ -156,7 +157,10 @@ class AnomalyDetector:
         pendings = [
             p for p in pendings if p.validation_status == ValidationStatus.PENDING
         ]
-        if not pendings:
+        # Une saison validée à la main reste contrôlée : sinon, valider puis
+        # rescanner lèverait le blocage du rangement.
+        queue = {p.id or id(p): p for p in [*(validated or []), *pendings]}
+        if not queue:
             return []
 
         from src.adapters.parsing.guessit_parser import GuessitFilenameParser
@@ -168,23 +172,12 @@ class AnomalyDetector:
         groups: dict[
             tuple[str, Optional[int], int], list[tuple[int, PendingValidation]]
         ] = {}
-        for pending in [*pendings, *(validated or [])]:
+        for pending in queue.values():
             if not pending.video_file or not pending.video_file.filename:
                 continue
             filename = pending.video_file.filename
             parsed = parser.parse(filename, MediaType.SERIES)
-            if (
-                not parsed.title
-                or parsed.season is None
-                or parsed.episode is None
-            ):
-                continue
-            # Filtre defaut guessit (1, 1) quand filename n'indique pas s01e01
-            if (
-                parsed.season == 1
-                and parsed.episode == 1
-                and "s01e01" not in filename.lower()
-            ):
+            if not parsed.title or parsed.season is None or parsed.episode is None:
                 continue
             # Saison deja redecoupee : son numero est confirme
             if find_remap(self._session, pending.video_file.path):
@@ -221,17 +214,25 @@ class AnomalyDetector:
             # Selectionner le resultat TVDB dont le titre est le plus
             # proche du titre parse. Evite les faux positifs type
             # "The Big Bake" quand on cherche "The Big C".
-            best = max(
-                results,
-                key=lambda r: _title_similarity(
-                    getattr(r, "title", ""), title_lower
-                ),
-            )
-            best_ratio = _title_similarity(
-                getattr(best, "title", ""), title_lower
-            )
+            ratios = {
+                str(r.id): max(
+                    _title_similarity(getattr(r, name, None) or "", title_lower)
+                    for name in ("title", "original_title")
+                )
+                for r in results
+            }
+            best_ratio = max(ratios.values())
             if best_ratio < TITLE_SIMILARITY_THRESHOLD:
                 continue
+            homonyms = [r for r in results if ratios[str(r.id)] >= best_ratio - 0.01]
+            # Séries homonymes : celle que l'utilisateur a déjà retenue, sinon la
+            # première proposée par TVDB
+            chosen = {
+                p.selected_candidate_id
+                for _, p in items
+                if p.validation_status == ValidationStatus.VALIDATED
+            }
+            best = next((r for r in homonyms if str(r.id) in chosen), homonyms[0])
 
             try:
                 tvdb_id = int(best.id)
@@ -254,24 +255,16 @@ class AnomalyDetector:
             if canonical_count is None:
                 continue
 
+            items = [i for i in items if _belongs_to(i[1], tvdb_id, title_lower)]
+
             # Decoupage alternatif deja accepte pour cette saison
             allowed = max(canonical_count, self._override_count(tvdb_id, season))
-            excess = [
-                pending
-                for ep, pending in items
-                if ep > allowed and pending.validation_status == ValidationStatus.PENDING
-            ]
+            excess = [pending for ep, pending in items if ep > allowed]
             if not excess:
                 continue
 
-            excess.sort(key=lambda p: (_parse_season_episode(p)[1] or 0))
+            excess.sort(key=lambda p: _parse_season_episode(p)[1] or 0)
 
-            homonyms = {
-                str(r.id)
-                for r in results
-                if _title_similarity(getattr(r, "title", ""), title_lower)
-                >= best_ratio - 0.01
-            }
             split = await self._propose_split(
                 tvdb_id, season, items, ambiguous=len(homonyms) > 1
             )
@@ -279,9 +272,7 @@ class AnomalyDetector:
             result_groups.append(
                 ExcessEpisodeGroup(
                     tvdb_id=tvdb_id,
-                    series_title=str(
-                        getattr(best, "title", None) or title_lower
-                    ),
+                    series_title=str(getattr(best, "title", None) or title_lower),
                     series_year=_safe_int(getattr(best, "year", None)),
                     season_number=season,
                     tvdb_count=canonical_count,
@@ -353,6 +344,29 @@ def _parse_name(filename: str) -> tuple[Optional[int], Optional[int]]:
     return parsed.season, parsed.episode
 
 
+def _belongs_to(pending: PendingValidation, tvdb_id: int, title_lower: str) -> bool:
+    """
+    Faux si l'utilisateur a rattaché ce fichier à une autre série que celle
+    contrôlée : son choix prime sur la lecture du nom de fichier.
+    """
+    if (
+        pending.validation_status != ValidationStatus.VALIDATED
+        or not pending.selected_candidate_id
+    ):
+        return True
+    selected = next(
+        (
+            c
+            for c in parse_candidates(pending.candidates)
+            if c.id == pending.selected_candidate_id
+        ),
+        None,
+    )
+    if selected is None or selected.source == "tvdb":
+        return str(pending.selected_candidate_id) == str(tvdb_id)
+    return _title_similarity(selected.title, title_lower) >= TITLE_SIMILARITY_THRESHOLD
+
+
 def _title_similarity(candidate_title: str, target_lower: str) -> float:
     """Ratio de similarite SequenceMatcher, insensible a la casse."""
     if not candidate_title:
@@ -393,15 +407,7 @@ def _parse_season_episode(
     """Extrait (season, episode) du nom de fichier via guessit."""
     if not pending.video_file or not pending.video_file.filename:
         return None, None
-    from src.adapters.cli.helpers import _extract_series_info
-
-    filename = pending.video_file.filename
-    season, episode = _extract_series_info(filename)
-    # _extract_series_info retourne (1, 1) par defaut : filtrer quand
-    # le nom ne contient explicitement pas "s01e01".
-    if season == 1 and episode == 1 and "s01e01" not in filename.lower():
-        return None, None
-    return season, episode
+    return _parse_name(pending.video_file.filename)
 
 
 def _safe_int(value: Any) -> Optional[int]:

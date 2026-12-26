@@ -2,6 +2,7 @@
 Routes de ré-association TMDB — correction manuelle des associations films et séries.
 """
 
+import asyncio
 import html
 import json
 import re
@@ -20,10 +21,13 @@ from ....infrastructure.persistence.models import (
     ConfirmedAssociationModel,
     EpisodeModel,
     MovieModel,
+    MoviePartModel,
+    MovieVersionModel,
     SeriesModel,
 )
-from ...deps import templates
+from ...deps import master_only, templates
 from ..quality import _remove_from_cache as _remove_from_quality_cache
+from ..validation import ExternalIdType, lookup_external_id
 from .helpers import (
     _duration_indicator,
     _find_movie_file,
@@ -48,8 +52,16 @@ def _populate_tech_from_filename(movie: MovieModel) -> None:
     best_score = -1
     for path in paths_to_try:
         parsed = _parser.parse(Path(path).name)
-        score = sum(1 for v in (parsed.video_codec, parsed.audio_codec,
-                                parsed.resolution, parsed.language) if v)
+        score = sum(
+            1
+            for v in (
+                parsed.video_codec,
+                parsed.audio_codec,
+                parsed.resolution,
+                parsed.language,
+            )
+            if v
+        )
         if score > best_score:
             best_score = score
             best_parsed = parsed
@@ -64,16 +76,29 @@ def _populate_tech_from_filename(movie: MovieModel) -> None:
     if not movie.resolution and best_parsed.resolution:
         movie.resolution = best_parsed.resolution
     if not movie.languages_json and best_parsed.language:
-        langs = [best_parsed.language] if isinstance(best_parsed.language, str) else list(best_parsed.language)
+        langs = (
+            [best_parsed.language]
+            if isinstance(best_parsed.language, str)
+            else list(best_parsed.language)
+        )
         movie.languages_json = json.dumps(langs)
 
-def _rename_symlink_if_needed(movie: MovieModel) -> None:
-    """Renomme le symlink vidéo si le titre ou l'année a changé."""
+
+def _rename_symlink_if_needed(
+    movie: MovieModel, owner: MoviePartModel | MovieVersionModel | None = None
+) -> None:
+    """
+    Renomme le symlink vidéo si le titre ou l'année a changé.
+
+    ``owner`` désigne la partie ou la version qui porte le symlink ; à défaut,
+    celui de la fiche.
+    """
+    owner = owner or movie
     import re
 
-    if not movie.symlink_path:
+    if not owner.symlink_path:
         return
-    old_symlink = Path(movie.symlink_path)
+    old_symlink = Path(owner.symlink_path)
     if not old_symlink.is_symlink():
         return
 
@@ -109,7 +134,7 @@ def _rename_symlink_if_needed(movie: MovieModel) -> None:
 
     try:
         old_symlink.rename(new_symlink)
-        movie.symlink_path = str(new_symlink)
+        owner.symlink_path = str(new_symlink)
         logger.info("Symlink renommé : {} → {}", old_symlink.name, new_name)
     except OSError as e:
         logger.error("Erreur renommage symlink : {}", e)
@@ -419,25 +444,19 @@ async def movie_reassociate_search(request: Request, movie_id: int, q: str = "")
 async def movie_reassociate_search_by_id(
     request: Request,
     movie_id: int,
-    id_type: str = Query(...),
+    id_type: ExternalIdType = Query(...),
     id_value: str = Query(...),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) pour ré-association film."""
     container = request.app.state.container
     validation_service = container.validation_service()
 
-    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
-    if id_type == "imdb" and id_value.isdigit():
-        id_value = f"tt{id_value}"
-
-    details = await validation_service.search_by_external_id(id_type, id_value)
+    details, problem = await lookup_external_id(validation_service, id_type, id_value)
+    if details is not None and (details.is_tv or id_type == "tvdb"):
+        details, problem = None, "Cet ID désigne une série, pas un film."
 
     if details is None:
-        return HTMLResponse(
-            '<p class="reassociate-empty">'
-            f"Aucun résultat pour {id_type.upper()} ID : <strong>{id_value}</strong>"
-            "</p>"
-        )
+        return HTMLResponse(f'<p class="reassociate-empty">{problem}</p>')
 
     # Récupérer la durée locale et le tmdb_id actuel
     session = next(get_session())
@@ -494,6 +513,8 @@ async def movie_reassociate_apply(
     tmdb_id: str = Form(...),
 ):
     """Applique la re-association d'un film avec un nouveau resultat TMDB."""
+    if (denied := master_only(request)) is not None:
+        return denied
     container = request.app.state.container
     tmdb_client = container.tmdb_client()
 
@@ -549,6 +570,12 @@ async def movie_reassociate_apply(
 
         # Renommer le symlink si titre/année a changé
         _rename_symlink_if_needed(movie)
+        for model in (MoviePartModel, MovieVersionModel):
+            for owner in session.exec(
+                select(model).where(model.movie_id == movie.id)
+            ).all():
+                _rename_symlink_if_needed(movie, owner)
+                session.add(owner)
 
         # Marquer comme confirmé (exclure des futurs scans qualité)
         existing = session.exec(
@@ -558,9 +585,12 @@ async def movie_reassociate_apply(
             )
         ).first()
         if not existing:
-            session.add(ConfirmedAssociationModel(
-                entity_type="movie", entity_id=movie_id,
-            ))
+            session.add(
+                ConfirmedAssociationModel(
+                    entity_type="movie",
+                    entity_id=movie_id,
+                )
+            )
 
         session.add(movie)
         session.commit()
@@ -714,27 +744,19 @@ async def series_reassociate_search(request: Request, series_id: int, q: str = "
 async def series_reassociate_search_by_id(
     request: Request,
     series_id: int,
-    id_type: str = Query(...),
+    id_type: ExternalIdType = Query(...),
     id_value: str = Query(...),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) pour ré-association série."""
     container = request.app.state.container
     validation_service = container.validation_service()
 
-    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
-    if id_type == "imdb" and id_value.isdigit():
-        id_value = f"tt{id_value}"
-
-    details = await validation_service.search_by_external_id(
-        id_type, id_value, is_series=True
+    details, problem = await lookup_external_id(
+        validation_service, id_type, id_value, is_series=True
     )
 
     if details is None:
-        return HTMLResponse(
-            '<p class="reassociate-empty">'
-            f"Aucun résultat pour {id_type.upper()} ID : <strong>{id_value}</strong>"
-            "</p>"
-        )
+        return HTMLResponse(f'<p class="reassociate-empty">{problem}</p>')
 
     # Récupérer le tmdb_id actuel et les stats locales
     session = next(get_session())
@@ -849,6 +871,8 @@ async def series_reassociate_apply(
     tmdb_id: str = Form(...),
 ):
     """Applique la re-association d'une serie avec un nouveau resultat TMDB."""
+    if (denied := master_only(request)) is not None:
+        return denied
     container = request.app.state.container
     tmdb_client = container.tmdb_client()
 
@@ -909,9 +933,12 @@ async def series_reassociate_apply(
             )
         ).first()
         if not existing:
-            session.add(ConfirmedAssociationModel(
-                entity_type="series", entity_id=series_id,
-            ))
+            session.add(
+                ConfirmedAssociationModel(
+                    entity_type="series",
+                    entity_id=series_id,
+                )
+            )
 
         session.add(series)
         session.commit()
@@ -928,7 +955,9 @@ async def series_reassociate_apply(
         )
 
         # Les fichiers portent encore le nom de l'ancienne association.
-        _rename_series_files(session, series, container.media_info_extractor())
+        await asyncio.to_thread(
+            _rename_series_files, session, series, container.media_info_extractor()
+        )
     finally:
         session.close()
 

@@ -19,7 +19,7 @@ from sqlmodel import Session, select
 
 from src.infrastructure.persistence.models import EpisodeModel, SeriesModel
 
-_SEASON_RE = re.compile(r"^saison\s*\d+$", re.IGNORECASE)
+_SEASON_RE = re.compile(r"^(?:saison|season)\s*\d+$", re.IGNORECASE)
 
 
 def _series_dir(link: Path) -> Path | None:
@@ -88,7 +88,10 @@ def regroup_yearless_links(session: Session, series_id: int) -> int:
     except Exception as exc:
         session.rollback()
         for _, new_link in moves:
-            new_link.unlink(missing_ok=True)
+            try:
+                new_link.unlink(missing_ok=True)
+            except OSError as undo:
+                logger.warning("Lien {} non retiré : {}", new_link, undo)
             _remove_if_empty(new_link.parent)
         logger.exception("Regroupement de la série {} impossible : {}", series_id, exc)
         return 0

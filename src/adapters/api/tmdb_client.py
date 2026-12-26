@@ -433,16 +433,21 @@ class TMDBClient(IMediaAPIClient):
     async def get_credit_names(self, media_id: str) -> tuple[str, ...]:
         """Acteurs (15 au plus) et réalisateurs d'un film, pour lire son générique."""
         return await self._fetch_credit_names(
-            f"/movie/{media_id}", f"tmdb:credit_names:{media_id}"
+            f"/movie/{media_id}", f"tmdb:credit_names:{media_id}", "credits"
         )
 
     async def get_tv_credit_names(self, tv_id: str) -> tuple[str, ...]:
-        """Acteurs (15 au plus) et créateurs d'une série TMDB."""
+        """
+        Acteurs (15 au plus) et créateurs d'une série TMDB, toutes saisons
+        réunies (``credits`` ne donne que la dernière).
+        """
         return await self._fetch_credit_names(
-            f"/tv/{tv_id}", f"tmdb:tv_credit_names:{tv_id}"
+            f"/tv/{tv_id}", f"tmdb:tv_aggregate_names:{tv_id}", "aggregate_credits"
         )
 
-    async def _fetch_credit_names(self, url: str, cache_key: str) -> tuple[str, ...]:
+    async def _fetch_credit_names(
+        self, url: str, cache_key: str, source: str
+    ) -> tuple[str, ...]:
         """Noms du générique d'un film ou d'une série (cache de 7 jours)."""
         cached = await self._cache.get(cache_key)
         if cached is not None:
@@ -453,7 +458,7 @@ class TMDBClient(IMediaAPIClient):
                 self._get_client(),
                 "GET",
                 url,
-                params={"language": "fr-FR", "append_to_response": "credits"},
+                params={"language": "fr-FR", "append_to_response": source},
             )
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
@@ -461,7 +466,7 @@ class TMDBClient(IMediaAPIClient):
             raise
 
         data = response.json()
-        credits_data = data.get("credits") or {}
+        credits_data = data.get(source) or {}
         people = (credits_data.get("cast") or [])[:MAX_CREDIT_ACTORS]
         people += [
             member
@@ -471,7 +476,9 @@ class TMDBClient(IMediaAPIClient):
         people += data.get("created_by") or []
         names = tuple(dict.fromkeys(p["name"] for p in people if p.get("name")))
 
-        await self._cache.set_details(cache_key, names)
+        # Fiche encore vide : ne pas la figer 7 jours
+        if names:
+            await self._cache.set_details(cache_key, names)
         return names
 
     async def find_by_imdb_id(self, imdb_id: str) -> Optional[MediaDetails]:
@@ -515,17 +522,16 @@ class TMDBClient(IMediaAPIClient):
 
         data = response.json()
 
-        # Chercher dans les résultats films
-        movie_results = data.get("movie_results", [])
-        if movie_results:
-            tmdb_id = str(movie_results[0]["id"])
-            return await self.get_details(tmdb_id)
-
-        # Chercher dans les résultats séries TV → détails complets via get_tv_details
-        tv_results = data.get("tv_results", [])
-        if tv_results:
-            tmdb_tv_id = str(tv_results[0]["id"])
-            return await self.get_tv_details(tmdb_tv_id)
+        # Un ID TVDB désigne une série ; sinon les films passent d'abord
+        lookups = [("movie_results", self.get_details)]
+        lookups.insert(
+            0 if external_source == "tvdb_id" else 1,
+            ("tv_results", self.get_tv_details),
+        )
+        for key, get_details in lookups:
+            found = data.get(key) or []
+            if found:
+                return await get_details(str(found[0]["id"]))
 
         return None
 

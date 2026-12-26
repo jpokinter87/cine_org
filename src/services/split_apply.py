@@ -116,22 +116,31 @@ async def validate_season(
     Returns:
         (nombre de fichiers validés, noms de ceux restés en attente)
     """
+    # Lectures faillibles (NAS, mediainfo) avant toute écriture en base
+    video_files = {
+        episode: VideoFile(
+            path=output,
+            filename=output.name,
+            size_bytes=output.stat().st_size,
+            media_info=await asyncio.to_thread(media_info_extractor.extract, output),
+        )
+        for episode, output in merged.items()
+    }
+
+    # La fusion a pu durer : repartir des entrées telles qu'elles sont en base
+    fresh: dict[str, PendingValidation] = {}
+    for source in (s for t in proposal.targets for s in t.sources):
+        entry = pending_repo.get_by_id(source.pending.id)
+        if entry is None:
+            raise RuntimeError(f"{source.path.name} n'est plus dans la file")
+        fresh[source.pending.id] = entry
+
     queue: list[PendingValidation] = []
     for target in proposal.targets:
-        output = merged.get(target.episode)
-        if output is None:
-            queue.append(target.sources[0].pending)
+        if target.episode not in video_files:
+            queue.append(fresh[target.sources[0].pending.id])
             continue
-        video_file = video_file_repo.save(
-            VideoFile(
-                path=output,
-                filename=output.name,
-                size_bytes=output.stat().st_size,
-                media_info=await asyncio.to_thread(
-                    media_info_extractor.extract, output
-                ),
-            )
-        )
+        video_file = video_file_repo.save(video_files[target.episode])
         queue.append(
             pending_repo.save(PendingValidation(video_file=video_file, candidates=[]))
         )

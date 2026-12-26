@@ -5,6 +5,7 @@ Module partagé entre le CLI (matching_step.py) et le web (workflow.py)
 pour éviter la duplication du code de matching API + scoring.
 """
 
+from dataclasses import replace
 from typing import Optional
 
 from loguru import logger
@@ -142,8 +143,6 @@ async def _search_and_score_movie(
         candidates = matcher.score_results(api_results, title, year, duration)
 
         if candidates and duration:
-            from dataclasses import replace
-
             from src.services.matcher import calculate_movie_score
 
             MAX_ENRICH = 10
@@ -194,6 +193,10 @@ async def _search_and_score_movie(
     return candidates
 
 
+# Score maximal d'une série dont l'année contredit celle du fichier : sous le
+# seuil de validation automatique, l'utilisateur tranche.
+YEAR_MISMATCH_CEILING = 50.0
+
 # Nombre maximum de candidats séries proposés à la validation.
 MAX_SERIES_CANDIDATES = 8
 
@@ -221,13 +224,23 @@ async def _search_and_score_series(
         return series_cache[cache_key]
 
     candidates = []
+    is_year_ignored = False
 
     if not tvdb_client or not getattr(tvdb_client, "_api_key", None):
         return candidates
 
     try:
         api_results = await tvdb_client.search(title, year=year)
+        if not api_results and year is not None:
+            # Aucune série de cette année : proposer les autres, sans jamais les
+            # valider seules (« Yellowstone.1923 » n'est pas « Yellowstone »).
+            api_results = await tvdb_client.search(title)
+            is_year_ignored = True
         scored = matcher.score_results(api_results, title, year, None, is_series=True)
+        if is_year_ignored:
+            scored = [
+                replace(c, score=min(c.score, YEAR_MISMATCH_CEILING)) for c in scored
+            ]
         # Garde-fou anti-homonymes : le scoring séries est à 100 % titre, deux
         # séries homonymes d'époques différentes sortent toutes deux à 100 %.
         scored = filter_by_year(scored, year)

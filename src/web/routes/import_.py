@@ -20,7 +20,9 @@ from ..deps import templates
 from ..import_state import ImportView, build_import_view
 from .transfer import (
     TransferProgress,
+    busy_message,
     _format_size,
+    DuplicateChoice,
     _run_web_transfer,
     duplicate_info_for,
     ensure_batch_fresh,
@@ -99,13 +101,19 @@ def _context(request: Request, active_filter: str = "all") -> dict:
         prepare_error = getattr(
             getattr(state, "batch_prepare_progress", None), "error", None
         )
+    # Absent du lot alors qu'aucune préparation n'est en cours ni attendue : le
+    # fichier a été écarté, inutile de rafraîchir en boucle.
+    is_waiting = view.counts["preparing"] > 0 and getattr(
+        state, "transfer_batch_stale", False
+    )
     return {
         "view": view,
         "dup_entries": _duplicate_entries(
             view, getattr(request.app.state, "transfer_batch", None)
         ),
         "counts": view.counts,
-        "preparing": preparing or (view.counts["preparing"] > 0 and not prepare_error),
+        "preparing": preparing or is_waiting,
+        "skip_reasons": getattr(state, "transfer_batch_skipped", None) or {},
         "prepare_error": prepare_error,
         "active_filter": active_filter if active_filter in _FILTERS else "all",
         "last_scan": progress if progress and progress.complete else None,
@@ -132,6 +140,15 @@ async def import_sidebar(request: Request, filter: str = "all"):
     """Colonne de gauche seule (changement de filtre)."""
     return templates.TemplateResponse(
         request, "import/_sidebar.html", _context(request, filter)
+    )
+
+
+def render_columns(request: Request) -> str:
+    """Colonne de gauche et barre du bas, à joindre à un fragment (oob)."""
+    ctx = {**_context(request), "oob": True, "request": request}
+    return "".join(
+        templates.get_template(f"import/{name}.html").render(ctx)
+        for name in ("_sidebar", "_footer")
     )
 
 
@@ -200,6 +217,16 @@ async def import_next(request: Request):
     return await _render_item_or_overview(request, None)
 
 
+def _arbitration_blocked(state) -> str:
+    """
+    Message si un scan ou une fusion travaille sur la file d'arbitrage.
+
+    Un rangement ne bloque pas : il ne touche qu'aux fichiers déjà prêts, et
+    l'utilisateur peut arbitrer les autres en attendant.
+    """
+    return busy_message(state, ignore=("transfer_progress",))
+
+
 @router.post("/item/{pending_id}/choose", response_class=HTMLResponse)
 async def import_choose(
     request: Request,
@@ -210,6 +237,9 @@ async def import_choose(
     year: str = Form(""),
 ):
     """Retient un candidat (cascade série), puis passe au fichier suivant."""
+    busy = _arbitration_blocked(request.app.state)
+    if busy:
+        return _render_overview(request, busy)
     service = request.app.state.container.validation_service()
     pending = service.get_pending_by_id(pending_id)
     message = ""
@@ -234,6 +264,9 @@ async def import_choose(
 @router.post("/item/{pending_id}/ignore", response_class=HTMLResponse)
 async def import_ignore(request: Request, pending_id: str):
     """Ignore un fichier (rejet), puis passe au fichier suivant."""
+    busy = _arbitration_blocked(request.app.state)
+    if busy:
+        return _render_overview(request, busy)
     service = request.app.state.container.validation_service()
     pending = service.get_pending_by_id(pending_id)
     message = ""
@@ -250,7 +283,7 @@ async def import_credits(request: Request, pending_id: str):
     service = state.container.validation_service()
     pending = service.get_pending_by_id(pending_id)
     checks = get_checks(state)
-    message = _busy_message(state)
+    message = busy_message(state)
     if checks.running is not None:
         message = "Un générique est déjà en cours de lecture : attends sa fin."
     missing = await asyncio.to_thread(missing_prerequisites)
@@ -285,6 +318,9 @@ async def import_change(request: Request, pending_id: str):
     Renvoie un fichier prêt en arbitrage (toute la série pour un épisode),
     le retire du lot et ouvre son arbitrage.
     """
+    busy = busy_message(request.app.state)
+    if busy:
+        return _render_overview(request, busy)
     service = request.app.state.container.validation_service()
     pending = service.get_pending_by_id(pending_id)
     message = ""
@@ -301,26 +337,15 @@ async def import_duplicate(
     request: Request,
     title: str = Form(...),
     year: str = Form(""),
-    choice: str = Form(...),
+    choice: DuplicateChoice = Form(...),
 ):
     """Tranche un doublon (cascade série : même titre + année) ; il devient prêt."""
+    busy = busy_message(request.app.state)
+    if busy:
+        return _render_overview(request, busy)
     transfers = getattr(request.app.state, "transfer_batch", None) or []
     count = resolve_duplicate_in_batch(transfers, title, year, choice)
     return _render_overview(request, f"Doublon tranché : {title}" if count else "")
-
-
-def _busy_message(state) -> str:
-    """Message si un rangement ou un scan tourne déjà, sinon chaîne vide."""
-    running = getattr(state, "transfer_progress", None)
-    if running is not None and not running.complete:
-        return "Un rangement est déjà en cours."
-    running = getattr(state, "workflow_progress", None)
-    if running is not None and not running.complete:
-        return "Un scan est en cours : attends sa fin."
-    running = getattr(state, "split_progress", None)
-    if running is not None and not running.complete:
-        return "Une fusion est en cours : attends sa fin."
-    return ""
 
 
 def _unchecked_seasons_message(state, transfers: list[dict]) -> str:
@@ -336,7 +361,8 @@ def _unchecked_seasons_message(state, transfers: list[dict]) -> str:
     scan = getattr(state, "workflow_progress", None)
     if scan is None or scan.error:
         return (
-            "Erreur : aucun scan réussi depuis le démarrage du service. Clique sur "
+            "Erreur : aucun scan réussi depuis le démarrage du service ou la "
+            "dernière fusion. Clique sur "
             "« Rescanner » pour vérifier la numérotation des épisodes avant de ranger."
         )
     seasons = [
@@ -367,11 +393,21 @@ async def import_store(request: Request):
     doublons non tranchés restent en attente avec leurs choix.
     """
     state = request.app.state
-    busy = _busy_message(state)
+    busy = busy_message(state)
     if busy:
         return _render_overview(request, busy)
 
-    view, _ = _current_view(request)
+    if get_checks(state).running is not None:
+        return _render_overview(
+            request, "Un générique est en cours de lecture : attends sa fin."
+        )
+
+    view, preparing = _current_view(request)
+    if preparing:
+        # Le lot en mémoire ne reflète plus les derniers choix
+        return _render_overview(
+            request, "Les fichiers sont en préparation : réessaie dans un instant."
+        )
     if not view.ready_transfers:
         return _render_overview(request, "Aucun fichier prêt à ranger.")
     unchecked = _unchecked_seasons_message(state, view.ready_transfers)
@@ -419,7 +455,7 @@ async def import_report(request: Request):
 async def import_scan(request: Request):
     """Relance le scan des téléchargements (workflow complet) ; progression à droite."""
     state = request.app.state
-    busy = _busy_message(state)
+    busy = busy_message(state)
     if busy:
         return _render_overview(request, busy)
     progress = start_workflow(state, state.container)
@@ -436,7 +472,7 @@ async def import_split(
 ):
     """Fusionne les parties d'une saison mal découpée, puis la renumérote."""
     state = request.app.state
-    busy = _busy_message(state)
+    busy = busy_message(state)
     if busy:
         return _render_overview(request, busy)
     last_scan = getattr(state, "workflow_progress", None)

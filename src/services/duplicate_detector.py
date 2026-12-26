@@ -22,6 +22,7 @@ from src.services.quality_scorer import (
 )
 from src.services.transferer import ExistingFileInfo
 from src.utils.constants import VIDEO_EXTENSIONS
+from src.utils.helpers import resolve_episode_end
 
 
 @dataclass
@@ -61,6 +62,8 @@ def _normalize_title(title: str) -> str:
     normalized = unicodedata.normalize("NFD", title.lower())
     # Retirer les diacritiques
     normalized = "".join(c for c in normalized if unicodedata.category(c) != "Mn")
+    # Retirer l'article élidé (« L'Avare »), sinon collé au mot suivant
+    normalized = re.sub(r"^l['’]\s*", "", normalized)
     # Retirer la ponctuation
     normalized = re.sub(r"[^\w\s]", "", normalized)
     # Retirer les articles en début
@@ -347,7 +350,16 @@ class DuplicateDetector:
                         root, normalized_new, new_name, title, year, is_series
                     )
                 )
-        matches.sort(key=lambda m: m.existing_year != year)
+        # À année égale, la meilleure version d'un film d'abord : c'est à elle
+        # qu'un nouveau fichier doit être comparé
+        matches.sort(
+            key=lambda m: (
+                m.existing_year != year,
+                -max((_score_file_info(f) for f in m.existing_files), default=0.0)
+                if not is_series
+                else 0.0,
+            )
+        )
         return matches
 
     def _scan_directory_recursive(
@@ -466,6 +478,20 @@ class DuplicateDetector:
                     subdir, normalized_new, new_name, title, year, is_series
                 )
 
+    def episode_files(
+        self, match: DuplicateMatch, episode_key: str
+    ) -> list[ExistingFileInfo]:
+        """Fichiers du doublon portant cet épisode (« S01E03 »), débits lus.
+
+        À défaut, tous ses fichiers : la comparaison reste possible.
+        """
+        season, episode = (int(n) for n in re.findall(r"\d+", episode_key))
+        pattern = re.compile(rf"S0*{season}E0*{episode}(?!\d)", re.IGNORECASE)
+        found = [f for f in match.existing_files if pattern.search(f.path.name)]
+        return [
+            self._build_single_file_info(f.path) for f in found
+        ] or match.existing_files
+
     def _build_single_file_info(self, video_file: Path) -> ExistingFileInfo:
         """Construit ExistingFileInfo pour un fichier vidéo (film en répertoire plat)."""
         resolved = video_file.resolve() if video_file.is_symlink() else video_file
@@ -476,12 +502,16 @@ class DuplicateDetector:
         resolution, video_codec, audio_codec = _extract_metadata_from_filename(
             video_file.name
         )
+        mi = self._extract_mediainfo(resolved)
         return ExistingFileInfo(
             path=video_file,
             size_bytes=size_bytes,
-            resolution=resolution,
-            video_codec=video_codec,
-            audio_codec=audio_codec,
+            resolution=resolution or mi.resolution,
+            video_codec=video_codec or mi.video_codec,
+            audio_codec=audio_codec or mi.audio_codec,
+            duration_seconds=mi.duration,
+            video_bitrate_kbps=mi.video_bitrate_kbps,
+            audio_bitrate_kbps=mi.audio_bitrate_kbps,
         )
 
     def _is_subdivision_dir(self, directory: Path) -> bool:
@@ -545,9 +575,17 @@ class DuplicateDetector:
         try:
             for item in series_dir.rglob("*"):
                 if item.is_file() and item.suffix.lower() in VIDEO_EXTENSIONS:
-                    m = re.search(r"S(\d+)E(\d+)", item.name, re.IGNORECASE)
+                    m = re.search(
+                        r"S(\d+)E(\d+)(?:-?E(\d+))*", item.name, re.IGNORECASE
+                    )
                     if m:
-                        episodes.add(f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}")
+                        season, first = int(m.group(1)), int(m.group(2))
+                        end = int(m.group(3)) if m.group(3) else None
+                        last = resolve_episode_end(first, end) or first
+                        episodes.update(
+                            f"S{season:02d}E{number:02d}"
+                            for number in range(first, last + 1)
+                        )
         except PermissionError:
             pass
         return episodes

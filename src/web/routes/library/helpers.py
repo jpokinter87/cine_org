@@ -22,6 +22,7 @@ ITEMS_PER_PAGE = 24
 _AKAS_TABLE = sa_table(
     "imdb_akas",
     sa_column("tconst"),
+    sa_column("title"),
     sa_column("title_normalized"),
     sa_column("region"),
     sa_column("language"),
@@ -52,6 +53,12 @@ def _akas_table_exists(session) -> bool:
         return False
 
 
+def _aka_forms(q: str) -> list[str]:
+    """Écritures d'une recherche dans ``title_normalized`` (avec ou sans ligature)."""
+    forms = {normalize_accents(v).lower().replace("-", " ") for v in search_variants(q)}
+    return sorted(forms)
+
+
 def _matched_french_aliases(session, tconsts, q: str) -> dict[str, str]:
     """Pour une liste de tconst, retourne l'alias IMDb ayant matché la query `q`.
 
@@ -69,19 +76,15 @@ def _matched_french_aliases(session, tconsts, q: str) -> dict[str, str]:
     if not tconsts or not q.strip():
         return {}
 
-    from sqlalchemy import bindparam, text
+    from sqlalchemy import func, or_, select as sa_select
 
-    q_norm = normalize_accents(q).lower().replace("-", " ")
-    stmt = text(
-        "SELECT tconst, title, region, language FROM imdb_akas "
-        "WHERE tconst IN :tconsts "
-        "AND REPLACE(LOWER(title_normalized), '-', ' ') LIKE :pat "
-        "AND (region IN :regions OR language IN :languages)"
-    ).bindparams(
-        bindparam("tconsts", value=tconsts, expanding=True),
-        bindparam("regions", value=list(_AKAS_REGIONS), expanding=True),
-        bindparam("languages", value=list(_AKAS_LANGUAGES), expanding=True),
-        bindparam("pat", value=f"%{q_norm}%"),
+    akas = _AKAS_TABLE.c
+    titles = func.replace(func.lower(akas.title_normalized), "-", " ")
+    stmt = (
+        sa_select(akas.tconst, akas.title, akas.region, akas.language)
+        .where(akas.tconst.in_(tconsts))
+        .where(or_(*(titles.contains(f, autoescape=True) for f in _aka_forms(q))))
+        .where(or_(akas.region.in_(_AKAS_REGIONS), akas.language.in_(_AKAS_LANGUAGES)))
     )
     try:
         rows = session.exec(stmt).all()
@@ -135,19 +138,25 @@ def _title_search_filter(
     conditions = []
 
     for v in variants:
-        conditions.append(model_class.title.contains(v))
+        conditions.append(model_class.title.contains(v, autoescape=True))
     # Pattern unaccent (UDF SQLite) : couvre les cas accent DB / sans-accent query
-    conditions.append(func.unaccent(model_class.title).like(f"%{unaccent_q}%"))
+    conditions.append(
+        func.unaccent(model_class.title).contains(unaccent_q, autoescape=True)
+    )
     # Titre original de la fiche : l'import IMDb ne conserve pas la ligne aka
     # « original », c'est donc la fiche qui porte ce titre.
     for v in variants:
-        conditions.append(model_class.original_title.contains(v))
-    conditions.append(func.unaccent(model_class.original_title).like(f"%{unaccent_q}%"))
+        conditions.append(model_class.original_title.contains(v, autoescape=True))
+    conditions.append(
+        func.unaccent(model_class.original_title).contains(unaccent_q, autoescape=True)
+    )
 
     if extended and hasattr(model_class, "overview"):
         for v in variants:
-            conditions.append(model_class.overview.contains(v))
-        conditions.append(func.unaccent(model_class.overview).like(f"%{unaccent_q}%"))
+            conditions.append(model_class.overview.contains(v, autoescape=True))
+        conditions.append(
+            func.unaccent(model_class.overview).contains(unaccent_q, autoescape=True)
+        )
 
     if include_akas:
         # Sous-requête corrélée EXISTS : pour chaque fiche, ne scanne que ses
@@ -156,12 +165,17 @@ def _title_search_filter(
         # insensible à la casse ASCII.
         # Tirets ↔ espaces : les titres divergent entre sources (TMDB « Haut-
         # Château », aka IMDb « Haut Château »). On uniformise des deux côtés.
-        aka_pattern = f"%{unaccent_q.lower().replace('-', ' ')}%"
+        aka_titles = func.replace(_AKAS_TABLE.c.title_normalized, "-", " ")
         aka_subquery = (
             sa_select(_AKAS_TABLE.c.tconst)
             .where(_AKAS_TABLE.c.tconst == model_class.imdb_id)
             .where(
-                func.replace(_AKAS_TABLE.c.title_normalized, "-", " ").like(aka_pattern)
+                or_(
+                    *(
+                        aka_titles.contains(form, autoescape=True)
+                        for form in _aka_forms(q)
+                    )
+                )
             )
             .where(
                 or_(

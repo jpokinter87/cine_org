@@ -565,7 +565,8 @@ E01 (47 min) + E02 (43 min).
 Au scan, toute saison ayant plus de fichiers que d'épisodes TVDB est tenue à l'écart de la
 validation automatique, depuis l'écran Import comme avec `process`. CineOrg cherche ensuite
 quels fichiers consécutifs réunir pour retrouver les durées officielles (écart admis : 12 %,
-4 min au minimum). Si **une seule** solution existe, l'écran Import montre la correspondance
+4 min au minimum, sans dépasser le quart de la durée pour un épisode très court). Les épisodes
+spéciaux (saison 0) ne sont pas redécoupés. Une saison validée à la main est contrôlée aussi. Si **une seule** solution existe, l'écran Import montre la correspondance
 complète dans « Cas particuliers » avec le bouton **Fusionner et renuméroter** :
 
 1. les parties sont réunies sans réencodage (`ffmpeg`), puis le résultat est contrôlé (durée,
@@ -573,7 +574,7 @@ complète dans « Cas particuliers » avec le bouton **Fusionner et renuméroter
 2. la saison passe en « Prêts » avec les bons numéros et titres : il reste à la ranger.
 
 Seules les pistes présentes dans toutes les parties sont conservées ; les autres sont
-annoncées avant le clic. Les parties d'origine restent en place pour le partage et sont
+annoncées avant le clic. Les polices jointes aux sous-titres sont gardées. Les parties d'origine restent en place pour le partage et sont
 purgées comme les autres fichiers, une fois le fichier fusionné rangé.
 
 | Raison affichée | Que faire |
@@ -621,7 +622,7 @@ La détection des doublons est effectuée **avant** le transfert. Un dialogue ov
 - Titre normalisé (articles Le/La/The/A ignorés, accents retirés, ponctuation).
 - Année : deux années connues et distantes de plus d'un an désignent des œuvres différentes (*Dark Matter* 2015 et 2024) et ne sont pas des doublons. Un an d'écart ou une année absente reste à trancher.
 - Tous les dossiers de même titre sont examinés : si une série est répartie entre « Titre » et « Titre (Année) », chaque épisode est comparé au dossier qui le contient.
-- Pour les séries : saison + épisode déjà présents en DB (les saisons partielles sont respectées).
+- Pour les séries : saison + épisode déjà présents (les saisons partielles sont respectées) ; chaque épisode est comparé au fichier du même épisode, et une plage `S01E01-E03` compte pour trois.
 
 **Cascade série** : si plusieurs épisodes d'une même série (titre + année) sont en doublon, la décision prise sur un épisode s'applique automatiquement à tout le groupe.
 
@@ -642,7 +643,7 @@ Normalisation bitrate par codec : AV1 × 3.0, HEVC × 2.0, VP9 × 1.8, x264 × 1
 - `keep_new` — remplacer l'existant par le nouveau fichier.
 - `keep_old` — skip le nouveau (reste en `downloads/`).
 - `keep_old + corbeille` — skip le nouveau **et** déplacer la source dans `.trash/` (évite qu'elle soit re-détectée à chaque workflow ; le dossier parent vidé est nettoyé).
-- `keep_both` (« Garder les deux ») — **film** : l'existant reste en place et le nouveau fichier devient une **version supplémentaire** de la même fiche (voir [Films en plusieurs versions](#films-en-plusieurs-versions)). **Série** : l'existant est isolé dans `.sandbox/`.
+- `keep_both` (« Garder les deux ») — **film** : l'existant reste en place et le nouveau fichier devient une **version supplémentaire** de la même fiche (voir [Films en plusieurs versions](#films-en-plusieurs-versions)). **Série** : l'existant est isolé dans `.sandbox/`. Si le nom est déjà pris, le nouveau fichier reçoit un suffixe « (2) », « (3) »… : rien n'est écrasé.
 - `sandbox` — déplacer le nouveau dans `.sandbox/` pour décision ultérieure.
 
 Le bouton de transfert reste **grisé** tant que tous les conflits ne sont pas tranchés.
@@ -1602,7 +1603,7 @@ uv run cineorg serve --host 127.0.0.1  # Restreindre à la machine locale
 
 L'interface est accessible à `http://localhost:8000` (ou `http://<IP-du-serveur>:8000` depuis un autre poste du réseau local).
 
-Les actions sensibles (suppression de fiches, corbeille, sandbox, fusion…) sont réservées à la **machine maître**, c'est-à-dire le serveur lui-même : elles sont disponibles depuis son navigateur, qu'il ouvre `http://localhost:8000` ou `http://<IP-du-serveur>:8000`, et masquées (403) depuis tout autre poste.
+Les actions sensibles (suppression de fiches, corbeille, sandbox, fusion…) et les modifications de fiche (ré-association, édition, doublon ignoré) sont réservées à la **machine maître**, c'est-à-dire le serveur lui-même : elles sont disponibles depuis son navigateur, qu'il ouvre `http://localhost:8000` ou `http://<IP-du-serveur>:8000`, et masquées (403) depuis tout autre poste.
 
 ### Tableau de bord
 
@@ -1981,6 +1982,8 @@ L'encart **En cours de téléchargement** liste les fichiers écartés par le [g
 - **Vue d'ensemble** (par défaut) : bandeau « N fichiers attendent ton choix → Arbitrer », doublons avec le choix recommandé (★) en un clic et **Comparer…** (dialogue détaillé : scores qualité, résolution, codecs, débits), fichiers prêts avec leur dossier de destination, leur score et un bouton **Changer**, et les **cas particuliers** TVDB (épisodes au-delà du découpage officiel : accepter comme découpage alternatif, ignorer pour cette fois, corbeille).
 - **Arbitrage d'un fichier** (clic dans la colonne ou « Arbitrer ») : taille, durée, **Visionner**, **Ignorer**, cartes candidats (affiche, score, source, genres, distribution, synopsis) avec **Choisir** — raccourcis clavier `1`, `2`… —, recherche par titre ou par ID TMDB/TVDB/IMDb (pour un épisode, les ID TMDB et IMDb sont cherchés parmi les séries seulement). Après un choix, l'écran passe au fichier suivant à arbitrer, puis revient à la vue d'ensemble.
 
+**Écartés du rangement** : un fichier validé qui ne peut pas être rangé (épisode sans équivalent TVDB, candidat ou chemin introuvable) est listé avec la raison et un bouton **Changer**.
+
 **Barre du bas** : « N prêts seront rangés · X à arbitrer et Y doublons restent en attente » et le bouton **Ranger les N prêts**.
 
 #### Fonctionnement
@@ -1993,7 +1996,7 @@ L'encart **En cours de téléchargement** liste les fichiers écartés par le [g
 - **Compte rendu** : fichiers rangés et leur destination, fichiers non rangés en attente de ton choix (doublons à trancher, à arbitrer), fiches non créées, doublons ignorés, erreurs, téléchargements encore en cours ; boutons « Voir dans la bibliothèque » et « Vue d'ensemble ». Les fichiers réglés sortent de la file ; seuls les échecs et les conflits passés y restent.
 
 - **Épisodes rangés seulement après un scan** : si des épisodes sont prêts, « Ranger » est refusé tant qu'aucun scan n'a réussi depuis le démarrage du service, ou tant que leur saison figure dans les « Cas particuliers ». Sans cette vérification, une saison dont un épisode est livré en deux parties serait rangée avec des numéros décalés.
-- **Rescanner est incrémental** : la file n'est plus vidée. Un fichier déjà en file garde son statut et le choix fait, même pas encore rangé, sans nouvel appel aux API. Seuls les nouveaux téléchargements sont analysés et validés automatiquement. Un fichier qui n'est plus dans les téléchargements (supprimé, renommé) sort de la file, et un fichier **ignoré** est réanalysé à chaque scan. La colonne indique « Scan de HH:MM · N nouveaux · M retirés ». La commande `process` garde son comportement : elle repart de zéro.
+- **Rescanner est incrémental** : la file n'est plus vidée. Un fichier déjà en file garde son statut et le choix fait, même pas encore rangé, sans nouvel appel aux API. Seuls les nouveaux téléchargements sont analysés et validés automatiquement. Un fichier qui n'est plus dans les téléchargements (supprimé, renommé) sort de la file ; remplacé par un fichier d'une autre taille, il est réanalysé ; et un fichier **ignoré** est réanalysé à chaque scan. La colonne indique « Scan de HH:MM · N nouveaux · M retirés ». La commande `process` garde son comportement : elle repart de zéro.
 
 Le mode simulation n'existe plus dans l'interface web, puisque la vue d'ensemble montre déjà la destination de chaque fichier. Il reste disponible en CLI (`process --dry-run`).
 
@@ -2004,7 +2007,7 @@ Le mode simulation n'existe plus dans l'interface web, puisque la vue d'ensemble
 
 ### Corbeille
 
-La **corbeille** (`/library/trash`) est une poubelle réversible : les fichiers supprimés depuis la bibliothèque y sont envoyés avec leurs métadonnées sérialisées. Possibilité de restaurer ou de vider définitivement.
+La **corbeille** (`/library/trash`) est une poubelle réversible : les fichiers supprimés depuis la bibliothèque y sont envoyés avec leurs métadonnées sérialisées. Possibilité de restaurer (les symlinks sont recréés si les fichiers sont toujours là) ou de vider définitivement.
 
 La suppression est restreinte à **localhost** — le bouton est masqué depuis une machine distante, et la route DELETE retourne 403. Évite les suppressions accidentelles depuis un client non supervisé.
 

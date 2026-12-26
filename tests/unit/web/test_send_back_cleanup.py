@@ -23,7 +23,9 @@ def _service(pendings):
 
 def _transfer(pid: str, candidate_id: str):
     return {
-        "pending": SimpleNamespace(id=pid, selected_candidate_id=candidate_id),
+        "pending": SimpleNamespace(
+            id=pid, selected_candidate_id=candidate_id, candidates=[]
+        ),
         "is_series": False,
     }
 

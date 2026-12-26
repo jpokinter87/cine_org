@@ -347,6 +347,38 @@ def _check_broken_symlinks(checker):
     return issues
 
 
+def _known_symlinks() -> set[str]:
+    """Symlinks portés par une fiche (film, version, partie ou épisode)."""
+    from ...infrastructure.persistence.database import get_engine
+    from ...infrastructure.persistence.models import (
+        EpisodeModel,
+        MovieModel,
+        MoviePartModel,
+        MovieVersionModel,
+    )
+
+    with Session(get_engine()) as session:
+        return {
+            link
+            for model in (MovieModel, MovieVersionModel, MoviePartModel, EpisodeModel)
+            for link in session.exec(select(model.symlink_path)).all()
+            if link
+        }
+
+
+def _remove_stale_symlinks(links: list[Path]) -> tuple[int, list[str]]:
+    """Supprime les symlinks résiduels encore cassés ; rend (nombre, erreurs)."""
+    removed, errors = 0, []
+    for link in links:
+        try:
+            if link.is_symlink() and not link.exists():
+                link.unlink()
+                removed += 1
+        except OSError as e:
+            errors.append(f"Suppression échouée {link} : {e}")
+    return removed, errors
+
+
 @router.get("/maintenance/check")
 async def run_check_sse(request: Request):
     """SSE endpoint : diagnostic d'integrite avec progression par phase."""
@@ -391,8 +423,10 @@ async def run_check_sse(request: Request):
         yield _sse_progress(4, len(phases), phases[3][1])
         issues = await asyncio.to_thread(_check_broken_symlinks, checker)
 
-        # Filtrer les séquelles : symlinks cassés dont le même film/épisode
-        # a déjà un symlink valide ailleurs dans video/.
+        # Isoler les séquelles : symlinks cassés inconnus de la base, dont le même
+        # film/épisode a déjà un symlink valide ailleurs dans video/. Un film peut
+        # avoir plusieurs versions ou parties : un lien porté par une fiche est à
+        # réparer, jamais une séquelle. Le diagnostic ne supprime rien.
         # Films : clé = titre+année (insensible langue/codec).
         # Épisodes : clé = titre normalisé + SxxExx (insensible année/codec).
         _EP_RE = re.compile(
@@ -426,24 +460,14 @@ async def run_check_sse(request: Request):
             if key:
                 working_keys.add(key)
 
-        stale_cleaned = 0
+        known_links = await asyncio.to_thread(_known_symlinks)
+        stale: list[Path] = []
         for issue in issues:
             broken_key = _stale_key(issue.path.name)
-            if broken_key and broken_key in working_keys:
-                # Séquelle — supprimer le symlink cassé silencieusement
-                try:
-                    issue.path.unlink()
-                    stale_cleaned += 1
-                except OSError:
-                    all_issues.append(issue)
+            if broken_key in working_keys and str(issue.path) not in known_links:
+                stale.append(issue.path)
             else:
                 all_issues.append(issue)
-
-        if stale_cleaned:
-            logger.info(
-                "{} symlink(s) résiduels supprimés (homonyme valide existant)",
-                stale_cleaned,
-            )
 
         # Construire les suggestions
         ghost = [i for i in all_issues if i.type.value == "ghost_entry"]
@@ -465,6 +489,11 @@ async def run_check_sse(request: Request):
             suggestions.append(
                 f"Pour {len(broken)} symlink(s) cassé(s) : "
                 "<code>cineorg repair-links</code> pour les réparer"
+            )
+        if stale:
+            suggestions.append(
+                f"{len(stale)} symlink(s) résiduel(s) (un lien valide existe déjà) : "
+                "« Réparer les symlinks » les supprime"
             )
 
         # Preparer les donnees template (tous les elements, scroll CSS)
@@ -507,18 +536,20 @@ async def run_check_sse(request: Request):
         _analysis_cache["check_ghost"] = ghost
         _analysis_cache["check_orphans"] = orphans
         _analysis_cache["check_broken"] = broken
+        _analysis_cache["check_stale"] = stale
         _analysis_cache["check_symlink_index"] = target_to_symlink
 
         html = templates.env.get_template("maintenance/_check_results.html").render(
-            has_issues=len(all_issues) > 0,
-            total_issues=len(all_issues),
+            has_issues=bool(all_issues or stale),
+            total_issues=len(all_issues) + len(stale),
             ghost_entries=ghost_entries,
             orphan_branches=orphan_branches_sorted,
             broken_symlinks=broken_symlinks,
             ghost_total=len(ghost),
             orphan_total=len(orphans),
             broken_total=len(broken),
-            suggestions=suggestions if all_issues else [],
+            stale_total=len(stale),
+            suggestions=suggestions,
             is_local=is_local,
         )
 
@@ -995,13 +1026,8 @@ async def run_cleanup_fix_sse(request: Request):
 async def maintenance_restore_trash(request: Request, trash_id: int):
     """Restaure un element depuis la corbeille (redirige vers maintenance)."""
     from ...infrastructure.persistence.database import get_session
-    from ...infrastructure.persistence.models import (
-        EpisodeModel,
-        MovieModel,
-        SeriesModel,
-        TrashModel,
-    )
-    from ...web.routes.library.trash import _apply_metadata
+    from ...infrastructure.persistence.models import TrashModel
+    from ...services.trash_service import restore_trash_item
 
     if not is_master_request(request):
         return HTMLResponse(
@@ -1018,37 +1044,7 @@ async def maintenance_restore_trash(request: Request, trash_id: int):
                 status_code=404,
             )
 
-        meta = trash.entity_metadata
-
-        if trash.entity_type == "movie":
-            movie = MovieModel()
-            _apply_metadata(movie, meta, exclude={"id"})
-            session.add(movie)
-
-        elif trash.entity_type == "series":
-            series = SeriesModel()
-            _apply_metadata(series, meta, exclude={"id"})
-            session.add(series)
-            session.flush()
-            new_series_id = series.id
-
-            episode_trash_items = session.exec(
-                select(TrashModel).where(TrashModel.entity_type == "episode")
-            ).all()
-
-            for ep_trash in episode_trash_items:
-                ep_meta = ep_trash.entity_metadata
-                if ep_meta.get("_series_trash_id") == trash.id:
-                    episode = EpisodeModel()
-                    _apply_metadata(
-                        episode, ep_meta, exclude={"id", "_series_trash_id"}
-                    )
-                    episode.series_id = new_series_id
-                    session.add(episode)
-                    session.delete(ep_trash)
-
-        session.delete(trash)
-        session.commit()
+        restore_trash_item(session, trash)
     finally:
         session.close()
 
@@ -1060,7 +1056,7 @@ async def maintenance_restore_trash(request: Request, trash_id: int):
 async def maintenance_empty_trash(request: Request):
     """Vide definitivement la corbeille depuis la page maintenance."""
     from ...infrastructure.persistence.database import get_session
-    from ...infrastructure.persistence.models import TrashModel
+    from ...services.trash_service import empty_trash_items
 
     if not is_master_request(request):
         return HTMLResponse(
@@ -1073,20 +1069,7 @@ async def maintenance_empty_trash(request: Request):
 
     session = next(get_session())
     try:
-        all_trash = session.exec(select(TrashModel)).all()
-        deleted_files = 0
-
-        for trash in all_trash:
-            meta = trash.entity_metadata
-            file_path = meta.get("file_path")
-            if file_path:
-                path = Path(file_path)
-                if path.exists():
-                    file_system.delete(path)
-                    deleted_files += 1
-            session.delete(trash)
-
-        session.commit()
+        deleted_files = empty_trash_items(session, file_system)
     finally:
         session.close()
 
@@ -1123,7 +1106,7 @@ def _run_check_fix_symlinks(container, settings):
 
     # Reutiliser le cache d'analyse si disponible (evite find_broken_symlinks)
     cached_broken = _analysis_cache.pop("check_broken", None)
-    if cached_broken:
+    if cached_broken is not None:
         # Le cache contient des IntegrityIssue, extraire les paths
         scoped_broken = [issue.path for issue in cached_broken]
     else:
@@ -1140,6 +1123,10 @@ def _run_check_fix_symlinks(container, settings):
     result = CleanupResult()
     repaired_details = []
     skipped = 0
+    stale_removed, errors = _remove_stale_symlinks(
+        _analysis_cache.pop("check_stale", [])
+    )
+    result.errors.extend(errors)
 
     for link in scoped_broken:
         candidates = repair_svc.find_possible_targets(link)
@@ -1164,7 +1151,7 @@ def _run_check_fix_symlinks(container, settings):
             result.failed_repairs += 1
             result.errors.append(f"Reparation echouee {link}: {e}")
 
-    return result, repaired_details, skipped
+    return result, repaired_details, skipped, stale_removed
 
 
 @router.get("/maintenance/check/fix-symlinks")
@@ -1181,7 +1168,7 @@ async def run_check_fix_symlinks_sse(request: Request):
 
     async def event_stream():
         yield _sse_progress(1, 2, "Indexation et detection des symlinks casses")
-        result, details, skipped = await asyncio.to_thread(
+        result, details, skipped, stale_removed = await asyncio.to_thread(
             _run_check_fix_symlinks, container, settings
         )
         yield _sse_progress(2, 2, "Reparation terminee")
@@ -1190,6 +1177,7 @@ async def run_check_fix_symlinks_sse(request: Request):
             result=result,
             details=details,
             skipped=skipped,
+            stale_removed=stale_removed,
         )
 
         yield _sse_complete(html)
@@ -1363,7 +1351,12 @@ def _run_reconcile_db(dry_run: bool = True):
     from sqlmodel import Session, select
 
     from ...infrastructure.persistence.database import get_engine
-    from ...infrastructure.persistence.models import EpisodeModel, MovieModel
+    from ...infrastructure.persistence.models import (
+        EpisodeModel,
+        MovieModel,
+        MoviePartModel,
+        MovieVersionModel,
+    )
 
     cached_index = _analysis_cache.get("check_symlink_index")
     if not cached_index:
@@ -1384,13 +1377,15 @@ def _run_reconcile_db(dry_run: bool = True):
 
     try:
         # Charger tous les file_path → model_id pour movies et episodes
-        movie_paths: dict[str, int] = {}
-        for row in session.exec(
-            select(MovieModel.id, MovieModel.file_path).where(
-                MovieModel.file_path.is_not(None)  # type: ignore[union-attr]
-            )
-        ):
-            movie_paths[row.file_path] = row.id
+        # (un film peut avoir des parties et des versions, chacune son symlink)
+        movie_paths: dict[str, tuple[type, int]] = {}
+        for model_class in (MovieVersionModel, MoviePartModel, MovieModel):
+            for row in session.exec(
+                select(model_class.id, model_class.file_path).where(
+                    model_class.file_path.is_not(None)  # type: ignore[union-attr]
+                )
+            ):
+                movie_paths[row.file_path] = (model_class, row.id)
 
         episode_paths: dict[str, int] = {}
         for row in session.exec(
@@ -1414,7 +1409,7 @@ def _run_reconcile_db(dry_run: bool = True):
                     )
                     movies_updated += 1
                 else:
-                    model = session.get(MovieModel, movie_paths[target_str])
+                    model = session.get(*movie_paths[target_str])
                     if model and model.symlink_path != symlink_str:
                         model.symlink_path = symlink_str
                         session.add(model)

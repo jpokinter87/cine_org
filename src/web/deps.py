@@ -4,8 +4,10 @@ Dépendances partagées de l'application web.
 Fournit les templates Jinja2 utilisées par toutes les routes.
 """
 
+import ipaddress
 from pathlib import Path
 
+from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from ..version import get_version
@@ -48,6 +50,15 @@ templates.env.globals["get_player_profiles"] = _load_profiles
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
+def _plain_host(host: str) -> str:
+    """Adresse sous sa forme usuelle (« ::ffff:127.0.0.1 » → « 127.0.0.1 »)."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    return str(getattr(address, "ipv4_mapped", None) or address)
+
+
 def is_master_request(request) -> bool:
     """Vrai si la requête vient de la machine maître (le serveur lui-même).
 
@@ -57,8 +68,22 @@ def is_master_request(request) -> bool:
     """
     if not request.client:
         return False
-    host = request.client.host
+    host = _plain_host(request.client.host)
     if host in _LOOPBACK_HOSTS:
         return True
     server = request.scope.get("server")
-    return bool(server) and server[0] == host
+    return bool(server) and _plain_host(server[0]) == host
+
+
+def master_only(request) -> HTMLResponse | None:
+    """Refus 403 pour une modification demandée d'un autre poste, sinon None."""
+    if is_master_request(request):
+        return None
+    return HTMLResponse(
+        "<p>Modification autorisée uniquement depuis la machine maître.</p>",
+        status_code=403,
+    )
+
+
+# Pour masquer, hors de la machine maître, les boutons qui seraient refusés
+templates.env.globals["is_master_request"] = is_master_request

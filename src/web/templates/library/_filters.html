@@ -187,42 +187,42 @@
     <input type="hidden" name="person_role" value="{{ current_person_role }}">
     {% endif %}
 
-    {% set person_params = "&person=" ~ (current_person or '') ~ "&person_role=" ~ current_person_role %}
+    {% set person_params = "&person=" ~ ((current_person or '') | urlencode) ~ "&person_role=" ~ ((current_person_role or '') | urlencode) %}
     {% set unwatched_param = "&unwatched=1" if current_unwatched else "" %}
     {% set no_file_param = "&no_file=1" if current_no_file else "" %}
     {% set no_poster_param = "&no_poster=1" if current_no_poster else "" %}
     {% set missing_episodes_param = "&missing_episodes=1" if current_missing_episodes else "" %}
     {% set missing_seasons_param = "&missing_seasons=1" if current_missing_seasons else "" %}
-    {% set language_param = "&language=" ~ current_language %}
-    {% set base_params = "type=" ~ current_type ~ "&genre=" ~ (current_genre or '') ~ "&year=" ~ (current_year or '') ~ "&q=" ~ current_q ~ person_params ~ "&resolution=" ~ current_resolution ~ "&codec_video=" ~ current_codec_video ~ "&codec_audio=" ~ current_codec_audio ~ language_param ~ "&search_mode=" ~ current_search_mode ~ "&sort=" ~ current_sort ~ "&order=" ~ current_order ~ unwatched_param ~ no_file_param ~ no_poster_param ~ missing_episodes_param ~ missing_seasons_param %}
+    {% set language_param = "&language=" ~ ((current_language or '') | urlencode) %}
+    {% set base_params = "type=" ~ ((current_type or '') | urlencode) ~ "&genre=" ~ ((current_genre or '') | urlencode) ~ "&year=" ~ ((current_year or '') | urlencode) ~ "&q=" ~ ((current_q or '') | urlencode) ~ person_params ~ "&resolution=" ~ ((current_resolution or '') | urlencode) ~ "&codec_video=" ~ ((current_codec_video or '') | urlencode) ~ "&codec_audio=" ~ ((current_codec_audio or '') | urlencode) ~ language_param ~ "&search_mode=" ~ ((current_search_mode or '') | urlencode) ~ "&sort=" ~ ((current_sort or '') | urlencode) ~ "&order=" ~ ((current_order or '') | urlencode) ~ unwatched_param ~ no_file_param ~ no_poster_param ~ missing_episodes_param ~ missing_seasons_param %}
 
     {% if current_genre or current_year or current_q or current_type != 'all' or current_person or current_resolution or current_codec_video or current_codec_audio or current_language or current_missing_episodes or current_missing_seasons %}
     <div class="lib-active-filters">
         {% if current_type != 'all' %}
         <span class="lib-filter-tag">
             {{ 'Film' if current_type == 'movie' else 'Série' }}
-            <a href="/library/?type=all&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type=all&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_genre %}
         <span class="lib-filter-tag">
             {{ current_genre }}
-            <a href="/library/?type={{ current_type }}&genre=&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre=&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_year %}
         <span class="lib-filter-tag">
             {{ current_year }}
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year=&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year=&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_q %}
         <span class="lib-filter-tag">
             &laquo; {{ current_q }} &raquo;
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q=&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q=&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
@@ -234,49 +234,49 @@
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             {% endif %}
             {{ current_person }}
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_resolution %}
         <span class="lib-filter-tag lib-filter-tag-tech">
             {{ current_resolution }}
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution=&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution=&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_codec_video %}
         <span class="lib-filter-tag lib-filter-tag-tech">
             {{ current_codec_video }}
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video=&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video=&codec_audio={{ (current_codec_audio or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_codec_audio %}
         <span class="lib-filter-tag lib-filter-tag-tech">
             {{ current_codec_audio }}
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio=&language={{ current_language }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio=&language={{ (current_language or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_language %}
         <span class="lib-filter-tag lib-filter-tag-tech">
             Langue: {{ current_language }}
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&language=&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&language=&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_missing_episodes %}
         <span class="lib-filter-tag">
             Épisodes manquants
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&language={{ current_language }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}{{ '&missing_seasons=1' if current_missing_seasons else '' }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&language={{ (current_language or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}{{ '&missing_seasons=1' if current_missing_seasons else '' }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
         {% if current_missing_seasons %}
         <span class="lib-filter-tag">
             Saisons manquantes
-            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&language={{ current_language }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}{{ '&missing_episodes=1' if current_missing_episodes else '' }}"
+            <a href="/library/?type={{ (current_type or '') | urlencode }}&genre={{ (current_genre or '') | urlencode }}&year={{ (current_year or '') | urlencode }}&q={{ (current_q or '') | urlencode }}&person={{ (current_person or '') | urlencode }}&person_role={{ (current_person_role or '') | urlencode }}&resolution={{ (current_resolution or '') | urlencode }}&codec_video={{ (current_codec_video or '') | urlencode }}&codec_audio={{ (current_codec_audio or '') | urlencode }}&language={{ (current_language or '') | urlencode }}&search_mode={{ (current_search_mode or '') | urlencode }}&sort={{ (current_sort or '') | urlencode }}&order={{ (current_order or '') | urlencode }}{{ '&missing_episodes=1' if current_missing_episodes else '' }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}

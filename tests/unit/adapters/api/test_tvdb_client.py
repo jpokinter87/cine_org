@@ -964,6 +964,10 @@ class TestTVDBClientCreditNames:
             {"peopleType": "Writer", "personName": "Un Scénariste", "sort": 0},
             {"peopleType": "Actor", "personName": None, "sort": None},
         ]
+        # Audit M7 : un acteur sans rang ne passe pas devant les autres
+        characters.insert(
+            0, {"peopleType": "Actor", "personName": "Figurant", "sort": None}
+        )
         mock_login()
         respx.get(f"{BASE}/series/81189/extended").mock(
             return_value=httpx.Response(

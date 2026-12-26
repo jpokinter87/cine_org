@@ -1,0 +1,184 @@
+{
+  "rapport": "docs/audits/2026-12-26-audit-cineorg-claude-par-gemini.md",
+  "auteur": "claude",
+  "auditeur": "gemini",
+  "sha_audite": "021f876",
+  "sha_base": "84243ac",
+  "sha_contre_verification": "5906d65",
+  "round": 4,
+  "clos": true,
+  "constats": {
+    "C1": {
+      "gravite": "critique",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "régression 6c91825 (refactor/transfer)",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p1_keep_old_overwrites_db.py",
+      "correctif": "56c5dd5"
+    },
+    "C2": {
+      "gravite": "critique",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code 365e654 (feat/detecteur-decoupage)",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p2_solve_split_exponential.py",
+      "correctif": "658ff50"
+    },
+    "C3": {
+      "gravite": "critique",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code 365e654 / 2ab25d4",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p3_split_removes_guard_before_validate.py",
+      "correctif": "eeeebc7"
+    },
+    "C4": {
+      "gravite": "critique",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "préexistant aggravé par dc167bc (feat/movie-versions)",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p4_maintenance_trash_versions_and_active.py",
+      "correctif": "4796a9e"
+    },
+    "C5": {
+      "gravite": "critique",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "préexistant sur routes touchées par 32f654b / 13428b1",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p5_xss_search_by_id.py",
+      "correctif": "745249f"
+    },
+    "M1": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "préexistant aggravé par dc167bc (feat/movie-versions)",
+      "correctif": "59cd83e"
+    },
+    "M2": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code 913abfd (feat/verif-generique)",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p6_credits_roman_and_restoration_year.py",
+      "correctif": "38241e4"
+    },
+    "M3": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code 60df106 (fix/generique-ouverture)",
+      "correctif": "0977438"
+    },
+    "M4": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code (import / season_split / credits_check)",
+      "correctif": "e34a038"
+    },
+    "M5": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "aggravé par feat/import-ecran-unique",
+      "correctif": "beff091"
+    },
+    "M6": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code feat/import-ecran-unique",
+      "correctif": "10a2b7f"
+    },
+    "M7": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code 09b69a2 (feat/verif-generique)",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p7_credits_is_shared_and_numeric_title.py",
+      "correctif": "0977438"
+    },
+    "M8": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "modifié dans 32f654b / 8d6ab0c / 13428b1 / 6d36270 / 913abfd",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p7_credits_is_shared_and_numeric_title.py",
+      "correctif": "d010226"
+    },
+    "M9": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "préexistant aggravé par 793abac / 365e654",
+      "correctif": "190cf8d"
+    },
+    "M10": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code dc167bc / transfer_persistence",
+      "correctif": "39990a0"
+    },
+    "M11": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code 365e654 / 2ab25d4 / 7c5ab4b",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p8_split_merger_max_empty.py",
+      "correctif": "252a15b"
+    },
+    "M12": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "nouveau code + préexistant aggravé",
+      "correctif": "8298cf9"
+    },
+    "M13": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "préexistant touché en feat/import-ecran-unique",
+      "correctif": "10a2b7f"
+    },
+    "M14": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "préexistant (is_master_request / search-akas)",
+      "correctif": "38662ab"
+    },
+    "m1": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "78a3f3a"},
+    "m2": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "57a4023"},
+    "m3": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "78a3f3a"},
+    "m4": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "7653524"},
+    "m5": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "7653524"},
+    "m6": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "38192a0"},
+    "m7": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "c47b411"},
+    "m8": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "54fed1b"},
+    "m9": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "97bf1c2"},
+    "m10": {"gravite": "mineur", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "78a3f3a"},
+    "I1": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "80090cc"},
+    "I2": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "7653524"},
+    "I3": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "6ccca90"},
+    "I4": {"gravite": "info", "confiance": "CONFIRMÉ", "statut": "clos", "correctif": "190cf8d"},
+    "M15": {
+      "gravite": "majeur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "régression du correctif M9 (190cf8d)",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py",
+      "correctif": "bafa214"
+    },
+    "m11": {
+      "gravite": "mineur",
+      "confiance": "CONFIRMÉ",
+      "statut": "clos",
+      "origine": "régression du correctif m6 (38192a0)",
+      "preuve": "docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py",
+      "correctif": "1a2308c"
+    }
+  }
+}

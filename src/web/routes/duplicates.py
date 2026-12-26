@@ -1,14 +1,13 @@
 """Routes web pour la detection des doublons."""
 
 import json
-from pathlib import Path
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import text
 from sqlmodel import select
 
-from src.infrastructure.persistence.models import MovieModel, TrashModel, VideoFileModel
+from src.infrastructure.persistence.models import MovieModel, TrashModel
 from src.adapters.cli.commands.duplicates_command import (
     _build_media_info,
     _format_languages,
@@ -21,7 +20,8 @@ from src.adapters.cli.commands.duplicates_command import (
 from src.infrastructure.persistence.database import get_session
 from src.services.quality_scorer import calculate_quality_score
 
-from ..deps import is_master_request, templates
+from ..deps import is_master_request, master_only, templates
+from .library.delete import forget_video_file
 
 router = APIRouter(prefix="/duplicates", tags=["duplicates"])
 
@@ -158,6 +158,8 @@ async def duplicates_page(request: Request):
 @router.post("/whitelist-add", response_class=HTMLResponse)
 async def whitelist_add(request: Request, tmdb_id: int = Form(...)):
     """Ajoute un tmdb_id a la whitelist."""
+    if (denied := master_only(request)) is not None:
+        return denied
     wl = _load_whitelist(_WHITELIST_PATH)
     if tmdb_id not in wl["whitelist"]:
         wl["whitelist"].append(tmdb_id)
@@ -178,6 +180,8 @@ async def whitelist_add(request: Request, tmdb_id: int = Form(...)):
 @router.post("/whitelist-remove", response_class=HTMLResponse)
 async def whitelist_remove(request: Request, tmdb_id: int = Form(...)):
     """Retire un tmdb_id de la whitelist."""
+    if (denied := master_only(request)) is not None:
+        return denied
     wl = _load_whitelist(_WHITELIST_PATH)
     if tmdb_id in wl["whitelist"]:
         wl["whitelist"].remove(tmdb_id)
@@ -194,8 +198,6 @@ async def whitelist_remove(request: Request, tmdb_id: int = Form(...)):
             "stats": stats,
         },
     )
-
-
 
 
 def _serialize_model(model) -> str:
@@ -243,24 +245,9 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
 
             if other_with_same_path == 0 and movie.file_path:
                 # Fichiers distincts : supprimer symlink + PendingValidation + VideoFileModel
-                from ...infrastructure.persistence.models import PendingValidationModel
-
-                vf = session.exec(
-                    select(VideoFileModel).where(VideoFileModel.path == movie.file_path)
-                ).first()
-                if vf:
-                    if vf.symlink_path:
-                        file_system.remove_symlink(Path(vf.symlink_path))
-                    pvs = session.exec(
-                        select(PendingValidationModel).where(
-                            PendingValidationModel.video_file_id == vf.id
-                        )
-                    ).all()
-                    for pv in pvs:
-                        session.delete(pv)
-                    if pvs:
-                        session.flush()
-                    session.delete(vf)
+                forget_video_file(
+                    session, movie.file_path, movie.symlink_path, file_system
+                )
             # Sinon doublon DB : ne pas toucher au symlink/VideoFile
             # car l'autre MovieModel en a encore besoin
 
@@ -277,8 +264,10 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
                 ]
                 metadata = json.dumps(meta_dict, ensure_ascii=False)
                 for part in parts:
-                    if other_with_same_path == 0 and part.symlink_path:
-                        file_system.remove_symlink(Path(part.symlink_path))
+                    if other_with_same_path == 0:
+                        forget_video_file(
+                            session, part.file_path, part.symlink_path, file_system
+                        )
                     session.delete(part)
                 session.flush()
 
@@ -295,8 +284,13 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
                 ]
                 metadata = json.dumps(meta_dict, ensure_ascii=False)
                 for version in versions:
-                    if other_with_same_path == 0 and version.symlink_path:
-                        file_system.remove_symlink(Path(version.symlink_path))
+                    if other_with_same_path == 0:
+                        forget_video_file(
+                            session,
+                            version.file_path,
+                            version.symlink_path,
+                            file_system,
+                        )
                     session.delete(version)
                 session.flush()
 

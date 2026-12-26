@@ -91,7 +91,9 @@ class SQLModelPendingValidationRepository:
         return model
 
     def get_by_id(self, validation_id: str) -> Optional[PendingValidation]:
-        """Recupere une validation par son ID."""
+        """Recupere une validation par son ID (None si l'ID n'est pas un nombre)."""
+        if not str(validation_id).isdecimal():
+            return None
         statement = select(PendingValidationModel).where(
             PendingValidationModel.id == int(validation_id)
         )

@@ -7,21 +7,61 @@ série (apply_choice), « Visionner » et les recherches manuelles (par titre et
 par ID externe). Les anciennes pages redirigent vers /import.
 """
 
+import html
 import logging
 import re
-from typing import Optional
+from typing import Literal, Optional
+from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from ...adapters.api.retry import RateLimitError
 from ...adapters.cli.helpers import _looks_like_episode
 from ...core.ports.api_clients import MediaDetails, SearchResult
-from ...utils.helpers import parse_candidates
+from ...utils.helpers import filename_title, parse_candidates
 from ..deps import templates
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/validation")
+
+ExternalIdType = Literal["tmdb", "tvdb", "imdb"]
+
+
+async def lookup_external_id(
+    service, id_type: ExternalIdType, id_value: str, is_series: bool = False
+) -> tuple[Optional[MediaDetails], str]:
+    """
+    Recherche par ID externe, pour l'arbitrage et la ré-association.
+
+    Returns:
+        (fiche, "") ou (None, message HTML expliquant l'absence de résultat).
+    """
+    id_value = id_value.strip()
+    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
+    if id_type == "imdb" and id_value.isdigit():
+        id_value = f"tt{id_value}"
+    try:
+        details = await service.search_by_external_id(
+            id_type, id_value, is_series=is_series
+        )
+    except (httpx.HTTPError, RateLimitError) as exc:
+        logger.warning("Recherche par ID %s %s échouée : %s", id_type, id_value, exc)
+        return None, f"{id_type.upper()} ne répond pas, réessaie dans un instant."
+    if details is None:
+        return None, no_result_text(id_type, id_value)
+    return details, ""
+
+
+def no_result_text(id_type: str, id_value: str) -> str:
+    """Message « aucun résultat » d'une recherche par ID, saisie échappée."""
+    return (
+        f"Aucun résultat pour {html.escape(id_type.upper())} ID : "
+        f"<strong>{html.escape(id_value)}</strong>"
+    )
+
 
 # Nombre max de candidats enrichis par page détail
 _MAX_ENRICHED_CANDIDATES = 10
@@ -30,11 +70,17 @@ _MAX_ENRICHED_CANDIDATES = 10
 _SERIES_SOURCES = ("tvdb", "tmdb_tv")
 
 
+# S01E01, S1E1, S01E100 ou 1x01 (mais pas 1920x1080 ni x264)
+_EPISODE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:S\d{1,2}[ ._-]?E\d{1,3}|\d{1,2}x\d{2,3}(?!\d))", re.IGNORECASE
+)
+
+
 def _is_series(candidates: list[SearchResult], filename: str) -> bool:
-    """Détecte si le fichier est une série (source tvdb ou pattern SxxExx)."""
+    """Détecte si le fichier est une série (source tvdb, SxxExx ou 1x01)."""
     if candidates and candidates[0].source == "tvdb":
         return True
-    return bool(re.search(r"[Ss]\d{2}[Ee]\d{2}", filename))
+    return bool(_EPISODE_RE.search(filename))
 
 
 def _format_size(size_bytes: int) -> str:
@@ -225,8 +271,6 @@ async def _auto_validate_series_episodes(service, pending, candidate) -> int:
     Returns:
         Nombre d'épisodes auto-validés.
     """
-    from guessit import guessit
-
     from ...core.entities.video import ValidationStatus
 
     candidate_id = candidate.id
@@ -242,9 +286,7 @@ async def _auto_validate_series_episodes(service, pending, candidate) -> int:
 
     # Titre guessit de l'épisode validé (pour le fallback par nom de fichier)
     ref_filename = _get_filename(pending)
-    ref_title = (
-        guessit(ref_filename).get("title", "").lower().strip() if ref_filename else ""
-    )
+    ref_title = filename_title(ref_filename).lower().strip() if ref_filename else ""
 
     for other in remaining:
         other_candidates = parse_candidates(other.candidates)
@@ -269,7 +311,7 @@ async def _auto_validate_series_episodes(service, pending, candidate) -> int:
         other_filename = _get_filename(other)
         if not other_filename or not _is_series(other_candidates, other_filename):
             continue
-        other_title = guessit(other_filename).get("title", "").lower().strip()
+        other_title = filename_title(other_filename).lower().strip()
         if other_title and other_title == ref_title:
             await service.validate_candidate(other, candidate)
             auto_count += 1
@@ -290,6 +332,9 @@ async def play_pending(
     container = request.app.state.container
     service = container.validation_service()
     pending = service.get_pending_by_id(pending_id)
+
+    # Repris de l'URL dans le HTML : jamais tel quel
+    pending_id = quote(pending_id, safe="")
 
     if pending is None or not pending.video_file or not pending.video_file.path:
         return HTMLResponse(
@@ -313,10 +358,8 @@ async def play_pending(
     pid, is_remote, pname = _launch_player(resolved, profile_name=profile)
 
     # Retourner un fragment "Lecture en cours" avec polling pour revenir au bouton
-    import html as _html
-
     label = (
-        f"Lecture en cours… ({_html.escape(pname)})" if pname else "Lecture en cours…"
+        f"Lecture en cours… ({html.escape(pname)})" if pname else "Lecture en cours…"
     )
     html_resp = (
         f'<span class="play-launched"'
@@ -337,14 +380,15 @@ async def play_status_pending(
     """Verifie si le lecteur tourne encore, sinon retourne le bouton Visionner."""
     from ..routes.library.player import _active_players
 
+    # Repris de l'URL dans le HTML : jamais tel quel
+    pending_id = quote(pending_id, safe="")
+
     if pid in _active_players:
         proc, is_remote, pname = _active_players[pid]
         if proc.poll() is None:
             # Encore en cours
-            import html as _html
-
             label = (
-                f"Lecture en cours… ({_html.escape(pname)})"
+                f"Lecture en cours… ({html.escape(pname)})"
                 if pname
                 else "Lecture en cours…"
             )
@@ -449,7 +493,7 @@ async def search_manual(
 async def search_by_id(
     request: Request,
     pending_id: str,
-    id_type: str = Query(...),
+    id_type: ExternalIdType = Query(...),
     id_value: str = Query(...),
 ):
     """Recherche par ID externe (TMDB/TVDB/IMDB) via HTMX."""
@@ -463,25 +507,18 @@ async def search_by_id(
             status_code=404,
         )
 
-    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
-    if id_type == "imdb" and id_value.isdigit():
-        id_value = f"tt{id_value}"
-
     # Un episode n'accepte qu'une serie : retenir un film le rangerait en film.
     # L'ID TVDB reste natif, toute la suite (episodes, completude) en depend.
     filename = pending.video_file.filename if pending.video_file else ""
-    details = await service.search_by_external_id(
+    details, problem = await lookup_external_id(
+        service,
         id_type,
         id_value,
         is_series=id_type != "tvdb" and _looks_like_episode(filename),
     )
 
     if details is None:
-        return HTMLResponse(
-            '<div class="search-empty">'
-            f"<p>Aucun résultat pour {id_type.upper()} ID : <strong>{id_value}</strong></p>"
-            "</div>"
-        )
+        return HTMLResponse(f'<div class="search-empty"><p>{problem}</p></div>')
 
     # Construire un enriched candidate à partir des details
     file_duration = None

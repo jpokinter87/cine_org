@@ -43,6 +43,8 @@ document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { closeLightbox(); return; }
     // Raccourcis 1, 2… : choisir le candidat correspondant (hors saisie)
     if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Pas sous une affiche agrandie ni sous une demande de confirmation
+    if (document.querySelector('#poster-lightbox.active, #confirm-dialog-overlay.active')) return;
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
     var item = document.getElementById('import-item');

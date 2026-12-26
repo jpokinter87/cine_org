@@ -7,6 +7,7 @@ Traitement redirige vers /import.
 """
 
 import asyncio
+import html
 import json
 import logging
 from datetime import datetime
@@ -30,7 +31,7 @@ from ...services.anomaly_detector import AnomalyDetector, ExcessEpisodeGroup
 from ...services.episode_remap import drop_stale_remaps
 from ...services.workflow.pending_factory import create_pending_validation
 from ...utils.helpers import parse_candidates
-from .transfer import mark_batch_stale
+from .transfer import busy_message, mark_batch_stale
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +108,7 @@ async def _run_web_workflow(
 
         # Fichier fusionné disparu : les numéros retenus pour sa saison ne valent
         # plus, ses fichiers repassent en attente.
-        stale_paths = drop_stale_remaps(pending_repo._session)
+        stale_paths = await asyncio.to_thread(drop_stale_remaps, pending_repo._session)
         if stale_paths:
             for entry in validation_service.list_validated():
                 if entry.video_file and str(entry.video_file.path) in stale_paths:
@@ -220,10 +221,12 @@ async def _run_web_workflow(
 
         # Fichiers d'un même titre dont l'auto-validation éclaterait la série
         # sur deux fiches homonymes : laissés en validation manuelle.
-        ambiguous_ids = validation_service.collect_ambiguous_ids(pending_list)
+        ambiguous_ids = validation_service.collect_ambiguous_ids(
+            pending_list + validation_service.list_validated()
+        )
         if ambiguous_ids:
             logger.info(
-                "Séries homonymes détectées : %d fichier(s) laissé(s) en validation manuelle",
+                "Séries homonymes détectées : %d fichier(s) concerné(s)",
                 len(ambiguous_ids),
             )
 
@@ -328,12 +331,17 @@ def _split_queue(existing: list, scan_results: list, prune: bool) -> tuple[list,
     Returns:
         (entrées conservées, résultats de scan nouveaux à analyser)
     """
-    scanned = {str(r.video_file.path) for r in scan_results}
-    kept = [
-        p
-        for p in existing
-        if p.video_file and (not prune or str(p.video_file.path) in scanned)
-    ]
+    scanned = {str(r.video_file.path): r.video_file.size_bytes for r in scan_results}
+
+    def _unchanged(pending) -> bool:
+        path = str(pending.video_file.path)
+        if path not in scanned:
+            return False
+        # Autre taille au même chemin : fichier remplacé, à réanalyser
+        known, found = pending.video_file.size_bytes, scanned[path]
+        return not known or not found or known == found
+
+    kept = [p for p in existing if p.video_file and (not prune or _unchanged(p))]
     kept_paths = {str(p.video_file.path) for p in kept}
     new_results = [r for r in scan_results if str(r.video_file.path) not in kept_paths]
     return kept, new_results
@@ -355,7 +363,9 @@ def _prune_queue(session, kept: list) -> int:
     session.exec(
         delete(PendingValidationModel).where(PendingValidationModel.id.not_in(kept_ids))
     )
-    session.exec(delete(VideoFileModel).where(VideoFileModel.id.not_in(kept_vf_ids)))
+    # Seulement les fichiers des entrées retirées : la table sert aussi à l'import
+    stale_vf_ids = {p.video_file_id for p in stale} - set(kept_vf_ids)
+    session.exec(delete(VideoFileModel).where(VideoFileModel.id.in_(stale_vf_ids)))
     session.commit()
     return len(stale)
 
@@ -402,6 +412,8 @@ async def workflow_progress_sse(request: Request):
 
         last_sent = ""
         while not progress.complete:
+            if await request.is_disconnected():
+                return
             # Construire les données de progression via json.dumps (échappe \r, \t, contrôles)
             data = json.dumps(
                 {
@@ -522,6 +534,19 @@ def _upsert_season_override(
     session.commit()
 
 
+def _busy_response(request: Request) -> Optional[HTMLResponse]:
+    """Vue d'ensemble avec un message si une tâche travaille sur la file."""
+    from .import_ import _render_overview
+
+    busy = busy_message(request.app.state)
+    if not busy:
+        return None
+    response = _render_overview(request, busy)
+    response.headers["HX-Retarget"] = "#import-main"
+    response.headers["HX-Reswap"] = "innerHTML"
+    return response
+
+
 @router.post("/anomalies/accept", response_class=HTMLResponse)
 async def anomalies_accept(
     request: Request,
@@ -529,6 +554,8 @@ async def anomalies_accept(
     season: int = Form(...),
 ):
     """Accepte un groupe comme decoupage alternatif : override + validations."""
+    if busy := _busy_response(request):
+        return busy
     container = request.app.state.container
     group = _pop_anomaly_group(request, tvdb_id, season)
     if group is None:
@@ -543,8 +570,6 @@ async def anomalies_accept(
 
     episode_count = max(group.max_episode_number, group.tvdb_count)
     _upsert_season_override(session, tvdb_id, season, episode_count)
-    # Les épisodes validés ici entrent dans le lot préparé (écran Import)
-    mark_batch_stale(request.app.state)
 
     # Fallback : quand le filtre filter_by_episode_count a elimine la serie
     # cible du set de candidats (cas The Big C S04E05+), les pendings
@@ -563,10 +588,13 @@ async def anomalies_accept(
     # Toute la saison, pas seulement les épisodes au-delà du canon : elle a été
     # tenue à l'écart de la validation automatique.
     pending_ids = {p.id for p in group.pendings}
-    season_files = group.pendings + [
+    season_files = [
         p
-        for p in group.season_pendings
-        if p.id not in pending_ids and p.validation_status == ValidationStatus.PENDING
+        for p in [
+            *group.pendings,
+            *(p for p in group.season_pendings if p.id not in pending_ids),
+        ]
+        if p.validation_status == ValidationStatus.PENDING
     ]
     validated = 0
     for pending in season_files:
@@ -582,16 +610,21 @@ async def anomalies_accept(
             validated += 1
         except Exception as exc:
             logger.warning("validate_candidate échec pour %s : %s", pending.id, exc)
+    # Les épisodes validés ici entrent dans le lot préparé (écran Import) : après
+    # la boucle, sinon le lot serait reconstruit sans les derniers
+    mark_batch_stale(request.app.state)
 
-    html = (
+    fragment = (
         '<div class="anomaly-resolved anomaly-resolved-success">'
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         'width="18" height="18"><polyline points="20 6 9 17 4 12"/></svg>'
         f"<span>{validated} épisode(s) acceptés comme découpage alternatif — "
-        f"{group.series_title} S{season:02d}.</span>"
+        f"{html.escape(group.series_title)} S{season:02d}.</span>"
         "</div>"
     )
-    return HTMLResponse(html)
+    from .import_ import render_columns
+
+    return HTMLResponse(fragment + render_columns(request))
 
 
 @router.post("/anomalies/dismiss", response_class=HTMLResponse)
@@ -613,6 +646,8 @@ async def anomalies_trash(
     season: int = Form(...),
 ):
     """Met les pendings du groupe en corbeille (statut REJECTED)."""
+    if busy := _busy_response(request):
+        return busy
     container = request.app.state.container
     group = _pop_anomaly_group(request, tvdb_id, season)
     if group is None:
@@ -629,15 +664,19 @@ async def anomalies_trash(
             trashed += 1
         except Exception as exc:
             logger.warning("reject_pending échec pour %s : %s", pending.id, exc)
+    # Certains étaient peut-être déjà prêts à ranger
+    mark_batch_stale(request.app.state)
 
-    html = (
+    fragment = (
         '<div class="anomaly-resolved anomaly-resolved-trash">'
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         'width="18" height="18"><polyline points="3 6 5 6 21 6"/>'
         '<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'
         "</svg>"
         f"<span>{trashed} fichier(s) mis à la corbeille — "
-        f"{group.series_title} S{season:02d}.</span>"
+        f"{html.escape(group.series_title)} S{season:02d}.</span>"
         "</div>"
     )
-    return HTMLResponse(html)
+    from .import_ import render_columns
+
+    return HTMLResponse(fragment + render_columns(request))

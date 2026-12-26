@@ -51,9 +51,7 @@ def _calculate_title_score(query_title: str, candidate_title: str) -> float:
     )
 
 
-def _calculate_year_score(
-    query_year: int | None, candidate_year: int | None
-) -> float:
+def _calculate_year_score(query_year: int | None, candidate_year: int | None) -> float:
     """
     Calculate year match score (0-100).
 
@@ -136,7 +134,9 @@ def calculate_movie_score(
 
     # Scorer aussi sur le titre original si disponible, garder le meilleur
     if candidate_original_title:
-        original_title_score = _calculate_title_score(query_title, candidate_original_title)
+        original_title_score = _calculate_title_score(
+            query_title, candidate_original_title
+        )
         title_score = max(title_score, original_title_score)
 
     year_score = _calculate_year_score(query_year, candidate_year)

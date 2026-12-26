@@ -10,8 +10,10 @@ Responsabilites:
 - Enrichissement des metadonnees (genres, notes, etc.) depuis les API
 """
 
+import asyncio
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -31,7 +33,7 @@ from src.adapters.cli.helpers import (
 
 if TYPE_CHECKING:
     from src.container import Container
-    from src.core.entities.media import Episode, Movie, Series
+    from src.core.entities.media import Movie
     from src.core.entities.video import PendingValidation
     from src.core.ports.api_clients import MediaDetails
 
@@ -404,13 +406,9 @@ async def _build_series_transfer_data(
     if isinstance(candidate, dict):
         candidate_title = candidate.get("title", "")
         candidate_year = candidate.get("year")
-        candidate_source = candidate.get("source", "")
-        series_id = candidate.get("id", "")
     else:
         candidate_title = candidate.title
         candidate_year = candidate.year
-        candidate_source = candidate.source
-        series_id = candidate.id
 
     # Extraire l'extension et langue
     source_path = (
@@ -519,6 +517,7 @@ async def build_transfers_batch(
     storage_dir: Path,
     video_dir: Path,
     on_progress: "Callable[[int, int, str], None] | None" = None,
+    skipped: dict[str, str] | None = None,
 ) -> list[dict]:
     """
     Construit la liste des transferts pour les fichiers valides.
@@ -532,6 +531,7 @@ async def build_transfers_batch(
         container: Container d'injection de dependances
         storage_dir: Repertoire de stockage
         video_dir: Repertoire video (symlinks)
+        skipped: Rempli avec {id de validation: motif} pour les fichiers ecartes
 
     Returns:
         Liste de dicts avec les donnees de transfert
@@ -547,6 +547,7 @@ async def build_transfers_batch(
     series_repo = container.series_repository()
 
     transfers = []
+    skipped = {} if skipped is None else skipped
     total = len(validated_list)
 
     for idx, pending in enumerate(validated_list):
@@ -561,6 +562,7 @@ async def build_transfers_batch(
         if candidate is None:
             filename = pending.video_file.filename if pending.video_file else "?"
             console.print(f"[red]Erreur:[/red] Candidat non trouve pour {filename}")
+            skipped[pending.id] = "le candidat retenu est introuvable"
             continue
 
         # Extraire les infos du candidat
@@ -604,6 +606,9 @@ async def build_transfers_batch(
                 f"{candidate_id} n'a pas d'équivalent TVDB — fichier ignoré "
                 "(le ranger en film créerait une entrée erronée)."
             )
+            skipped[pending.id] = (
+                "c'est un épisode, mais sa série n'existe pas sur TVDB"
+            )
             continue
         is_series, candidate_source, candidate_id = resolved
 
@@ -621,6 +626,7 @@ async def build_transfers_batch(
         if source_path is None:
             filename = pending.video_file.filename if pending.video_file else "?"
             console.print(f"[red]Erreur:[/red] Chemin source manquant pour {filename}")
+            skipped[pending.id] = "le chemin du fichier est inconnu"
             continue
 
         extension = source_path.suffix if source_path.suffix else ".mkv"
@@ -636,9 +642,7 @@ async def build_transfers_batch(
             session = getattr(series_repo, "_session", None)
             remapped = find_remap(session, source_path) is not None
             season_num, episode_num = resolve_series_info(session, pending.video_file)
-            episode_end = (
-                None if remapped else _extract_episode_end(original_filename)
-            )
+            episode_end = None if remapped else _extract_episode_end(original_filename)
 
             # Arc livre en cours separes (S01/S02/S03) alors que le fournisseur
             # le range dans une saison a numerotation continue : realigner avant
@@ -674,7 +678,9 @@ async def build_transfers_batch(
                 tvdb_client, candidate_id, season_num, episode_num
             )
             series_genres: tuple[str, ...] = (
-                series_details.genres if series_details and series_details.genres else ()
+                series_details.genres
+                if series_details and series_details.genres
+                else ()
             )
 
             # Extraire les metadonnees techniques du fichier
@@ -733,7 +739,8 @@ async def build_transfers_batch(
                     or (existing_series.original_title if existing_series else None)
                 ),
                 year=candidate_year,
-                genres=series_genres or (existing_series.genres if existing_series else ()),
+                genres=series_genres
+                or (existing_series.genres if existing_series else ()),
                 overview=(
                     (series_details.overview if series_details else None)
                     or (existing_series.overview if existing_series else None)
@@ -751,13 +758,15 @@ async def build_transfers_batch(
                     or (existing_series.director if existing_series else None)
                 ),
                 cast=(
-                    (series_details.cast if series_details and series_details.cast else ())
+                    (
+                        series_details.cast
+                        if series_details and series_details.cast
+                        else ()
+                    )
                     or (existing_series.cast if existing_series else ())
                 ),
             )
-            is_extra = (
-                canonical_count is not None and episode_num > canonical_count
-            )
+            is_extra = canonical_count is not None and episode_num > canonical_count
             episode = Episode(
                 season_number=season_num,
                 episode_number=episode_num,
@@ -910,7 +919,8 @@ async def build_transfers_batch(
     transfers = _fix_duplicate_filenames(transfers, renamer)
 
     # Detection de doublons pre-transfert : titres similaires existants dans video_dir
-    transfers = _detect_duplicates(transfers, video_dir)
+    # (lecture du NAS et mediainfo : hors de la boucle asyncio)
+    transfers = await asyncio.to_thread(_detect_duplicates, transfers, video_dir)
 
     return transfers
 
@@ -1102,6 +1112,7 @@ def _detect_duplicates(
         if match is not None:
             # Séries : vérifier au niveau épisode, pas saison.
             # Un épisode manquant ajouté à une série existante n'est PAS un doublon.
+            ep_m = None
             if is_series:
                 new_fn = t.get("new_filename", "")
                 ep_m = re.search(r"S(\d+)E(\d+)", new_fn, re.IGNORECASE)
@@ -1118,7 +1129,10 @@ def _detect_duplicates(
                         match,
                     )
                     # Vérification par épisode exact (prioritaire)
-                    if match.existing_episodes and new_ep_key not in match.existing_episodes:
+                    if (
+                        match.existing_episodes
+                        and new_ep_key not in match.existing_episodes
+                    ):
                         t["has_duplicate"] = False
                         t["duplicate_match"] = None
                         continue
@@ -1171,6 +1185,10 @@ def _detect_duplicates(
                         audio_bitrate_kbps=a_bitrate,
                     )
 
+            # Copie : le résultat en cache sert à tous les épisodes de la série
+            match = replace(match)
+            if is_series and ep_m:
+                match.existing_files = detector.episode_files(match, new_ep_key)
             if new_info:
                 match.quality = detector.compare_quality(match.existing_files, new_info)
 

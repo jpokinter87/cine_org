@@ -1,3 +1,38 @@
+## v2.40.1 (2026-12-26)
+
+### Fix
+
+- **audit**: remarques M1, M8, M14 — erreurs toujours affichées, titres AV1, bouton corbeille masqué
+- **validation**: m11 — épisodes séparés par un tiret bas de nouveau reconnus
+- **series-renamer**: M15 — un ménage raté après l'enregistrement ne défait plus le renommage
+- **duplicates**: M14 — boutons réservés masqués hors de la machine maître
+- **import**: m1, m3, m10 — purge ciblée, choix contrôlés, homonymes et doublons mieux reconnus
+- **split**: m4, m5, I2 — chemins sûrs pour ffmpeg, cas limites et polices conservées
+- **scan**: m2 — fichiers vides, disparus ou déjà réunis écartés du scan
+- **import**: I3 — raccourcis neutralisés sous une fenêtre, libellés et résultats de générique à jour
+- **library**: m9 — adresses IPv4 vues en IPv6, filtres encodés dans les liens
+- **library**: m8 — recherche littérale de % et _, ligatures dans les titres IMDb
+- **library**: m7 — bouton restauré pour une série, versions uniques par fichier
+- **api**: m6 — casting de toutes les saisons, renouvellement unique du jeton TVDB, épisodes 1x01
+- **library**: M14 — modifications réservées à la machine maître, acteurs accentués retrouvés
+- **anomalies**: M11 — une validation sans candidat connu reste contrôlée
+- **anomalies**: M11 — saisons validées, homonymes et stockage démonté pris en compte
+- **series-renamer**: M9 — base, symlinks et disque avancent ensemble ou pas du tout
+- **versions**: M10 — versions suivies de la détection à la suppression
+- **import**: M6, M13 — fichiers écartés expliqués, comparaison de doublon par épisode
+- **import**: M4 — gardes communes entre scan, fusion, préparation et rangement
+- **transfer**: M12 — hash, déplacements et mediainfo hors de la boucle asyncio
+- **transfer**: M5 — un conflit sans réponse ne bloque plus le flux de progression
+- **validation**: M8 — titres numériques, année TVDB et recherche par ID externe
+- **generique**: M3, M7 — temps réservé à la fin, noms partagés et pannes de Tesseract
+- **generique**: M2 — années romaines canoniques et copyright de réédition
+- **web**: C5 — échapper les identifiants et titres repris dans le HTML (et m3)
+- **maintenance**: M1 — le diagnostic d'intégrité ne supprime plus de symlink
+- **maintenance**: C4 — une seule corbeille, versions restaurées et fichiers actifs protégés
+- **import**: C3 — garder le blocage du rangement tant que la fusion n'est pas validée
+- **import**: C2 — mémoriser les impasses du redécoupage de saison
+- **transfer**: C1 — n'écrire que les fiches des fichiers réellement rangés
+
 ## v2.40.0 (2026-12-26)
 
 ### Fix

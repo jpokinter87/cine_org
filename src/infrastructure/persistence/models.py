@@ -26,6 +26,15 @@ from typing import Any, Optional
 from sqlmodel import Field, Index, SQLModel
 
 
+def _read_json(raw: str, default: Any) -> Any:
+    """Colonne JSON ; une valeur abîmée ne doit pas rendre la fiche illisible."""
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        return default
+    return value if isinstance(value, type(default)) else default
+
+
 class MovieModel(SQLModel, table=True):
     """
     Modele representant un film dans la base de donnees.
@@ -76,7 +85,7 @@ class MovieModel(SQLModel, table=True):
     def genres(self) -> list[str]:
         """Retourne les genres deserialises."""
         if self.genres_json:
-            return json.loads(self.genres_json)
+            return _read_json(self.genres_json, [])
         return []
 
     @genres.setter
@@ -88,7 +97,7 @@ class MovieModel(SQLModel, table=True):
     def languages(self) -> list[str]:
         """Retourne les langues deserialisees."""
         if self.languages_json:
-            return json.loads(self.languages_json)
+            return _read_json(self.languages_json, [])
         return []
 
     @languages.setter
@@ -100,7 +109,7 @@ class MovieModel(SQLModel, table=True):
     def cast(self) -> list[str]:
         """Retourne les acteurs deserialises."""
         if self.cast_json:
-            return json.loads(self.cast_json)
+            return _read_json(self.cast_json, [])
         return []
 
     @cast.setter
@@ -112,7 +121,7 @@ class MovieModel(SQLModel, table=True):
     def cast_override(self) -> list[dict[str, str]]:
         """Override manuel du casting deserialise en liste {name, role}."""
         if self.cast_override_json:
-            return json.loads(self.cast_override_json)
+            return _read_json(self.cast_override_json, [])
         return []
 
     @cast_override.setter
@@ -170,7 +179,7 @@ class SeriesModel(SQLModel, table=True):
     def genres(self) -> list[str]:
         """Retourne les genres deserialises."""
         if self.genres_json:
-            return json.loads(self.genres_json)
+            return _read_json(self.genres_json, [])
         return []
 
     @genres.setter
@@ -182,7 +191,7 @@ class SeriesModel(SQLModel, table=True):
     def cast(self) -> list[str]:
         """Retourne les acteurs deserialises."""
         if self.cast_json:
-            return json.loads(self.cast_json)
+            return _read_json(self.cast_json, [])
         return []
 
     @cast.setter
@@ -194,7 +203,7 @@ class SeriesModel(SQLModel, table=True):
     def cast_override(self) -> list[dict[str, str]]:
         """Override manuel du casting deserialise en liste {name, role}."""
         if self.cast_override_json:
-            return json.loads(self.cast_override_json)
+            return _read_json(self.cast_override_json, [])
         return []
 
     @cast_override.setter
@@ -247,7 +256,7 @@ class EpisodeModel(SQLModel, table=True):
     def languages(self) -> list[str]:
         """Retourne les langues deserialisees."""
         if self.languages_json:
-            return json.loads(self.languages_json)
+            return _read_json(self.languages_json, [])
         return []
 
     @languages.setter
@@ -285,6 +294,9 @@ class MovieVersionModel(SQLModel, table=True):
     """
 
     __tablename__ = "movie_versions"
+    __table_args__ = (
+        Index("ux_movie_versions_file", "movie_id", "file_path", unique=True),
+    )
 
     id: int | None = Field(default=None, primary_key=True)
     movie_id: int = Field(foreign_key="movies.id", index=True)
@@ -329,7 +341,7 @@ class VideoFileModel(SQLModel, table=True):
     def languages(self) -> list[str]:
         """Retourne les langues deserialisees."""
         if self.languages_json:
-            return json.loads(self.languages_json)
+            return _read_json(self.languages_json, [])
         return []
 
     @languages.setter
@@ -360,7 +372,7 @@ class PendingValidationModel(SQLModel, table=True):
     def candidates(self) -> list[dict[str, Any]]:
         """Retourne les candidats deserialises."""
         if self.candidates_json:
-            return json.loads(self.candidates_json)
+            return _read_json(self.candidates_json, [])
         return []
 
     @candidates.setter
@@ -406,7 +418,7 @@ class TrashModel(SQLModel, table=True):
     def entity_metadata(self) -> dict[str, Any]:
         """Retourne les metadonnees deserialisees."""
         if self.metadata_json:
-            return json.loads(self.metadata_json)
+            return _read_json(self.metadata_json, {})
         return {}
 
     @entity_metadata.setter

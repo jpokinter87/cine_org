@@ -44,7 +44,9 @@ class SQLModelMovieRepository(IMovieRepository):
         """
         genres_list = json.loads(model.genres_json) if model.genres_json else []
         cast_list = json.loads(model.cast_json) if model.cast_json else []
-        languages_list = json.loads(model.languages_json) if model.languages_json else []
+        languages_list = (
+            json.loads(model.languages_json) if model.languages_json else []
+        )
         return Movie(
             id=str(model.id) if model.id else None,
             tmdb_id=model.tmdb_id,
@@ -105,7 +107,9 @@ class SQLModelMovieRepository(IMovieRepository):
             codec_video=entity.codec_video,
             codec_audio=entity.codec_audio,
             resolution=entity.resolution,
-            languages_json=json.dumps(list(entity.languages)) if entity.languages else None,
+            languages_json=json.dumps(list(entity.languages))
+            if entity.languages
+            else None,
             file_size_bytes=entity.file_size_bytes,
             preserve_overrides=bool(entity.preserve_overrides),
         )
@@ -191,8 +195,11 @@ class SQLModelMovieRepository(IMovieRepository):
             if len({sp for _, sp in entries}) >= 2
         }
 
-    def save(self, movie: Movie) -> Movie:
-        """Sauvegarde un film (insertion ou mise a jour)."""
+    def save(self, movie: Movie, commit: bool = True) -> Movie:
+        """Sauvegarde un film (insertion ou mise a jour).
+
+        Avec ``commit=False``, l'appelant valide lui-meme la transaction.
+        """
         # Nettoyage preventif des titres (caractères invisibles)
         from src.utils.helpers import clean_title
 
@@ -252,13 +259,13 @@ class SQLModelMovieRepository(IMovieRepository):
                 existing.file_size_bytes = movie.file_size_bytes
             existing.updated_at = datetime.utcnow()
             self._session.add(existing)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(existing)
             return self._to_entity(existing)
         else:
             # Insertion
             model = self._to_model(movie)
             self._session.add(model)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(model)
             return self._to_entity(model)

@@ -32,6 +32,8 @@ def probe_file(
     en-tête valide). L'en-tête n'est contrôlé que pour les .mkv (EBML).
     """
     size = path.stat().st_size
+    if not size:
+        return 1.0, path.suffix.lower() != ".mkv"
     n_blocks = max(1, -(-size // block))
     if n_blocks <= samples:
         offsets = [i * block for i in range(n_blocks)]
@@ -78,7 +80,11 @@ class DownloadGuard:
         if progress is not None:
             return None if progress >= 1.0 else f"Deluge : {int(progress * 100)} %"
 
-        empty_ratio, header_ok = probe_file(path)
+        try:
+            empty_ratio, header_ok = probe_file(path)
+        except OSError as e:
+            # Déplacé ou supprimé pendant le scan : à revoir au prochain
+            return f"fichier illisible ({e.strerror or e})"
         if not header_ok:
             return "en-tête MKV absent"
         if empty_ratio > MAX_EMPTY_RATIO:
