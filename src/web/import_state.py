@@ -40,6 +40,12 @@ class ImportGroup:
     label: str
     items: list[ImportItem] = field(default_factory=list)
 
+    @property
+    def count_label(self) -> str:
+        """« 3 ép. » pour une saison, « 2 fichiers » pour un film en plusieurs."""
+        episodes = any(_season(i.filename) is not None for i in self.items)
+        return f"{len(self.items)} {'ép.' if episodes else 'fichiers'}"
+
 
 @dataclass
 class ImportView:

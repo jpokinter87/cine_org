@@ -81,4 +81,11 @@ async def run_check(
     finally:
         if check.verdict is not None:
             checks.done[check.pending_id] = check
+        # Oublier les fichiers sortis de l'arbitrage depuis
+        try:
+            waiting = {p.id for p in service.list_pending()} | {check.pending_id}
+            for pending_id in set(checks.done) - waiting:
+                del checks.done[pending_id]
+        except Exception as exc:
+            logger.warning("Anciens résultats de générique conservés : {}", exc)
         checks.running = None
