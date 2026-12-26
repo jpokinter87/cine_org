@@ -292,39 +292,39 @@ Les évolutions `v2.27.1 → v2.40.0` apportent des avancées majeures : écran 
 
 | ID | Réponse (ACCEPTÉ / CONTESTÉ / PRÉCISÉ) | Argument ou preuve | Commit du correctif |
 |---|---|---|---|
-| C1 | | | |
-| C2 | | | |
-| C3 | | | |
-| C4 | | | |
-| C5 | | | |
-| M1 | | | |
-| M2 | | | |
-| M3 | | | |
-| M4 | | | |
-| M5 | | | |
-| M6 | | | |
-| M7 | | | |
-| M8 | | | |
-| M9 | | | |
-| M10 | | | |
-| M11 | | | |
-| M12 | | | |
-| M13 | | | |
-| M14 | | | |
-| m1 | | | |
-| m2 | | | |
-| m3 | | | |
-| m4 | | | |
-| m5 | | | |
-| m6 | | | |
-| m7 | | | |
-| m8 | | | |
-| m9 | | | |
-| m10 | | | |
-| I1 | | | |
-| I2 | | | |
-| I3 | | | |
-| I4 | | | |
+| C1 | ACCEPTÉ | `persist_transfers` ne reçoit plus que les transferts réellement effectués. `test_p1` passe ; repris dans `web/test_audit_keep_old_record.py`. | 56c5dd5, 161692d |
+| C2 | ACCEPTÉ | États sans issue mémorisés. `test_p2` passe ; 48 fichiers pour 33 épisodes testés dans la suite (`test_audit_minor_services.py`). | 658ff50, 161692d |
+| C3 | PRÉCISÉ | Défaut réel : le groupe n'est retiré qu'après la validation complète, et un échec impose un nouveau scan avant tout rangement. Pas de session unique : la fusion elle-même prend des minutes et ne peut pas être annulée par la base ; la sûreté vient du blocage conservé. `test_p3` passe. | eeeebc7 |
+| C4 | ACCEPTÉ | Restauration et vidage dans `trash_service.py`, partagés par les deux pages. `test_p4` passe ; repris dans `web/test_audit_maintenance_trash.py`. | 4796a9e, 161692d |
+| C5 | ACCEPTÉ | Valeurs échappées, `id_type` et identifiants contrôlés. `test_p5` passe ; `web/test_audit_html_escape.py`. | 745249f |
+| M1 | ACCEPTÉ | Le diagnostic ne supprime plus rien ; la suppression passe par l'action POST réservée à la machine maître et épargne versions et parties. `web/test_maintenance_check_stale.py`. | 59cd83e |
+| M2 | PRÉCISÉ | Chiffres romains stricts et copyrights de réédition écartés ; `test_p6` passe. L'arrêt sur l'année est conservé quand elle désigne un seul candidat : rien n'est validé sans l'utilisateur, et le banc d'essai du projet (119 films) donnait 109 bonnes réponses et aucune erreur. Ce banc n'a pas été relancé après le correctif. | 38241e4 |
+| M3 | PRÉCISÉ | Accepté : le début ne consomme plus que 60 % du temps, la fin est toujours lue. Contesté : l'ordre « début puis fin » a été mesuré et retenu (`docs/superpowers/specs/2026-12-26-verification-generique-design.md`). La charge mémoire n'est pas chiffrée dans le constat et je ne l'ai pas mesurée : pas de changement sur `-threads` ni sur le tampon. | 0977438 |
+| M4 | PRÉCISÉ | Garde d'occupation unique, `store` refusé pendant une préparation, saison relue en base, tâches arrêtées proprement (le fichier en cours est terminé et enregistré). L'arbitrage reste permis pendant un rangement : le lot rangé est figé, et c'est un usage voulu. `web/test_audit_import_concurrency.py`. | e34a038 |
+| M5 | ACCEPTÉ | Délai dépassé = conflit passé, déconnexion détectée, `EventSource` fermé au remplacement de la page. `web/test_audit_transfer_sse.py`. | beff091 |
+| M6 | ACCEPTÉ | Section « Écartés du rangement » avec raison et bouton « Changer » ; plus d'interrogation sans fin. `web/test_audit_import_skipped.py`. | 10a2b7f |
+| M7 | PRÉCISÉ | Noms partagés, tri TVDB sans rang et pannes de Tesseract traités ; `test_p7` passe. `missing_prerequisites()` est protégé mais pas mis en cache : installer Tesseract doit suffire, sans redémarrage. | 0977438 |
+| M8 | PRÉCISÉ | Titres numériques, contrôle des identifiants et refus d'une série pour un film ; `test_p7` passe. Le filtre d'année TVDB n'est pas supprimé mais assoupli à ± 1 an, avec une seconde recherche sans année plafonnée à 50 % : elle laisse l'arbitrage à l'utilisateur au lieu de valider un homonyme. `services/test_audit_numeric_titles_and_ids.py`. | d010226 |
+| M9 | ACCEPTÉ | Conflits vérifiés avant tout renommage, base écrite avant le disque, retour arrière complet, redécoupages suivis. `test_series_renamer.py`. | 190cf8d |
+| M10 | PRÉCISÉ | Versions suivies de la détection à la suppression, suffixes « (2) », « (3) », enregistrement en une seule transaction. Deux points voulus : « passer » laisse le fichier dans « Prêts », et « garder les deux » isole l'ancien épisode d'une série (documenté) ; seul l'écrasement était un défaut. `web/test_audit_movie_versions_lifecycle.py`. | 39990a0 |
+| M11 | PRÉCISÉ | Tous les points web corrigés ; `test_p8` passe, `services/test_audit_split_detection.py`. Avec `process`, remettre les fichiers en attente n'a pas d'objet : la commande vide la file au début de chaque passage. | 252a15b, edaec29 |
+| M12 | PRÉCISÉ | Hash, déplacements, mediainfo, renommages et écritures passés hors de la boucle. Restent quelques `stat` sur les téléchargements dans `_duplicate_entries` (`import_.py`). `web/test_audit_transfer_non_blocking.py`. | 8298cf9 |
+| M13 | ACCEPTÉ | Copie par transfert, comparaison au fichier du même épisode. `services/test_audit_duplicate_per_episode.py`. | 10a2b7f |
+| M14 | ACCEPTÉ | 403 hors machine maître sur la ré-association, l'édition et la liste des doublons ignorés, boutons masqués ; acteurs accentués retrouvés. `web/test_audit_master_and_person.py`. | 38662ab, 5db3aaa |
+| m1 | ACCEPTÉ | Seuls les fichiers des entrées retirées sont supprimés. | 78a3f3a |
+| m2 | PRÉCISÉ | Fichier disparu, vide ou déjà réuni traité. Un fichier qui grandit sans préallocation, hors Deluge, reste indiscernable d'un fichier complet par son seul contenu. | 57a4023 |
+| m3 | ACCEPTÉ | Identifiant non numérique : plus de 500. `choice` limité aux cinq réponses connues (422 sinon). | 745249f, 78a3f3a |
+| m4 | ACCEPTÉ | Chemins absolus préfixés `file:`, retours à la ligne refusés. | 7653524 |
+| m5 | ACCEPTÉ | Horloge de départ prise en compte (test réel sur deux `.ts` décalés de 30 s), saison 0 exclue, tolérance réduite sur les épisodes très courts, redécoupages oubliés quand toute la saison a disparu, `Season 01` et liens cassés reconnus. | 7653524 |
+| m6 | PRÉCISÉ | Casting de toutes les saisons, casting vide non mis en cache, `S1E01`/`S01E100`/`1x01`, renouvellement unique du jeton ; IMDb traité avec M8. `_DUBBING_GAP` inchangé : trop court, il fait manquer une lecture, jamais une mauvaise recommandation ; l'allonger demanderait de relancer le banc d'essai. | 38192a0, d010226 |
+| m7 | ACCEPTÉ | Séries reconnues, icône compacte rétablie en CSS, chemins résolus, index unique (la base réelle n'a aucun doublon). | c47b411 |
+| m8 | PRÉCISÉ | `%`, `_`, ligatures, espaces et JSON abîmé corrigés. Contesté : les huit lectures des listes déroulantes prennent 9 à 11 ms au total sur la base réelle, pas de changement. En contrepartie, la recherche de films passe d'environ 50 à 80–120 ms. | 54fed1b, c47b411, 97bf1c2 |
+| m9 | PRÉCISÉ | Adresses `::ffff:` normalisées, liens encodés, bouton masqué. Contesté : retirer `proxy_headers` ferait passer tout visiteur d'un relais local pour la machine maître (`2026-12-26-preuves/reponse_m9_proxy_headers.py`). | 97bf1c2, 38662ab |
+| m10 | PRÉCISÉ | Source comparée, homonymes évalués avec les fichiers validés, taille comparée, article élidé et plages d'épisodes reconnus. `collect_season_remap_ids` n'est pas étendu : il juge chaque fichier seul, et un fichier validé a déjà eu ce contrôle ou un choix de l'utilisateur. | 78a3f3a |
+| I1 | ACCEPTÉ | `ruff check` et `ruff format --check` propres sur les fichiers cités et touchés ; le reste du dépôt garde sa dette. | 80090cc |
+| I2 | PRÉCISÉ | Polices conservées, mais `-map 0:t?` sur la liste de jonction n'en transmet aucune (essai : code retour 0, aucune pièce jointe) : elles sont reprises des fichiers d'origine, une fois par nom (test réel). | 7653524 |
+| I3 | ACCEPTÉ | Code mort retiré, raccourcis neutralisés sous une fenêtre, « N fichiers » pour un film, anciens résultats oubliés. | 6ccca90 |
+| I4 | ACCEPTÉ | `VideoFileModel` suit le renommage. | 190cf8d |
 
 ---
 
