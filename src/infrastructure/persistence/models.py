@@ -532,3 +532,37 @@ class ShareSessionModel(SQLModel, table=True):
     started_at: datetime = Field(default_factory=utcnow)
     last_played_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class ViewerStateModel(SQLModel, table=True):
+    """État personnel d'un spectateur sur un film, une série ou un épisode.
+
+    Regroupe le statut Vu, la note personnelle (1-5), la liste « À voir »
+    et la position de reprise de lecture (en secondes) par profil du foyer.
+    """
+
+    __tablename__ = "viewer_states"
+    __table_args__ = (
+        Index(
+            "ux_viewer_states_key",
+            "viewer_name",
+            "entity_type",
+            "entity_id",
+            unique=True,
+        ),
+        Index("ix_viewer_states_watchlist", "viewer_name", "in_watchlist"),
+        Index("ix_viewer_states_recent", "viewer_name", "last_played_at"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    viewer_name: str = Field(index=True)
+    entity_type: str  # "movie" | "series" | "episode"
+    entity_id: int = Field(index=True)
+    watched: bool = Field(default=False)
+    watched_at: datetime | None = Field(default=None)
+    personal_rating: int | None = Field(default=None)
+    in_watchlist: bool = Field(default=False)
+    position_seconds: int = Field(default=0)
+    duration_seconds: int | None = Field(default=None)
+    last_played_at: datetime | None = Field(default=None)
+    updated_at: datetime = Field(default_factory=utcnow)

@@ -24,7 +24,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 # Version courante du schéma SQLite (stockée dans PRAGMA user_version).
 # Incrémenter à chaque nouvelle migration dans _run_migrations().
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 # Engine global - initialise lors du premier appel a get_engine()
 _engine: Optional[Engine] = None
@@ -358,6 +358,58 @@ def _run_migrations() -> None:
         if current_version >= SCHEMA_VERSION:
             return
 
+        if current_version < 15:
+            # Migrations historiques 1..15 (détection par PRAGMA table_info)
+            _run_legacy_migrations_1_to_15(conn)
+
+        if current_version < 16:
+            # Migration 16: table viewer_states (profils spectateurs, watchlist, reprise)
+            conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS viewer_states ("
+                    "id INTEGER PRIMARY KEY, "
+                    "viewer_name VARCHAR NOT NULL, "
+                    "entity_type VARCHAR NOT NULL, "
+                    "entity_id INTEGER NOT NULL, "
+                    "watched BOOLEAN NOT NULL DEFAULT 0, "
+                    "watched_at DATETIME, "
+                    "personal_rating INTEGER, "
+                    "in_watchlist BOOLEAN NOT NULL DEFAULT 0, "
+                    "position_seconds INTEGER NOT NULL DEFAULT 0, "
+                    "duration_seconds INTEGER, "
+                    "last_played_at DATETIME, "
+                    "updated_at DATETIME NOT NULL)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_viewer_states_key "
+                    "ON viewer_states (viewer_name, entity_type, entity_id)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_viewer_states_watchlist "
+                    "ON viewer_states (viewer_name, in_watchlist)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_viewer_states_recent "
+                    "ON viewer_states (viewer_name, last_played_at)"
+                )
+            )
+            conn.commit()
+
+        conn.execute(text(f"PRAGMA user_version = {SCHEMA_VERSION}"))
+        conn.commit()
+
+
+def _run_legacy_migrations_1_to_15(conn) -> None:
+    """Migrations historiques 1 à 15 (avant passage au suivi strict par user_version)."""
+    from sqlalchemy import text
+
+    if True:
         # Migration 1: Ajouter symlink_path a video_files si manquante
         result = conn.execute(text("PRAGMA table_info(video_files)"))
         columns = [row[1] for row in result.fetchall()]
@@ -641,6 +693,3 @@ def _run_migrations() -> None:
             conn.execute(text("ALTER TABLE episodes ADD COLUMN episode_end INTEGER"))
             _backfill_episode_end(conn)
             conn.commit()
-
-        conn.execute(text(f"PRAGMA user_version = {SCHEMA_VERSION}"))
-        conn.commit()

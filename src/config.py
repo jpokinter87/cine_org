@@ -85,6 +85,26 @@ class Settings(BaseSettings):
             return self.sandbox_dir
         return self.storage_dir / ".sandbox"
 
+    # Profils spectateurs légers du foyer (séparés par des virgules ; 1er = défaut)
+    viewer_profiles: str = Field(default="JP,Patricia,Willow")
+
+    @property
+    def viewer_profiles_list(self) -> list[str]:
+        """Liste ordonnée et dédupliquée des profils spectateurs du foyer."""
+        seen: set[str] = set()
+        result: list[str] = []
+        for raw in self.viewer_profiles.split(","):
+            name = raw.strip()
+            if name and name not in seen:
+                seen.add(name)
+                result.append(name)
+        return result or ["JP"]
+
+    @property
+    def default_viewer_profile(self) -> str:
+        """Premier profil de la liste (profil par défaut / rétrocompatible)."""
+        return self.viewer_profiles_list[0]
+
     # Logging (fichier + stderr, rotation 10MB, 5 fichiers de rétention)
     log_level: str = Field(default="INFO")
     log_file: Path = Field(default=Path("logs/cineorg.log"))
