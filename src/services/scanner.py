@@ -343,6 +343,9 @@ class ScannerService:
             if any(pattern in filename_lower for pattern in IGNORED_PATTERNS):
                 continue
 
+            if self._is_ignored(path):
+                continue
+
             file_size = self._file_system.get_size(path)
             # Ne retourner que les fichiers SOUS le seuil (mais > 0)
             if 0 < file_size < min_size_bytes and self._is_complete(path):
