@@ -127,7 +127,7 @@ def _scan(env) -> WorkflowProgress:
 
 def _confirm(env) -> str:
     """Clique sur « Fusionner et renuméroter » et attend la fin."""
-    with TestClient(env.app) as client:
+    with TestClient(env.app, client=("127.0.0.1", 50000)) as client:
         page = client.get("/import/overview").text
         assert "Fusionner et renuméroter" in page
         assert "E01 (45 min) + E02 (43 min)" in page
@@ -203,7 +203,7 @@ def test_fusionne_disparu_remet_la_saison_en_attente(env):
 
 def test_scan_refuse_pendant_une_fusion(env):
     env.app.state.split_progress = SimpleNamespace(complete=False)
-    with TestClient(env.app) as client:
+    with TestClient(env.app, client=("127.0.0.1", 50000)) as client:
         assert "Une fusion est en cours" in client.post("/import/scan").text
         assert "Une fusion est en cours" in client.post("/import/store").text
         assert client.get("/import/split/progress").status_code == 204

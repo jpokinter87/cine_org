@@ -327,7 +327,11 @@ async def play_pending(
     profile: str | None = None,
 ):
     """Lance le lecteur pour visionner le fichier en attente de validation."""
+    from ..deps import master_only
     from ..routes.library.player import _launch_player, _resolve_video_path
+
+    if (denied := master_only(request)) is not None:
+        return denied
 
     container = request.app.state.container
     service = container.validation_service()

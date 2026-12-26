@@ -136,7 +136,7 @@ def client_with_group(container):
     progress.anomaly_groups = [_make_group([_make_pending(n) for n in (5, 6, 7, 8)])]
     app.state.workflow_progress = progress
 
-    return TestClient(app), progress
+    return TestClient(app, client=("127.0.0.1", 50000)), progress
 
 
 def test_accept_creates_override_and_validates(
@@ -192,7 +192,7 @@ def test_accept_max_episode_count(container, session, validation_service):
     progress.complete = True
     progress.anomaly_groups = [_make_group([_make_pending(n) for n in (5, 6, 7, 8)])]
     app.state.workflow_progress = progress
-    client = TestClient(app)
+    client = TestClient(app, client=("127.0.0.1", 50000))
 
     client.post(
         "/workflow/anomalies/accept",

@@ -32,7 +32,7 @@ def client():
         app.include_router(validation.router)
         app.include_router(workflow.router)
         app.state.container = container
-        yield TestClient(app)
+        yield TestClient(app, client=("127.0.0.1", 50000))
 
 
 @pytest.mark.parametrize(

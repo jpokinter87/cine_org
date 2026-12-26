@@ -7,6 +7,7 @@ Fournit les templates Jinja2 utilisées par toutes les routes.
 import ipaddress
 from pathlib import Path
 
+from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -66,7 +67,7 @@ def is_master_request(request) -> bool:
     adresse réseau (ex. http://192.168.1.15:8000) : l'adresse cliente est alors
     l'adresse locale de la connexion. Un autre poste ne peut pas la présenter.
     """
-    if not request.client:
+    if not request or not getattr(request, "client", None):
         return False
     host = _plain_host(request.client.host)
     if host in _LOOPBACK_HOSTS:
@@ -83,6 +84,15 @@ def master_only(request) -> HTMLResponse | None:
         "<p>Modification autorisée uniquement depuis la machine maître.</p>",
         status_code=403,
     )
+
+
+def require_master(request: Request) -> None:
+    """Dépendance FastAPI refusant (403) toute requête hors machine maître."""
+    if not is_master_request(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Modification autorisée uniquement depuis la machine maître.",
+        )
 
 
 # Pour masquer, hors de la machine maître, les boutons qui seraient refusés

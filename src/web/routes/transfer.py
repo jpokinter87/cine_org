@@ -1696,6 +1696,10 @@ async def resolve_conflict(
     choice: DuplicateChoice = Form(...),
 ):
     """Résout un conflit en attente."""
+    from ..deps import master_only
+
+    if (denied := master_only(request)) is not None:
+        return denied
     progress = getattr(request.app.state, "transfer_progress", None)
 
     if progress is None or not progress.conflict_pending:

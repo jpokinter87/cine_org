@@ -554,6 +554,10 @@ async def anomalies_accept(
     season: int = Form(...),
 ):
     """Accepte un groupe comme decoupage alternatif : override + validations."""
+    from ..deps import master_only
+
+    if (denied := master_only(request)) is not None:
+        return denied
     if busy := _busy_response(request):
         return busy
     container = request.app.state.container
@@ -634,6 +638,10 @@ async def anomalies_dismiss(
     season: int = Form(...),
 ):
     """Ignore un groupe pour la session courante (rien ne change en base)."""
+    from ..deps import master_only
+
+    if (denied := master_only(request)) is not None:
+        return denied
     _pop_anomaly_group(request, tvdb_id, season)
     # Reponse vide pour swap HTMX
     return HTMLResponse("")
@@ -646,6 +654,10 @@ async def anomalies_trash(
     season: int = Form(...),
 ):
     """Met les pendings du groupe en corbeille (statut REJECTED)."""
+    from ..deps import master_only
+
+    if (denied := master_only(request)) is not None:
+        return denied
     if busy := _busy_response(request):
         return busy
     container = request.app.state.container

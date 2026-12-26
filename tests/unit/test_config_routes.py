@@ -30,7 +30,7 @@ def client(isolated_profiles: Path) -> TestClient:
     """Client de test minimal avec uniquement le router de config."""
     app = FastAPI()
     app.include_router(config_router)
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 # ── Validation dunehd ────────────────────────────────────────────────
