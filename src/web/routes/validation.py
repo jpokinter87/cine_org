@@ -13,12 +13,14 @@ import re
 from typing import Literal, Optional
 from urllib.parse import quote
 
+import httpx
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from ...adapters.api.retry import RateLimitError
 from ...adapters.cli.helpers import _looks_like_episode
 from ...core.ports.api_clients import MediaDetails, SearchResult
-from ...utils.helpers import parse_candidates
+from ...utils.helpers import filename_title, parse_candidates
 from ..deps import templates
 
 logger = logging.getLogger(__name__)
@@ -26,6 +28,31 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/validation")
 
 ExternalIdType = Literal["tmdb", "tvdb", "imdb"]
+
+
+async def lookup_external_id(
+    service, id_type: ExternalIdType, id_value: str, is_series: bool = False
+) -> tuple[Optional[MediaDetails], str]:
+    """
+    Recherche par ID externe, pour l'arbitrage et la ré-association.
+
+    Returns:
+        (fiche, "") ou (None, message HTML expliquant l'absence de résultat).
+    """
+    id_value = id_value.strip()
+    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
+    if id_type == "imdb" and id_value.isdigit():
+        id_value = f"tt{id_value}"
+    try:
+        details = await service.search_by_external_id(
+            id_type, id_value, is_series=is_series
+        )
+    except (httpx.HTTPError, RateLimitError) as exc:
+        logger.warning("Recherche par ID %s %s échouée : %s", id_type, id_value, exc)
+        return None, f"{id_type.upper()} ne répond pas, réessaie dans un instant."
+    if details is None:
+        return None, no_result_text(id_type, id_value)
+    return details, ""
 
 
 def no_result_text(id_type: str, id_value: str) -> str:
@@ -238,8 +265,6 @@ async def _auto_validate_series_episodes(service, pending, candidate) -> int:
     Returns:
         Nombre d'épisodes auto-validés.
     """
-    from guessit import guessit
-
     from ...core.entities.video import ValidationStatus
 
     candidate_id = candidate.id
@@ -255,9 +280,7 @@ async def _auto_validate_series_episodes(service, pending, candidate) -> int:
 
     # Titre guessit de l'épisode validé (pour le fallback par nom de fichier)
     ref_filename = _get_filename(pending)
-    ref_title = (
-        guessit(ref_filename).get("title", "").lower().strip() if ref_filename else ""
-    )
+    ref_title = filename_title(ref_filename).lower().strip() if ref_filename else ""
 
     for other in remaining:
         other_candidates = parse_candidates(other.candidates)
@@ -282,7 +305,7 @@ async def _auto_validate_series_episodes(service, pending, candidate) -> int:
         other_filename = _get_filename(other)
         if not other_filename or not _is_series(other_candidates, other_filename):
             continue
-        other_title = guessit(other_filename).get("title", "").lower().strip()
+        other_title = filename_title(other_filename).lower().strip()
         if other_title and other_title == ref_title:
             await service.validate_candidate(other, candidate)
             auto_count += 1
@@ -478,25 +501,18 @@ async def search_by_id(
             status_code=404,
         )
 
-    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
-    if id_type == "imdb" and id_value.isdigit():
-        id_value = f"tt{id_value}"
-
     # Un episode n'accepte qu'une serie : retenir un film le rangerait en film.
     # L'ID TVDB reste natif, toute la suite (episodes, completude) en depend.
     filename = pending.video_file.filename if pending.video_file else ""
-    details = await service.search_by_external_id(
+    details, problem = await lookup_external_id(
+        service,
         id_type,
         id_value,
         is_series=id_type != "tvdb" and _looks_like_episode(filename),
     )
 
     if details is None:
-        return HTMLResponse(
-            '<div class="search-empty">'
-            f"<p>{no_result_text(id_type, id_value)}</p>"
-            "</div>"
-        )
+        return HTMLResponse(f'<div class="search-empty"><p>{problem}</p></div>')
 
     # Construire un enriched candidate à partir des details
     file_duration = None

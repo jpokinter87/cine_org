@@ -515,17 +515,16 @@ class TMDBClient(IMediaAPIClient):
 
         data = response.json()
 
-        # Chercher dans les résultats films
-        movie_results = data.get("movie_results", [])
-        if movie_results:
-            tmdb_id = str(movie_results[0]["id"])
-            return await self.get_details(tmdb_id)
-
-        # Chercher dans les résultats séries TV → détails complets via get_tv_details
-        tv_results = data.get("tv_results", [])
-        if tv_results:
-            tmdb_tv_id = str(tv_results[0]["id"])
-            return await self.get_tv_details(tmdb_tv_id)
+        # Un ID TVDB désigne une série ; sinon les films passent d'abord
+        lookups = [("movie_results", self.get_details)]
+        lookups.insert(
+            0 if external_source == "tvdb_id" else 1,
+            ("tv_results", self.get_tv_details),
+        )
+        for key, get_details in lookups:
+            found = data.get(key) or []
+            if found:
+                return await get_details(str(found[0]["id"]))
 
         return None
 

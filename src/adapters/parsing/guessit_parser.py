@@ -114,6 +114,9 @@ class GuessitFilenameParser(IFilenameParser):
 
         # Extraire l'annee
         year = result.get("year")
+        if year and not result.get("title") and not result.get("alternative_title"):
+            # « 1984.mkv » : le seul nombre du nom est le titre, pas l'annee
+            title, year = str(year), None
 
         # Extraire saison/episode pour les series
         season_raw = result.get("season")

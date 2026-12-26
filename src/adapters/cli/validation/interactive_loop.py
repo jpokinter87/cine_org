@@ -8,10 +8,12 @@ et la determination du type de media (film/serie).
 import re
 from typing import TYPE_CHECKING
 
+import httpx
 from guessit import guessit
 from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 
+from src.adapters.api.retry import RateLimitError
 from src.core.entities.video import PendingValidation
 from src.core.ports.api_clients import MediaDetails, SearchResult
 from src.services.credits_analyzer import missing_prerequisites, verify_by_credits
@@ -27,8 +29,8 @@ from .candidate_display import (
 if TYPE_CHECKING:
     from src.services.validation import ValidationService
 
-# Pattern pour detecter un ID IMDB (tt suivi de 7-8 chiffres)
-IMDB_PATTERN = re.compile(r"^tt\d{7,8}$", re.IGNORECASE)
+# Pattern pour detecter un ID IMDB (tt suivi d'au moins 7 chiffres)
+IMDB_PATTERN = re.compile(r"^tt\d{7,}$", re.IGNORECASE)
 
 # Pattern pour detecter les series dans les noms de fichiers (SxxExx, saison, season, episode)
 SERIES_PATTERNS = [
@@ -356,11 +358,16 @@ async def validation_loop(
                 # Un episode n'accepte qu'une serie : retenir un film le
                 # rangerait en film. L'ID TVDB reste natif.
                 filename = pending.video_file.filename if pending.video_file else ""
-                details = await service.search_by_external_id(
-                    id_type,
-                    id_value,
-                    is_series=id_type != "tvdb" and _looks_like_episode(filename or ""),
-                )
+                try:
+                    details = await service.search_by_external_id(
+                        id_type,
+                        id_value,
+                        is_series=id_type != "tvdb"
+                        and _looks_like_episode(filename or ""),
+                    )
+                except (httpx.HTTPError, RateLimitError) as e:
+                    console.print(f"[red]{id_type.upper()} ne répond pas : {e}[/red]")
+                    continue
 
                 if details:
                     # Afficher les details et demander confirmation

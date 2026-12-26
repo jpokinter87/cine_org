@@ -214,7 +214,8 @@ class TVDBClient(IMediaAPIClient):
             item_year = _parse_year(item.get("year")) or _parse_year(
                 item.get("first_air_time")
             )
-            if year and item_year and item_year != year:
+            # À un an près : la release porte parfois l'année d'une diffusion locale
+            if year and item_year and abs(item_year - year) > 1:
                 continue
 
             # L'id v4 est prefixe ("series-81189") : seul tvdb_id est exploitable.

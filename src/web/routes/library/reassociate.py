@@ -24,7 +24,7 @@ from ....infrastructure.persistence.models import (
 )
 from ...deps import templates
 from ..quality import _remove_from_cache as _remove_from_quality_cache
-from ..validation import ExternalIdType, no_result_text
+from ..validation import ExternalIdType, lookup_external_id
 from .helpers import (
     _duration_indicator,
     _find_movie_file,
@@ -427,16 +427,14 @@ async def movie_reassociate_search_by_id(
     container = request.app.state.container
     validation_service = container.validation_service()
 
-    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
-    if id_type == "imdb" and id_value.isdigit():
-        id_value = f"tt{id_value}"
-
-    details = await validation_service.search_by_external_id(id_type, id_value)
+    details, problem = await lookup_external_id(validation_service, id_type, id_value)
+    if details is not None and (details.is_tv or id_type == "tvdb"):
+        details, problem = None, "Cet ID désigne une série, pas un film."
 
     if details is None:
         return HTMLResponse(
             '<p class="reassociate-empty">'
-            f"{no_result_text(id_type, id_value)}</p>"
+            f"{problem}</p>"
         )
 
     # Récupérer la durée locale et le tmdb_id actuel
@@ -721,18 +719,14 @@ async def series_reassociate_search_by_id(
     container = request.app.state.container
     validation_service = container.validation_service()
 
-    # Normaliser l'ID IMDB : ajouter le préfixe 'tt' si absent
-    if id_type == "imdb" and id_value.isdigit():
-        id_value = f"tt{id_value}"
-
-    details = await validation_service.search_by_external_id(
-        id_type, id_value, is_series=True
+    details, problem = await lookup_external_id(
+        validation_service, id_type, id_value, is_series=True
     )
 
     if details is None:
         return HTMLResponse(
             '<p class="reassociate-empty">'
-            f"{no_result_text(id_type, id_value)}</p>"
+            f"{problem}</p>"
         )
 
     # Récupérer le tmdb_id actuel et les stats locales

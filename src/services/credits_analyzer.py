@@ -25,7 +25,7 @@ from rapidfuzz import fuzz
 from src.core.ports.api_clients import SearchResult
 from src.services.matcher import MatcherService, calculate_series_score
 from src.utils.constants import VIDEO_EXTENSIONS
-from src.utils.helpers import normalize_accents
+from src.utils.helpers import filename_title, normalize_accents
 
 # Règle de décision : noms propres au candidat, et avance sur chaque rival.
 MIN_EXCLUSIVE_NAMES = 2
@@ -590,9 +590,9 @@ def _episode_key(filename: str) -> Optional[tuple]:
     match = _SEASON_RE.search(filename)
     if not match:
         return None
-    info = guessit(filename)
-    title = str(info.get("title", "")).lower().strip()
-    return (title, info.get("year"), int(match.group(1))) if title else None
+    title = filename_title(filename).lower().strip()
+    year = guessit(filename).get("year")
+    return (title, year, int(match.group(1))) if title else None
 
 
 def sibling_episodes(path: Path) -> list[Path]:
@@ -662,7 +662,7 @@ async def verify_by_credits(
     candidates = await asyncio.gather(*(_load_candidate(r, fetch_names) for r in best))
 
     lines: list[str] = []
-    title = str(guessit(path.name).get("title", ""))
+    title = filename_title(path.name)
 
     def judge() -> CreditsVerdict:
         if is_series:
