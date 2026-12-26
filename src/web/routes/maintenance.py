@@ -995,13 +995,8 @@ async def run_cleanup_fix_sse(request: Request):
 async def maintenance_restore_trash(request: Request, trash_id: int):
     """Restaure un element depuis la corbeille (redirige vers maintenance)."""
     from ...infrastructure.persistence.database import get_session
-    from ...infrastructure.persistence.models import (
-        EpisodeModel,
-        MovieModel,
-        SeriesModel,
-        TrashModel,
-    )
-    from ...web.routes.library.trash import _apply_metadata
+    from ...infrastructure.persistence.models import TrashModel
+    from ...services.trash_service import restore_trash_item
 
     if not is_master_request(request):
         return HTMLResponse(
@@ -1018,37 +1013,7 @@ async def maintenance_restore_trash(request: Request, trash_id: int):
                 status_code=404,
             )
 
-        meta = trash.entity_metadata
-
-        if trash.entity_type == "movie":
-            movie = MovieModel()
-            _apply_metadata(movie, meta, exclude={"id"})
-            session.add(movie)
-
-        elif trash.entity_type == "series":
-            series = SeriesModel()
-            _apply_metadata(series, meta, exclude={"id"})
-            session.add(series)
-            session.flush()
-            new_series_id = series.id
-
-            episode_trash_items = session.exec(
-                select(TrashModel).where(TrashModel.entity_type == "episode")
-            ).all()
-
-            for ep_trash in episode_trash_items:
-                ep_meta = ep_trash.entity_metadata
-                if ep_meta.get("_series_trash_id") == trash.id:
-                    episode = EpisodeModel()
-                    _apply_metadata(
-                        episode, ep_meta, exclude={"id", "_series_trash_id"}
-                    )
-                    episode.series_id = new_series_id
-                    session.add(episode)
-                    session.delete(ep_trash)
-
-        session.delete(trash)
-        session.commit()
+        restore_trash_item(session, trash)
     finally:
         session.close()
 
@@ -1060,7 +1025,7 @@ async def maintenance_restore_trash(request: Request, trash_id: int):
 async def maintenance_empty_trash(request: Request):
     """Vide definitivement la corbeille depuis la page maintenance."""
     from ...infrastructure.persistence.database import get_session
-    from ...infrastructure.persistence.models import TrashModel
+    from ...services.trash_service import empty_trash_items
 
     if not is_master_request(request):
         return HTMLResponse(
@@ -1073,20 +1038,7 @@ async def maintenance_empty_trash(request: Request):
 
     session = next(get_session())
     try:
-        all_trash = session.exec(select(TrashModel)).all()
-        deleted_files = 0
-
-        for trash in all_trash:
-            meta = trash.entity_metadata
-            file_path = meta.get("file_path")
-            if file_path:
-                path = Path(file_path)
-                if path.exists():
-                    file_system.delete(path)
-                    deleted_files += 1
-            session.delete(trash)
-
-        session.commit()
+        deleted_files = empty_trash_items(session, file_system)
     finally:
         session.close()
 
