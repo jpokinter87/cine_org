@@ -457,8 +457,15 @@ autres épisodes du lot.
 
 #### Vérification par le générique
 
-Quand plusieurs candidats portent le même titre, le générique dit lequel est le bon. Dans la
-validation manuelle du terminal (`uv run cineorg validate manual`), l'option `a` le lit et
+Quand plusieurs candidats portent le même titre, le générique dit lequel est le bon.
+
+**Dans l'écran Import**, le bouton « Vérifier par le générique » d'un fichier à arbitrer lance la
+lecture. Le candidat désigné passe en tête avec un badge (« Générique : © 1978 ») et les preuves
+s'affichent au-dessus ; « Choisir » reste à cliquer. Un autre fichier peut être arbitré pendant la
+lecture. Une seule lecture à la fois, jamais pendant un scan, un rangement ou une fusion. Le
+résultat est gardé jusqu'au redémarrage du serveur.
+
+**Dans le terminal** (`uv run cineorg validate manual`), l'option `a` lit le générique et
 recommande le candidat qu'il désigne, par l'année du copyright ou par le casting :
 
 ```
@@ -2117,9 +2124,9 @@ git push --follow-tags  # publie le commit de version et le tag
 Elle a plus de fichiers que TVDB n'a d'épisodes. Voir « Cas particuliers » dans l'écran Import
 et [Épisode livré en plusieurs parties](#épisode-livré-en-plusieurs-parties--fusion-et-renumérotation).
 
-### « Vérification indisponible » avec l'option `a`
+### « Vérification indisponible » ou bouton « Vérifier par le générique » grisé
 
-Un outil manque pour lire le générique ; le message indique lequel. Tout installer :
+Un outil manque pour lire le générique ; le message ou l'infobulle indique lequel. Tout installer :
 `sudo apt install ffmpeg tesseract-ocr tesseract-ocr-fra`.
 
 ### Warning "Ignoring unsupported Python request"

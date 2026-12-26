@@ -86,9 +86,17 @@ async def validation_list():
     return RedirectResponse(url="/import", status_code=303)
 
 
-async def build_detail_context(container, pending, page: int = 1) -> dict:
-    """Contexte d'affichage d'un fichier à arbitrer : infos et candidats enrichis."""
+async def build_detail_context(
+    container, pending, page: int = 1, first: Optional[SearchResult] = None
+) -> dict:
+    """
+    Contexte d'affichage d'un fichier à arbitrer : infos et candidats enrichis.
+
+    ``first`` désigne un candidat à placer en tête (recommandé par le générique).
+    """
     candidates = parse_candidates(pending.candidates)
+    if first is not None:
+        candidates.sort(key=lambda c: (c.source, c.id) != (first.source, first.id))
     filename = pending.video_file.filename if pending.video_file else "Inconnu"
     is_series = _is_series(candidates, filename)
 

@@ -13,6 +13,13 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                 Visionner
             </button>
+            {% if enriched_candidates %}
+            <button type="button" class="action-btn-play" hx-post="/import/item/{{ pending.id }}/credits" hx-target="#import-main" hx-swap="innerHTML"
+                    {% if credits_missing %}disabled title="Indisponible : {{ credits_missing }}"{% elif credits_running %}disabled{% else %}title="Cherche dans le générique l'année et les noms du casting. Rien n'est validé."{% endif %}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                Vérifier par le générique
+            </button>
+            {% endif %}
             <button type="button" class="action-btn-reject"
                     hx-post="/import/item/{{ pending.id }}/ignore" hx-target="#import-main" hx-swap="innerHTML"
                     data-confirm-title="Ignorer ce fichier ?" data-confirm-ok="Ignorer"
@@ -23,6 +30,8 @@
         </div>
         {% if enriched_candidates %}<p class="import-muted">Raccourcis : touche 1, 2… pour choisir le candidat correspondant.</p>{% endif %}
     </div>
+
+    {% include "import/_credits.html" %}
 
     <section class="candidates-grid import-candidates">
         {% for item in enriched_candidates %}

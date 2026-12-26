@@ -1,0 +1,28 @@
+{# Vérification par le générique : lecture en cours, ou résultat avec ses preuves. #}
+{% if credits_running %}
+<div class="import-credits" role="status"
+     hx-get="/import/item/{{ pending.id }}/credits" hx-trigger="every 1s" hx-target="#import-main" hx-swap="innerHTML">
+    <div class="spinner"></div>
+    <p class="import-credits-title">Lecture du générique…</p>
+    <p class="import-muted">Quelques secondes le plus souvent, 90 au plus par fichier. Tu peux arbitrer un autre fichier en attendant.</p>
+</div>
+{% elif credits %}
+{% set best = credits.recommended %}
+<div class="import-credits{% if best %} import-credits-found{% endif %}" role="status">
+    {% if best %}
+    <p class="import-credits-title">Le générique désigne {{ best.candidate.result.title }}{% if best.candidate.result.year %} ({{ best.candidate.result.year }}){% endif %}</p>
+    {% else %}
+    <p class="import-credits-title">Le générique ne permet pas de conclure</p>
+    <p>Motif : {{ credits.reason }}.</p>
+    {% endif %}
+    {% if credits.year %}<p>Copyright le plus récent : {{ credits.year }}</p>{% endif %}
+    {% for e in credits.evidences if e.found %}
+    <p>{{ e.candidate.result.title }}{% if e.candidate.result.year %} ({{ e.candidate.result.year }}){% endif %} : {{ e.found | length }} nom{{ 's' if e.found | length > 1 }} sur {{ e.candidate.names | length }} ({{ e.found | join(', ') }})</p>
+    {% endfor %}
+    {% if not credits.by_year %}
+    {% for c in credits.without_cast %}
+    <p class="import-muted">{{ c.result.title }}{% if c.result.year %} ({{ c.result.year }}){% endif %} : casting indisponible, non comparé</p>
+    {% endfor %}
+    {% endif %}
+</div>
+{% endif %}
