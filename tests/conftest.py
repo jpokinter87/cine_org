@@ -4,8 +4,13 @@ Fixtures pytest partagees pour les tests CineOrg.
 Ce module contient les fixtures communes utilisees dans les tests:
 - Mocks des interfaces (IFileSystem, IFilenameParser)
 - Settings de test avec chemins temporaires
+
+Il isole aussi la base par défaut : sans cela, un test qui n'injecte pas la sienne
+écrirait dans le cineorg.db de l'utilisateur.
 """
 
+import os
+import tempfile
 from pathlib import Path
 from typing import Iterator, Optional
 from unittest.mock import MagicMock
@@ -14,6 +19,11 @@ import pytest
 
 # Configure pytest-asyncio mode
 pytest_plugins = ("pytest_asyncio",)
+
+# Avant tout import de src : l'environnement prime sur le .env et la valeur par défaut.
+# Le dossier est supprimé à la fin de la session.
+_DATABASE_DIR = tempfile.TemporaryDirectory(prefix="cineorg-tests-")
+os.environ["CINEORG_DATABASE_URL"] = f"sqlite:///{_DATABASE_DIR.name}/cineorg.db"
 
 from src.config import Settings
 from src.core.ports.file_system import IFileSystem
