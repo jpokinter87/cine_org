@@ -111,7 +111,7 @@ Test fixtures in `tests/fixtures/`: sample files, mocked API responses, pre-fill
 
 ## Configuration
 
-Config file: `config/config.json`
-- `paths`: downloads, storage, video, manual, trash directories
-- `api`: TMDB and TVDB API keys
-- `processing`: min_file_size_mb (100), max_files_per_subdir (50), match_score_threshold (85)
+Configuration via variables d'environnement `CINEORG_*` ou fichier `.env` (`src/config.py`, `pydantic-settings`), éditable depuis `/config` (machine maître) :
+- Chemins : `downloads_dir`, `storage_dir`, `video_dir`, `sandbox_dir`, `jellyfin_dir`, `jellyfin_partage_dir`, `imdb_cache_path`
+- APIs & intégrations : `tmdb_api_key`, `tvdb_api_key`, `jellyfin_url`, `jellyfin_api_key`, `deluge_*`
+- Traitement : `min_file_size_mb` (100), `max_files_per_subdir` (50), `match_score_threshold` (85), `hardlink_retention_days` (90)
