@@ -165,15 +165,22 @@ class ValidationService:
             if not pending.id:
                 continue
             candidates = self._parse_candidates(pending.candidates)
-            if not candidates or candidates[0].score < HIGH_CONFIDENCE_THRESHOLD:
+            if not candidates:
                 continue
+            # Fichier deja valide : la fiche retenue fait foi, quel que soit son score
+            best = next(
+                (c for c in candidates if c.id == pending.selected_candidate_id), None
+            )
+            if best is None:
+                best = candidates[0]
+                if best.score < HIGH_CONFIDENCE_THRESHOLD:
+                    continue
             filename = pending.video_file.filename if pending.video_file else ""
             if not filename:
                 continue
             title = filename_title(filename).lower().strip()
             if not title:
                 continue
-            best = candidates[0]
             groups.setdefault(title, []).append((pending.id, (best.id, best.source)))
 
         ambiguous: set[str] = set()

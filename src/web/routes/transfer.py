@@ -13,7 +13,7 @@ import os
 import re
 import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -22,6 +22,7 @@ from starlette.responses import StreamingResponse
 from loguru import logger
 
 from src.services.transferer import ConflictType
+from src.utils.helpers import parse_candidates
 
 
 router = APIRouter(prefix="/transfer")
@@ -30,6 +31,9 @@ router = APIRouter(prefix="/transfer")
 # ═══════════════════════════════════════
 # Structures de données
 # ═══════════════════════════════════════
+
+# Réponses possibles à un doublon ou à un conflit de rangement
+DuplicateChoice = Literal["keep_old", "keep_old_trash", "keep_new", "keep_both", "skip"]
 
 
 class BatchPrepareProgress:
@@ -1611,12 +1615,25 @@ def send_back_pending(app_state, validation_service, pending) -> set[str]:
     Returns:
         Les identifiants renvoyés en arbitrage.
     """
-    candidate_id = pending.selected_candidate_id
+
+    def _selected_ref(entry) -> tuple:
+        """(source, id) retenus : TMDB et TVDB ont des numéros en commun."""
+        selected = next(
+            (
+                c
+                for c in parse_candidates(entry.candidates)
+                if c.id == entry.selected_candidate_id
+            ),
+            None,
+        )
+        return (selected.source if selected else None, entry.selected_candidate_id)
+
+    candidate = _selected_ref(pending)
     validation_service.reset_to_pending(pending)
     sent_back_ids = {pending.id}
-    if candidate_id:
+    if candidate[1]:
         for other in validation_service.list_validated():
-            if other.id != pending.id and other.selected_candidate_id == candidate_id:
+            if other.id != pending.id and _selected_ref(other) == candidate:
                 validation_service.reset_to_pending(other)
                 sent_back_ids.add(other.id)
     _drop_from_batch(app_state, sent_back_ids)
@@ -1642,7 +1659,7 @@ def resolve_duplicate_in_batch(
 @router.post("/resolve-conflict", response_class=HTMLResponse)
 async def resolve_conflict(
     request: Request,
-    choice: str = Form(...),
+    choice: DuplicateChoice = Form(...),
 ):
     """Résout un conflit en attente."""
     progress = getattr(request.app.state, "transfer_progress", None)

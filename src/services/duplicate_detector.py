@@ -22,6 +22,7 @@ from src.services.quality_scorer import (
 )
 from src.services.transferer import ExistingFileInfo
 from src.utils.constants import VIDEO_EXTENSIONS
+from src.utils.helpers import resolve_episode_end
 
 
 @dataclass
@@ -61,6 +62,8 @@ def _normalize_title(title: str) -> str:
     normalized = unicodedata.normalize("NFD", title.lower())
     # Retirer les diacritiques
     normalized = "".join(c for c in normalized if unicodedata.category(c) != "Mn")
+    # Retirer l'article élidé (« L'Avare »), sinon collé au mot suivant
+    normalized = re.sub(r"^l['’]\s*", "", normalized)
     # Retirer la ponctuation
     normalized = re.sub(r"[^\w\s]", "", normalized)
     # Retirer les articles en début
@@ -572,9 +575,17 @@ class DuplicateDetector:
         try:
             for item in series_dir.rglob("*"):
                 if item.is_file() and item.suffix.lower() in VIDEO_EXTENSIONS:
-                    m = re.search(r"S(\d+)E(\d+)", item.name, re.IGNORECASE)
+                    m = re.search(
+                        r"S(\d+)E(\d+)(?:-?E(\d+))*", item.name, re.IGNORECASE
+                    )
                     if m:
-                        episodes.add(f"S{int(m.group(1)):02d}E{int(m.group(2)):02d}")
+                        season, first = int(m.group(1)), int(m.group(2))
+                        end = int(m.group(3)) if m.group(3) else None
+                        last = resolve_episode_end(first, end) or first
+                        episodes.update(
+                            f"S{season:02d}E{number:02d}"
+                            for number in range(first, last + 1)
+                        )
         except PermissionError:
             pass
         return episodes

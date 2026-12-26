@@ -221,10 +221,12 @@ async def _run_web_workflow(
 
         # Fichiers d'un même titre dont l'auto-validation éclaterait la série
         # sur deux fiches homonymes : laissés en validation manuelle.
-        ambiguous_ids = validation_service.collect_ambiguous_ids(pending_list)
+        ambiguous_ids = validation_service.collect_ambiguous_ids(
+            pending_list + validation_service.list_validated()
+        )
         if ambiguous_ids:
             logger.info(
-                "Séries homonymes détectées : %d fichier(s) laissé(s) en validation manuelle",
+                "Séries homonymes détectées : %d fichier(s) concerné(s)",
                 len(ambiguous_ids),
             )
 
@@ -329,12 +331,17 @@ def _split_queue(existing: list, scan_results: list, prune: bool) -> tuple[list,
     Returns:
         (entrées conservées, résultats de scan nouveaux à analyser)
     """
-    scanned = {str(r.video_file.path) for r in scan_results}
-    kept = [
-        p
-        for p in existing
-        if p.video_file and (not prune or str(p.video_file.path) in scanned)
-    ]
+    scanned = {str(r.video_file.path): r.video_file.size_bytes for r in scan_results}
+
+    def _unchanged(pending) -> bool:
+        path = str(pending.video_file.path)
+        if path not in scanned:
+            return False
+        # Autre taille au même chemin : fichier remplacé, à réanalyser
+        known, found = pending.video_file.size_bytes, scanned[path]
+        return not known or not found or known == found
+
+    kept = [p for p in existing if p.video_file and (not prune or _unchanged(p))]
     kept_paths = {str(p.video_file.path) for p in kept}
     new_results = [r for r in scan_results if str(r.video_file.path) not in kept_paths]
     return kept, new_results
@@ -356,7 +363,9 @@ def _prune_queue(session, kept: list) -> int:
     session.exec(
         delete(PendingValidationModel).where(PendingValidationModel.id.not_in(kept_ids))
     )
-    session.exec(delete(VideoFileModel).where(VideoFileModel.id.not_in(kept_vf_ids)))
+    # Seulement les fichiers des entrées retirées : la table sert aussi à l'import
+    stale_vf_ids = {p.video_file_id for p in stale} - set(kept_vf_ids)
+    session.exec(delete(VideoFileModel).where(VideoFileModel.id.in_(stale_vf_ids)))
     session.commit()
     return len(stale)
 

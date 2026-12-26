@@ -22,6 +22,7 @@ from .transfer import (
     TransferProgress,
     busy_message,
     _format_size,
+    DuplicateChoice,
     _run_web_transfer,
     duplicate_info_for,
     ensure_batch_fresh,
@@ -336,7 +337,7 @@ async def import_duplicate(
     request: Request,
     title: str = Form(...),
     year: str = Form(""),
-    choice: str = Form(...),
+    choice: DuplicateChoice = Form(...),
 ):
     """Tranche un doublon (cascade série : même titre + année) ; il devient prêt."""
     busy = busy_message(request.app.state)
