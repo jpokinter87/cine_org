@@ -11,7 +11,7 @@ import asyncio
 import re
 import shutil
 import subprocess
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
@@ -49,17 +49,55 @@ _STRONG_SHARE = 0.5
 
 # Zones lues : (de, à, intervalle entre deux images), en secondes depuis le bord.
 # « before_end » couvre les longs génériques de films, où le casting défile bien
-# avant les dernières minutes.
+# avant les dernières minutes. « before_dubbing » se compte depuis le premier
+# carton de doublage. « opening » n'est qu'une sonde : voir ``_opening_sequences``.
 _ZONES = {
     "last_minute": (2, 62, 5),
     "end": (62, 300, 6),
+    "before_dubbing": (1, 90, 2),
     "before_end": (300, 720, 8),
-    "start": (5, 300, 6),
+    "opening": (4, 720, 8),
 }
-_MOVIE_ZONES = ("last_minute", "end", "before_end", "start")
-_SERIES_ZONES = ("last_minute", "end", "start")
-_MAX_FFMPEG = 4
-_MAX_TESSERACT = 8
+_MOVIE_ZONES = ("last_minute", "opening", "end", "before_dubbing", "before_end")
+_SERIES_ZONES = ("last_minute", "opening", "end", "before_dubbing")
+_MAX_FFMPEG = 8
+_MAX_TESSERACT = 16
+
+# Image rendue lisible par Tesseract. Au début, les noms s'affichent sur l'image du
+# film : on n'en garde que ce qui est plus clair que son entourage.
+_SCALE = "scale='min(1920,iw)':-2,format=gray"
+_TITLE_CARD = (
+    f"{_SCALE},split[a][b];[b]boxblur=20:2[c];"
+    "[a][c]blend=all_expr='clip((A-B)*4,0,255)',negate"
+)
+
+# Mentions qui signalent un générique de début (texte normalisé).
+_OPENING_RE = re.compile(
+    r"\b(?:(?:directed|written|produced|created|edited|music|casting|story"
+    r"|teleplay|screenplay) by|based on|starring"
+    r"|(?:executive|co) producers?|production designer|director of photography"
+    r"|un film de|(?:realise|ecrit|cree|produit) par|realisation|scenario|musique"
+    r"|producteurs?|directeur de la photographie)\b"
+)
+# Lecture fine autour d'une mention, en secondes : les vedettes la précèdent.
+_OPENING_BEFORE = 64
+_OPENING_AFTER = 24
+_OPENING_MAX_FRAMES = 240
+# Décoder une séquence d'un trait coûte bien moins que d'y sauter image par image.
+_SEQUENCE_LENGTH = 20
+_PNG = b"\x89PNG\r\n\x1a\n"
+
+# Titres des cartons de doublage (texte normalisé), ajoutés après le vrai générique.
+_DUBBING_RE = re.compile(
+    r"\b(?:deutsche fassung|synchronstudio"
+    r"|version francaise|studio de doublage|voix additionnelles"
+    r"|version en (?:espanol|castellano)|estudio de doblaje|voces adicionales"
+    r"|versione italiana|direzione del doppiaggio|voci aggiuntive"
+    r"|versao brasileira|dublagem|vozes adicionais"
+    r"|turkce versiyonu|seslendirenler|wersja polska)\b"
+)
+# Écart maximal entre deux cartons reconnus : les langues non latines sont illisibles.
+_DUBBING_GAP = 45
 _FILE_TIMEOUT = 90.0
 _LANGUAGES = ("fra", "eng")
 
@@ -153,13 +191,18 @@ def find_names(names: Iterable[str], lines: Iterable[str]) -> tuple[str, ...]:
 
     Seuls les noms d'au moins deux mots et six caractères sont cherchés.
     """
-    texts = {_normalize(line) for line in lines}
+    texts = [text for text in map(_normalize, lines) if text]
+    # Prénom et nom sur deux lignes : elles doivent former le nom à elles seules
+    pairs = {f"{first} {second}" for first, second in zip(texts, texts[1:])}
+    texts = set(texts)
     found = []
     for name in names:
         wanted = _normalize(name)
         if len(wanted) < _MIN_NAME_LENGTH or " " not in wanted:
             continue
-        if any(_in_line(wanted, text) for text in texts):
+        if any(_in_line(wanted, text) for text in texts) or any(
+            fuzz.ratio(wanted, pair) >= _MIN_SIMILARITY for pair in pairs
+        ):
             found.append(name)
     return tuple(found)
 
@@ -293,6 +336,47 @@ def decide_movie(
     return verdict
 
 
+def dubbing_start(frames: Mapping[int, Sequence[str]]) -> Optional[int]:
+    """
+    Début des crédits de doublage, en secondes avant la fin (None si absents).
+
+    Remonte de carton en carton depuis la fin, en passant ceux qui sont illisibles.
+
+    Args:
+        frames: Lignes lues, par distance à la fin de la vidéo en secondes
+    """
+    start = None
+    for offset in sorted(frames):
+        if offset - (start or 0) > _DUBBING_GAP:
+            break
+        if any(_DUBBING_RE.search(_normalize(line)) for line in frames[offset]):
+            start = offset
+    return start
+
+
+def _opening_sequences(
+    frames: Mapping[int, Sequence[str]], limit: float
+) -> list[tuple[int, int]]:
+    """
+    Séquences (début, durée) à lire autour des mentions trouvées par la sonde.
+
+    Vide si la vidéo n'a pas de générique de début : seule la fin compte alors.
+    """
+    seconds: set[int] = set()
+    for time, lines in frames.items():
+        if any(_OPENING_RE.search(_normalize(line)) for line in lines):
+            seconds.update(range(time - _OPENING_BEFORE, time + _OPENING_AFTER))
+    wanted = sorted(t for t in seconds if 0 <= t < limit)[:_OPENING_MAX_FRAMES]
+    sequences: list[tuple[int, int]] = []
+    for time in wanted:
+        first, length = sequences[-1] if sequences else (time, 0)
+        if time == first + length and 0 < length < _SEQUENCE_LENGTH:
+            sequences[-1] = (first, length + 1)
+        else:
+            sequences.append((time, 1))
+    return sequences
+
+
 def missing_prerequisites() -> str:
     """Ce qui manque pour lire un générique, avec la marche à suivre (vide si rien)."""
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
@@ -340,14 +424,26 @@ class CreditsReader:
     def __init__(self) -> None:
         self._ffmpeg = asyncio.Semaphore(_MAX_FFMPEG)
         self._tesseract = asyncio.Semaphore(_MAX_TESSERACT)
+        # Lignes lues à la fin de chaque vidéo, par distance à la fin
+        self._ends: dict[Path, dict[int, list[str]]] = {}
 
     async def read(self, path: Path, zone: str, lines: list[str]) -> None:
         """
         Ajoute à ``lines`` le texte de la zone, au fil de la lecture.
 
+        « before_dubbing » se lit après « last_minute » et « end », qui repèrent les
+        crédits de doublage ; sans doublage, rien n'est lu. « opening » sonde le début
+        puis ne lit finement que l'endroit du générique, s'il y en a un.
+
         La vidéo n'est que lue ; les images passent en mémoire, sans fichier
         temporaire. En cas d'interruption, les lignes déjà lues restent acquises.
         """
+        shift = 0
+        if zone == "before_dubbing":
+            shift = dubbing_start(self._ends.get(path, {})) or 0
+            if not shift:
+                return
+
         output = await _run(
             *("ffprobe", "-v", "error", "-show_entries", "format=duration"),
             *("-of", "csv=p=0", str(path)),
@@ -359,32 +455,74 @@ class CreditsReader:
             return
 
         offsets = range(*_ZONES[zone])
-        if zone == "start":
+        if zone == "opening":
             # Sans relire ce que la fin couvre déjà sur une vidéo courte
-            times = [float(o) for o in offsets if o < duration - _ZONES["end"][1]]
-        else:
-            times = [duration - o for o in offsets if duration - o > 0]
+            limit = duration - _ZONES["end"][1]
+            probe = {o: float(o) for o in offsets if o < limit}
+            frames = await self._read_frames(path, probe, lines, title_card=True)
+            async with asyncio.TaskGroup() as group:
+                for first, length in _opening_sequences(frames, limit):
+                    group.create_task(self._read_sequence(path, first, length, lines))
+            return
 
+        end = duration - shift
+        times = {o: end - o for o in offsets if end > o}
+        frames = await self._read_frames(path, times, lines)
+        if zone in ("last_minute", "end"):
+            self._ends.setdefault(path, {}).update(frames)
+
+    async def _read_frames(
+        self,
+        path: Path,
+        times: Mapping[int, float],
+        lines: list[str],
+        title_card: bool = False,
+    ) -> dict[int, list[str]]:
+        """Lit plusieurs images et rend les lignes de chacune, sous la même clé."""
         async with asyncio.TaskGroup() as group:
-            for time in times:
-                group.create_task(self._read_frame(path, time, lines))
+            tasks = {
+                key: group.create_task(self._read_frame(path, time, lines, title_card))
+                for key, time in times.items()
+            }
+        return {key: task.result() for key, task in tasks.items()}
 
-    async def _read_frame(self, path: Path, time: float, lines: list[str]) -> None:
+    async def _read_frame(
+        self, path: Path, time: float, lines: list[str], title_card: bool = False
+    ) -> list[str]:
+        """Lit une image, ajoute son texte à ``lines`` et le rend."""
         async with self._ffmpeg:
             image = await _run(
                 *("ffmpeg", "-v", "error", "-ss", f"{time:.2f}", "-i", str(path)),
-                *("-frames:v", "1", "-vf", "scale='min(1920,iw)':-2,format=gray"),
+                *("-frames:v", "1", "-vf", _TITLE_CARD if title_card else _SCALE),
                 *("-f", "image2pipe", "-c:v", "png", "-"),
             )
-        if not image:
-            return
+        return await self._read_image(image, lines) if image else []
+
+    async def _read_sequence(
+        self, path: Path, first: int, length: int, lines: list[str]
+    ) -> None:
+        """Lit une image par seconde sur une séquence du générique de début."""
+        async with self._ffmpeg:
+            output = await _run(
+                *("ffmpeg", "-v", "error", "-ss", str(first), "-t", str(length)),
+                *("-i", str(path), "-vf", f"fps=1,{_TITLE_CARD}"),
+                *("-f", "image2pipe", "-c:v", "png", "-"),
+            )
+        async with asyncio.TaskGroup() as group:
+            for image in output.split(_PNG)[1:]:
+                group.create_task(self._read_image(_PNG + image, lines))
+
+    async def _read_image(self, image: bytes, lines: list[str]) -> list[str]:
+        """Passe une image à Tesseract, ajoute son texte à ``lines`` et le rend."""
         async with self._tesseract:
             text = await _run(
                 *("env", "OMP_THREAD_LIMIT=1", "tesseract", "stdin", "stdout"),
                 *("-l", "+".join(_LANGUAGES), "--psm", "11"),
                 stdin=image,
             )
-        lines.extend(text.decode("utf-8", errors="replace").splitlines())
+        read = text.decode("utf-8", errors="replace").splitlines()
+        lines.extend(read)
+        return read
 
 
 def _episode_key(filename: str) -> Optional[tuple]:

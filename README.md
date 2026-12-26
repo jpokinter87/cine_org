@@ -484,10 +484,16 @@ celui du fichier, la lecture s'arrête là. Pour une série, l'année n'est pas 
 de l'épisode.
 
 **Sinon, le casting.** Un candidat est recommandé s'il a au moins **2 noms propres** (absents du casting des autres
-candidats) et **2 d'avance** sur chaque rival. Un nom de famille seul ne compte pas. La lecture
-se poursuit sur les 5 dernières minutes, puis remonte jusqu'à 12 minutes avant la fin (films) et
-passe aux 5 premières tant que la preuve n'est pas forte. Pour une série, elle peut se compléter
-avec deux autres épisodes de la même saison, dans le même dossier.
+candidats) et **2 d'avance** sur chaque rival. Un nom de famille seul ne compte pas. Tant que la
+preuve n'est pas forte, la lecture enchaîne :
+
+1. **Le générique de début.** Une sonde rapide parcourt les 12 premières minutes à la recherche de
+   mentions comme « Directed by » ou « Réalisé par ». Si elle en trouve, cet endroit est lu image par
+   image, chaque seconde ; sinon, la lecture passe directement à la fin.
+2. **Le générique de fin**, sur les 5 dernières minutes. Si des crédits de doublage le suivent
+   (« Version française », « Deutsche Fassung »…), la fin réelle, juste avant eux, est relue de près.
+3. **Pour un film**, jusqu'à 12 minutes avant la fin. **Pour une série**, deux autres épisodes de la
+   même saison, dans le même dossier.
 
 Sans conclusion, le motif est affiché et le choix reste manuel :
 

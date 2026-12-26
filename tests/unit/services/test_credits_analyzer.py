@@ -15,6 +15,7 @@ from src.services.credits_analyzer import (
     CreditsReader,
     copyright_years,
     decide,
+    dubbing_start,
     find_names,
     missing_prerequisites,
     sibling_episodes,
@@ -134,6 +135,140 @@ class TestFindNames:
     def test_rejects_weak_matches(self, name, line):
         assert find_names([name], [line]) == ()
 
+    def test_first_and_last_name_on_two_lines(self):
+        """Cas réel : le générique de « Dark Matter » (2024) coupe les noms."""
+        lines = ["JENNIFER", "", "CONNELLY"]
+        assert find_names(["Jennifer Connelly"], lines) == ("Jennifer Connelly",)
+
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            ["JENNIFER", "Costumes", "CONNELLY"],  # lignes non voisines
+            ["Jennifer Lopez", "Connelly Smith"],  # deux autres personnes
+        ],
+    )
+    def test_two_lines_must_hold_the_whole_name(self, lines):
+        assert find_names(["Jennifer Connelly"], lines) == ()
+
+
+class TestDubbing:
+    """Repérage des crédits de doublage placés après le vrai générique."""
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Deutsche Fassung",
+            "Version française",
+            "Versiôn en castellano",
+            "Version en espanol",
+            "Versione Italiana",
+            "Versäo Brasileira",
+            "Türkçe Versiyonu",
+        ],
+    )
+    def test_recognises_dubbing_cards(self, line):
+        assert dubbing_start({10: [line], 20: ["Key Grip"]}) == 10
+
+    @pytest.mark.parametrize("line", ["Dubbing Mixer", "Voice Casting", "Version 2"])
+    def test_ordinary_credits_are_not_dubbing(self, line):
+        assert dubbing_start({10: [line]}) is None
+
+    def test_goes_back_over_unreadable_cards(self):
+        """Les cartons japonais, illisibles, ne coupent pas la remontée."""
+        frames = {
+            **{4: ["Türkçe Versiyonu"], 28: ["AAS a he"], 34: []},
+            **{46: ["Versione Italiana"], 100: ["Key Grip"], 94: []},
+            **{64: ["Version française"], 160: ["JOE LEONARD"]},
+        }
+        assert dubbing_start(frames) == 64
+
+    def test_dubbing_mentioned_far_from_the_end_is_ignored(self):
+        assert dubbing_start({5: ["Key Grip"], 200: ["Version française"]}) is None
+
+    @pytest.mark.asyncio
+    async def test_reads_the_real_end_before_dubbing(self, monkeypatch):
+        """Une fois le doublage repéré, la zone lue précède son premier carton."""
+        reader, times = CreditsReader(), []
+
+        async def duration(*command, **kwargs):
+            return b"3300"
+
+        async def frame(path, time, lines, title_card=False):
+            times.append(time)
+            return ["Version française"] if time >= 3200 else ["Key Grip"]
+
+        monkeypatch.setattr(ca, "_run", duration)
+        monkeypatch.setattr(reader, "_read_frame", frame)
+        path = Path("f.mkv")
+        await reader.read(path, "last_minute", [])
+        await reader.read(path, "end", [])
+        times.clear()
+        await reader.read(path, "before_dubbing", [])
+        assert times and 3190 < max(times) < 3205
+        assert min(times) > 3100
+
+        times.clear()
+        await reader.read(Path("autre.mkv"), "before_dubbing", [])
+        assert times == []
+
+
+class TestOpening:
+    """Sonde du début : le générique n'est lu finement que là où il se trouve."""
+
+    @staticmethod
+    async def _times(monkeypatch, card, start, stop, duration=b"3300"):
+        """Instants sondés, puis séquences lues, si ``card`` est à l'écran."""
+        reader, times, sequences = CreditsReader(), [], []
+
+        async def run(*command, **kwargs):
+            return duration
+
+        async def frame(path, time, lines, title_card=False):
+            assert title_card
+            times.append(time)
+            return [card] if start <= time <= stop else ["ie Se"]
+
+        async def sequence(path, first, length, lines):
+            sequences.append((first, length))
+
+        monkeypatch.setattr(ca, "_run", run)
+        monkeypatch.setattr(reader, "_read_frame", frame)
+        monkeypatch.setattr(reader, "_read_sequence", sequence)
+        await reader.read(Path("f.mkv"), "opening", [])
+        return times, [s for first, n in sequences for s in range(first, first + n)]
+
+    @pytest.mark.asyncio
+    async def test_opening_credits_are_read_every_second(self, monkeypatch):
+        """Cas réel : prologue de six minutes, vedettes avant les producteurs."""
+        _, read = await self._times(monkeypatch, "EXECUTIVE PRODUCER", 400, 430)
+        assert set(range(360, 430)) <= set(read)
+        assert len(read) == len(set(read))
+
+    @pytest.mark.asyncio
+    async def test_no_opening_credits_costs_only_the_probe(self, monkeypatch):
+        times, read = await self._times(monkeypatch, "", 0, 0)
+        assert 0 < len(times) <= 90
+        assert read == []
+
+    @pytest.mark.asyncio
+    async def test_short_video_does_not_reread_the_end(self, monkeypatch):
+        times, read = await self._times(monkeypatch, "Directed by", 0, 900, b"900")
+        assert max(times) < 600
+        assert read and max(read) < 600
+
+    @pytest.mark.asyncio
+    async def test_every_image_of_a_sequence_is_read(self, monkeypatch):
+        """ffmpeg rend les images d'une séquence bout à bout, en une seule fois."""
+        images = [ca._PNG + b"JENNIFER\nCONNELLY", ca._PNG + b"JOEL EDGERTON"]
+
+        async def run(*command, stdin=None):
+            return stdin.removeprefix(ca._PNG) if stdin else b"".join(images)
+
+        monkeypatch.setattr(ca, "_run", run)
+        lines = []
+        await CreditsReader()._read_sequence(Path("f.mkv"), 10, 2, lines)
+        assert sorted(lines) == ["CONNELLY", "JENNIFER", "JOEL EDGERTON"]
+
 
 class FakeReader:
     """Lecteur simulé : texte par (nom de fichier, zone)."""
@@ -162,17 +297,17 @@ class TestVerify:
     """Enchaînement des zones et des épisodes."""
 
     @pytest.mark.asyncio
-    async def test_start_not_read_when_end_is_enough(self, tmp_path):
-        reader = FakeReader({("f.mkv", "end"): A})
+    async def test_end_not_read_when_opening_is_enough(self, tmp_path):
+        reader = FakeReader({("f.mkv", "opening"): A})
         verdict = await verify_by_credits(
             tmp_path / "f.mkv", RESULTS, _names, reader=reader
         )
         assert verdict.recommended.candidate.result.id == "a"
-        assert reader.calls == [("f.mkv", "last_minute"), ("f.mkv", "end")]
+        assert reader.calls == [("f.mkv", "last_minute"), ("f.mkv", "opening")]
 
     @pytest.mark.asyncio
-    async def test_start_completes_end(self, tmp_path):
-        reader = FakeReader({("f.mkv", "end"): A[:1], ("f.mkv", "start"): A[1:2]})
+    async def test_end_completes_opening(self, tmp_path):
+        reader = FakeReader({("f.mkv", "opening"): A[:1], ("f.mkv", "end"): A[1:2]})
         verdict = await verify_by_credits(
             tmp_path / "f.mkv", RESULTS, _names, reader=reader
         )
@@ -224,14 +359,14 @@ class TestVerify:
         class Slow(FakeReader):
             async def read(self, path, zone, lines):
                 await super().read(path, zone, lines)
-                if zone not in ("last_minute", "end"):
+                if zone not in ("last_minute", "opening"):
                     await asyncio.sleep(10)
 
         verdict = await verify_by_credits(
             tmp_path / "f.mkv",
             RESULTS,
             names,
-            reader=Slow({("f.mkv", "end"): KONG_2005[:3]}),
+            reader=Slow({("f.mkv", "opening"): KONG_2005[:3]}),
             timeout=0.1,
         )
         assert verdict.recommended is None
