@@ -1,8 +1,9 @@
 """
 Vérification des candidats par le générique.
 
-Lit le texte du générique (ffmpeg + Tesseract), y cherche les noms du casting
-de chaque candidat et recommande celui que le générique désigne sans ambiguïté.
+Lit le texte du générique (ffmpeg + Tesseract), y cherche l'année du copyright
+(films) puis les noms du casting de chaque candidat, et recommande celui que le
+générique désigne sans ambiguïté.
 Le service ne valide rien : il fournit une recommandation et ses preuves.
 """
 
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
@@ -20,6 +22,7 @@ from loguru import logger
 from rapidfuzz import fuzz
 
 from src.core.ports.api_clients import SearchResult
+from src.services.matcher import MatcherService, calculate_series_score
 from src.utils.constants import VIDEO_EXTENSIONS
 from src.utils.helpers import normalize_accents
 
@@ -32,6 +35,14 @@ MAX_CANDIDATES = 10
 _MIN_NAME_LENGTH = 6
 _MIN_SIMILARITY = 88
 
+# Année du copyright : tolérance entre production et sortie.
+_YEAR_TOLERANCE = 1
+_FIRST_YEAR = 1900
+_COPYRIGHT_RE = re.compile(r"©|\(c\)|copyright", re.IGNORECASE)
+_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+_ROMAN_RE = re.compile(r"\bM[CDLXVIM]{2,}\b")
+_ROMAN_VALUES = {"M": 1000, "D": 500, "C": 100, "L": 50, "X": 10, "V": 5, "I": 1}
+
 # Preuve forte : assez de noms pour conclure sans lire les autres zones.
 _STRONG_MIN_NAMES = 4
 _STRONG_SHARE = 0.5
@@ -40,12 +51,13 @@ _STRONG_SHARE = 0.5
 # « before_end » couvre les longs génériques de films, où le casting défile bien
 # avant les dernières minutes.
 _ZONES = {
-    "end": (5, 300, 6),
+    "last_minute": (2, 62, 5),
+    "end": (62, 300, 6),
     "before_end": (300, 720, 8),
     "start": (5, 300, 6),
 }
-_MOVIE_ZONES = ("end", "before_end", "start")
-_SERIES_ZONES = ("end", "start")
+_MOVIE_ZONES = ("last_minute", "end", "before_end", "start")
+_SERIES_ZONES = ("last_minute", "end", "start")
 _MAX_FFMPEG = 4
 _MAX_TESSERACT = 8
 _FILE_TIMEOUT = 90.0
@@ -83,6 +95,8 @@ class CreditsVerdict:
     recommended: Optional[CandidateEvidence] = None
     reason: str = ""
     files_read: int = 0
+    year: Optional[int] = None  # année de copyright la plus récente (films)
+    by_year: bool = False  # l'année suffit à désigner le candidat
 
     @property
     def without_cast(self) -> list[CreditsCandidate]:
@@ -99,12 +113,15 @@ class CreditsVerdict:
         """
         if self.recommended is None:
             return False
+        if self.by_year:
+            return True
         expected = len(self.recommended.candidate.names) * _STRONG_SHARE
         return len(self.recommended.exclusive) >= max(_STRONG_MIN_NAMES, expected)
 
     def withhold(self, reason: str) -> None:
         """Retire la recommandation en gardant les preuves."""
         self.recommended = None
+        self.by_year = False
         self.reason = reason
 
 
@@ -199,6 +216,80 @@ def decide(
         verdict.reason = "un seul nom retrouvé, ce n'est pas assez pour conclure"
     else:
         verdict.reason = "les noms retrouvés sont communs à plusieurs candidats"
+    return verdict
+
+
+def _roman_to_int(text: str) -> int:
+    values = [_ROMAN_VALUES[c] for c in text]
+    return sum(
+        -value if value < following else value
+        for value, following in zip(values, [*values[1:], 0])
+    )
+
+
+def copyright_years(lines: Sequence[str]) -> list[int]:
+    """
+    Années lues à côté d'une mention de copyright (même ligne ou suivante).
+
+    Les années en chiffres romains sont comprises (« MCMLXXVIII »).
+    """
+    texts = [line for line in lines if line.strip()]
+    years = []
+    for text, following in zip(texts, [*texts[1:], ""]):
+        if not _COPYRIGHT_RE.search(text):
+            continue
+        near = f"{text} {following}"
+        years += [int(y) for y in _YEAR_RE.findall(near)]
+        years += [_roman_to_int(y) for y in _ROMAN_RE.findall(near)]
+    return [y for y in years if _FIRST_YEAR <= y <= date.today().year + 1]
+
+
+def _candidate_of_year(
+    candidates: Sequence[CreditsCandidate], year: int, title: str
+) -> Optional[CreditsCandidate]:
+    """
+    Seul candidat sorti cette année-là, à un an près.
+
+    None si l'année ne départage rien : candidat unique, plusieurs candidats
+    possibles, ou titre trop éloigné de celui du fichier.
+    """
+    if len(candidates) < 2:
+        return None
+    matching = [
+        c
+        for c in candidates
+        if c.result.year is None or abs(c.result.year - year) <= _YEAR_TOLERANCE
+    ]
+    if len(matching) != 1 or matching[0].result.year is None:
+        return None
+    result = matching[0].result
+    similarity = calculate_series_score(title, result.title, result.original_title)
+    return matching[0] if similarity >= MatcherService.MATCH_THRESHOLD else None
+
+
+def decide_movie(
+    candidates: Sequence[CreditsCandidate], lines: Sequence[str], title: str
+) -> CreditsVerdict:
+    """
+    Règle des films : l'année du copyright, sinon le casting.
+
+    Seule l'année la plus récente compte : chansons et archives affichent des
+    copyrights plus anciens que le film. Si l'année et le casting désignent deux
+    candidats différents, rien n'est recommandé.
+    """
+    verdict = decide(candidates, lines)
+    verdict.year = max(copyright_years(lines), default=None)
+    if verdict.year is None:
+        return verdict
+    chosen = _candidate_of_year(candidates, verdict.year, title)
+    if chosen is None:
+        return verdict
+    if verdict.recommended and verdict.recommended.candidate is not chosen:
+        verdict.withhold("l'année et le casting lus au générique se contredisent")
+        return verdict
+    verdict.recommended = next(e for e in verdict.evidences if e.candidate is chosen)
+    verdict.by_year = True
+    verdict.reason = ""
     return verdict
 
 
@@ -353,7 +444,8 @@ async def verify_by_credits(
     """
     Cherche quel candidat le générique d'un fichier désigne.
 
-    Lit la fin, puis les zones suivantes tant que la preuve n'est pas forte,
+    Lit la dernière minute (l'année du copyright y suffit souvent pour un film),
+    puis les zones suivantes tant que la preuve n'est pas forte,
     puis au plus deux autres épisodes de la saison pour une série. Une preuve
     faible n'est retenue qu'après la lecture complète d'un fichier.
 
@@ -372,9 +464,19 @@ async def verify_by_credits(
     candidates = await asyncio.gather(*(_load_candidate(r, fetch_names) for r in best))
 
     lines: list[str] = []
-    verdict = decide(candidates, lines)
+    title = str(guessit(path.name).get("title", ""))
+
+    def judge() -> CreditsVerdict:
+        if is_series:
+            return decide(candidates, lines)
+        return decide_movie(candidates, lines, title)
+
+    verdict = judge()
+    zones = _SERIES_ZONES if is_series else _MOVIE_ZONES
     if not any(c.names for c in candidates):
-        return verdict
+        if is_series:
+            return verdict
+        zones = ("last_minute", "end")  # seule l'année peut conclure
 
     reader = reader or CreditsReader()
     files = [path]
@@ -384,14 +486,14 @@ async def verify_by_credits(
     for count, file in enumerate(files, start=1):
         try:
             async with asyncio.timeout(timeout):
-                for zone in _SERIES_ZONES if is_series else _MOVIE_ZONES:
+                for zone in zones:
                     await reader.read(file, zone, lines)
-                    verdict = decide(candidates, lines)
+                    verdict = judge()
                     if verdict.is_strong:
                         break
         except TimeoutError:
             logger.warning(f"Lecture du générique interrompue : {file.name}")
-            verdict = decide(candidates, lines)
+            verdict = judge()
             if verdict.recommended and not verdict.is_strong:
                 verdict.withhold("lecture interrompue avant une preuve suffisante")
         verdict.files_read = count

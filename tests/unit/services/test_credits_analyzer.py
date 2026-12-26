@@ -13,6 +13,7 @@ from src.services import credits_analyzer as ca
 from src.services.credits_analyzer import (
     CreditsCandidate,
     CreditsReader,
+    copyright_years,
     decide,
     find_names,
     missing_prerequisites,
@@ -167,7 +168,7 @@ class TestVerify:
             tmp_path / "f.mkv", RESULTS, _names, reader=reader
         )
         assert verdict.recommended.candidate.result.id == "a"
-        assert reader.calls == [("f.mkv", "end")]
+        assert reader.calls == [("f.mkv", "last_minute"), ("f.mkv", "end")]
 
     @pytest.mark.asyncio
     async def test_start_completes_end(self, tmp_path):
@@ -223,7 +224,7 @@ class TestVerify:
         class Slow(FakeReader):
             async def read(self, path, zone, lines):
                 await super().read(path, zone, lines)
-                if zone != "end":
+                if zone not in ("last_minute", "end"):
                     await asyncio.sleep(10)
 
         verdict = await verify_by_credits(
@@ -252,13 +253,13 @@ class TestVerify:
         assert [c.result.id for c in verdict.without_cast] == ["b"]
 
     @pytest.mark.asyncio
-    async def test_nothing_read_without_any_cast(self, tmp_path):
+    async def test_series_without_any_cast_reads_nothing(self, tmp_path):
         async def names(source, media_id):
             return ()
 
         reader = FakeReader({})
         verdict = await verify_by_credits(
-            tmp_path / "f.mkv", RESULTS, names, reader=reader
+            tmp_path / "f.mkv", RESULTS, names, reader=reader, is_series=True
         )
         assert verdict.recommended is None
         assert reader.calls == []
@@ -276,6 +277,103 @@ class TestVerify:
             tmp_path / "f.mkv", results, names, reader=FakeReader({})
         )
         assert sorted(map(int, asked)) == list(range(5, 15))
+
+
+class TestCopyrightYears:
+    """Années lues près d'une mention de copyright."""
+
+    @pytest.mark.parametrize(
+        ("lines", "years"),
+        [
+            (["© 1978 Warner Bros."], [1978]),
+            (["Copyright ©", "", "2015 Studio"], [2015]),
+            (["(C) MCMLXXVIII Film Export"], [1978]),
+            (["COPYRIGHT MMXXI"], [2021]),
+            (["Tourné en 1978"], []),
+            (["© 19781 rue du Bac"], []),
+            (["© 2978"], []),
+        ],
+    )
+    def test_reads_years(self, lines, years):
+        assert copyright_years(lines) == years
+
+
+SUPERMAN = Path("/dl/Superman.MULTi.2160p.mkv")
+FILMS = [
+    SearchResult(id="new", title="Superman", year=2025, score=100, source="tmdb"),
+    SearchResult(id="old", title="Superman", year=1978, score=67, source="tmdb"),
+]
+
+
+async def _verify_film(texts, films=FILMS, path=SUPERMAN, casts=None, **kwargs):
+    """Vérifie un film dont les zones contiennent les textes donnés."""
+
+    async def names(source, media_id):
+        return tuple((casts or {}).get(media_id, ()))
+
+    reader = FakeReader({(path.name, zone): text for zone, text in texts.items()})
+    verdict = await verify_by_credits(path, films, names, reader=reader, **kwargs)
+    return verdict, [zone for _, zone in reader.calls]
+
+
+class TestVerifyByYear:
+    """L'année du copyright conclut avant le casting, films seulement."""
+
+    @pytest.mark.asyncio
+    async def test_year_alone_concludes_in_last_minute(self):
+        """Régression Superman : le fichier dit 1978, même mieux noté en 2025."""
+        verdict, zones = await _verify_film({"last_minute": ["© 1978 Warner"]})
+        assert verdict.recommended.candidate.result.id == "old"
+        assert (verdict.by_year, verdict.year) == (True, 1978)
+        assert zones == ["last_minute"]
+
+    @pytest.mark.asyncio
+    async def test_latest_year_wins_over_archives(self):
+        verdict, _ = await _verify_film(
+            {"last_minute": ["© 1978 chanson", "© 2024 Studio"]}
+        )
+        assert verdict.recommended.candidate.result.id == "new"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("films", "path"),
+        [
+            (FILMS[1:], SUPERMAN),  # candidat unique : rien à départager
+            ([*FILMS, replace(FILMS[0], id="x", year=None)], SUPERMAN),
+            ([*FILMS, replace(FILMS[0], id="x", year=1979)], SUPERMAN),
+            (FILMS, Path("/dl/Autre.Histoire.mkv")),  # titre différent
+        ],
+    )
+    async def test_year_is_not_enough(self, films, path):
+        verdict, _ = await _verify_film(
+            {"last_minute": ["© 1978 Warner"]}, films=films, path=path
+        )
+        assert verdict.recommended is None
+
+    @pytest.mark.asyncio
+    async def test_cast_takes_over_without_year(self):
+        verdict, _ = await _verify_film({"end": A}, casts={"old": A, "new": B})
+        assert verdict.recommended.candidate.result.id == "old"
+        assert not verdict.by_year
+
+    @pytest.mark.asyncio
+    async def test_year_and_cast_disagreement_blocks(self):
+        verdict, _ = await _verify_film(
+            {"last_minute": ["© 2025 Studio", *A]}, casts={"old": A, "new": B}
+        )
+        assert verdict.recommended is None
+        assert "contredisent" in verdict.reason
+
+    @pytest.mark.asyncio
+    async def test_series_ignore_the_year(self):
+        """Le copyright d'un épisode n'est pas l'année de la série."""
+        verdict, _ = await _verify_film(
+            {"last_minute": ["© 1978 Warner"]},
+            casts={"old": A, "new": B},
+            is_series=True,
+            path=Path("/absent/Superman.mkv"),
+        )
+        assert verdict.recommended is None
 
 
 class TestSiblings:

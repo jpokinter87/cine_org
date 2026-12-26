@@ -60,9 +60,24 @@ Avec un candidat unique, la règle est la même : elle le confirme ou ne conclut
 `rapidfuzz` ≥ 88 sur une ligne d'OCR. Les noms de moins de 6 caractères sont ignorés, tout comme
 ceux d'un seul mot.
 
+### Films : l'année du copyright d'abord (ajout demandé par l'utilisateur le 2026-12-26)
+Mesure préalable sur 48 films homonymes : bonne année lue à un an près pour 34, dont 30 dans la
+dernière minute ; année d'un rival jamais lue.
+
+1. Lecture de la **dernière minute** (12 images) avant toute autre zone.
+2. Années à côté de « © », « (c) » ou « copyright », chiffres romains compris ; on garde la **plus
+   récente**, car chansons et archives citent des années antérieures au film.
+3. Recommandation immédiate si elle correspond, à un an près, à **un seul** candidat, dont le titre
+   concorde avec celui du fichier (seuil habituel de 85 %).
+4. Sinon, règle du casting. Un candidat unique ou sans année connue empêche de conclure par l'année.
+5. Année et casting contradictoires : pas de recommandation.
+
+Séries : casting seul, le copyright étant celui de l'épisode.
+Risque connu : un remake qui cite le copyright de l'original alors que le sien est mal lu.
+
 ## Lecture du générique
 1. `ffmpeg` extrait une image toutes les 6 s, par saut direct, sans décoder toute la zone.
-2. Lecture des **5 dernières minutes**, puis, tant que la preuve n'est pas forte, de **5 à 12
+2. Lecture de la dernière minute, des **5 dernières minutes**, puis, tant que la preuve n'est pas forte, de **5 à 12
    minutes avant la fin** (films seulement, une image toutes les 8 s ; ajouté en PR 1), puis des
    **5 premières minutes**.
 3. `tesseract` est appelé directement (`fra+eng`, `--psm 11`), sans dépendance Python.
@@ -126,14 +141,18 @@ car la fiche elle-même peut être fausse. Le script donne aussi le résultat pa
 
 | | Correct | Sans conclusion | Erreur |
 |---|---|---|---|
-| 121 films homonymes | 105 (87 %) | 16 | 0 |
+| 121 films homonymes, casting seul | 105 (87 %) | 16 | 0 |
+| 121 films homonymes, année puis casting | **110 (91 %)** | 11 | 0 |
 | 10 séries, un épisode | 6 | 4 | 0 |
 | 10 séries, avec cumul | 8 | 2 | 0 |
 
-Durée par film, avec quatre analyses en parallèle : médiane 18 s, 9 sur 10 sous 48 s, maximum 90 s.
+L'année suffit pour 84 films sur 121. Durée par film, quatre analyses en parallèle : médiane 5 s
+(18 s avec le casting seul), 9 sur 10 sous 41 s, maximum 81 s.
 Le script compte une erreur, *Superman* (2025) : vérification faite, **le fichier est bien le film de
 1978** (générique « ©1978 », titre interne « Superman (1978) »). La fiche est fausse, pas l'analyse.
-Les deux garde-fous ont été réglés sur une partie de ces mêmes films : le taux réel peut différer.
+Les garde-fous ont été réglés sur une partie de ces mêmes films : le taux réel peut différer.
+La ligne « un épisode » date du banc précédent : le script traite ce cas comme un film, donc avec
+l'année, ce que l'application ne fait pas.
 
 ## Critères d'acceptation
 1. Banc d'essai : **aucune recommandation erronée** ; au moins 60 % des films concluent.

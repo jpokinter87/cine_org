@@ -219,7 +219,8 @@ Le bouton de transfert est **grisé** tant que tous les doublons ne sont pas tra
 
 `verify_by_credits()` lit le générique (ffmpeg + Tesseract) et cherche les castings des 10 meilleurs
 candidats, fournis par `get_credit_names()` (TMDB : 15 acteurs et réalisateurs ; TVDB : 15 acteurs).
-La règle de décision est dans `decide()`, fonction pure. Le service recommande et ne valide jamais.
+Les règles sont des fonctions pures : `decide()` pour le casting, `decide_movie()` qui essaie d'abord
+l'année du copyright (films). Le service recommande et ne valide jamais.
 Usage et motifs : voir le README. Banc d'essai : `scripts/bench_generique.py`.
 
 ## Enrichissement post-validation

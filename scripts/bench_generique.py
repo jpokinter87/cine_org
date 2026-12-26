@@ -46,7 +46,8 @@ def _report(label: str, expected: str, verdict: ca.CreditsVerdict, start: float)
     )
     print(
         f"{status:6} {label[:46]:46} {counts} fichiers={verdict.files_read} "
-        f"{time.time() - start:.0f}s {verdict.reason}",
+        f"{time.time() - start:.0f}s ©{verdict.year} "
+        f"{'par année' if verdict.by_year else verdict.reason}",
         flush=True,
     )
     return status
@@ -55,24 +56,24 @@ def _report(label: str, expected: str, verdict: ca.CreditsVerdict, start: float)
 async def bench_films(container: Container, offset: int, step: int) -> list[str]:
     groups = defaultdict(list)
     query = (
-        "select title, year, tmdb_id, file_path from movies "
+        "select title, year, tmdb_id, file_path, original_title from movies "
         "where tmdb_id is not null and file_path is not null order by title, year"
     )
-    for title, year, tmdb_id, path in _connect(container).execute(query):
-        groups[title.lower()].append((title, year, str(tmdb_id), Path(path)))
+    for title, year, tmdb_id, path, original in _connect(container).execute(query):
+        groups[title.lower()].append((title, year, str(tmdb_id), Path(path), original))
     cases = []
     for movies in groups.values():
         if len({m[2] for m in movies}) < 2:
             continue
         results = [
-            SearchResult(id=i, title=t, year=y, score=100, source="tmdb")
-            for i, (t, y) in {m[2]: (m[0], m[1]) for m in movies}.items()
+            SearchResult(m[2], m[0], m[4], m[1], score=100, source="tmdb")
+            for m in {m[2]: m for m in movies}.values()
         ]
         cases += [(m, results) for m in movies if m[3].exists()]
 
     statuses = []
     names = container.validation_service().get_credit_names
-    for (title, year, tmdb_id, path), results in cases[offset::step]:
+    for (title, year, tmdb_id, path, _), results in cases[offset::step]:
         start = time.time()
         verdict = await ca.verify_by_credits(path, results, names)
         statuses.append(_report(f"{title} ({year})", tmdb_id, verdict, start))

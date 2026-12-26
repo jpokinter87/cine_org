@@ -173,6 +173,8 @@ async def _verify_by_credits(
             is_series=determine_is_series(pending),
         )
 
+    if verdict.year:
+        console.print(f"  Copyright le plus récent : {verdict.year}")
     for evidence in verdict.evidences:
         if evidence.found:
             console.print(
