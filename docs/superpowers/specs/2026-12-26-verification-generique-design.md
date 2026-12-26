@@ -1,7 +1,7 @@
 # Vérification par le générique — spec
 
 Date : 2026-12-26 · Branche `feat/verif-generique` (worktree `../cine_org-verif-generique`) ·
-État : **à valider par l'utilisateur**, aucun code écrit
+État : validée par l'utilisateur le 2026-12-26, PR 1 terminée sur la branche ; PR 2 (écran Import) à faire
 
 ## Problème
 Quand plusieurs films ou séries portent le même titre, le score (titre, année, durée) ne les
@@ -43,6 +43,14 @@ Un candidat est **recommandé** si les deux conditions sont réunies :
 1. au moins **2 noms propres** retrouvés ;
 2. au moins **2 noms propres d'avance** sur chaque rival (2 contre 0, 3 contre 1).
 
+Deux garde-fous ajoutés pendant la PR 1, après deux erreurs du premier banc d'essai :
+- **Preuve faible = lecture complète.** Une recommandation n'arrête la lecture que si elle est
+  forte : au moins 4 noms propres et la moitié du casting. Sinon toutes les zones sont lues avant de
+  conclure. Cas réel : *King Kong* (2005) salue 4 noms de 1933 dans ses dernières minutes, son
+  propre casting défile 7 minutes avant la fin.
+- **Rival sans casting.** Si un candidat aussi bien noté n'a pas de casting, pas de conclusion. Cas
+  réel : *Berlín* (2026), sans casting sur TVDB, partage ses acteurs avec la fiche de 2023.
+
 Sinon, pas de recommandation, et le motif est affiché : aucun texte lisible, aucun nom retrouvé,
 un seul nom, candidats trop proches, castings indisponibles.
 L'absence de noms n'élimine jamais un candidat. Un candidat sans casting connu est signalé.
@@ -54,13 +62,15 @@ ceux d'un seul mot.
 
 ## Lecture du générique
 1. `ffmpeg` extrait une image toutes les 6 s, par saut direct, sans décoder toute la zone.
-2. Lecture des **5 dernières minutes**, puis des **5 premières** seulement si la fin ne conclut pas.
+2. Lecture des **5 dernières minutes**, puis, tant que la preuve n'est pas forte, de **5 à 12
+   minutes avant la fin** (films seulement, une image toutes les 8 s ; ajouté en PR 1), puis des
+   **5 premières minutes**.
 3. `tesseract` est appelé directement (`fra+eng`, `--psm 11`), sans dépendance Python.
 4. **Séries** : si le fichier ne conclut pas, on cumule les noms de 2 autres épisodes au plus,
    pris dans le **même dossier et la même saison**. Cette limite évite de mélanger deux séries
    homonymes présentes dans le lot.
 5. Au plus 4 `ffmpeg` et 8 `tesseract` simultanés, en priorité basse ; 90 s maximum par fichier.
-   Les processus sont tués à l'échéance et les images temporaires supprimées.
+   Les processus sont tués à l'échéance ; les images passent en mémoire, sans fichier temporaire.
 
 La vidéo n'est que lue : ni déplacée, ni modifiée.
 
@@ -111,6 +121,19 @@ Script en lecture seule sur les films homonymes de la bibliothèque (une trentai
 *Pinocchio* ×4, *King Kong* ×3, *The Thing* ×2…). Pour chaque fichier, les candidats sont les films
 de même titre, et la bonne réponse est la fiche actuelle. Une contradiction est examinée à la main,
 car la fiche elle-même peut être fausse. Le script donne aussi le résultat par zone et la durée.
+
+### Résultats (2026-12-26, réglages finaux)
+
+| | Correct | Sans conclusion | Erreur |
+|---|---|---|---|
+| 121 films homonymes | 105 (87 %) | 16 | 0 |
+| 10 séries, un épisode | 6 | 4 | 0 |
+| 10 séries, avec cumul | 8 | 2 | 0 |
+
+Durée par film, avec quatre analyses en parallèle : médiane 18 s, 9 sur 10 sous 48 s, maximum 90 s.
+Le script compte une erreur, *Superman* (2025) : vérification faite, **le fichier est bien le film de
+1978** (générique « ©1978 », titre interne « Superman (1978) »). La fiche est fausse, pas l'analyse.
+Les deux garde-fous ont été réglés sur une partie de ces mêmes films : le taux réel peut différer.
 
 ## Critères d'acceptation
 1. Banc d'essai : **aucune recommandation erronée** ; au moins 60 % des films concluent.

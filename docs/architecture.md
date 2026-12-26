@@ -62,7 +62,7 @@ src/
 │   ├── series_enricher.py      #   Enrichissement séries TMDB/TVDB
 │   ├── ratings_enricher.py     #   Notes TMDB/IMDb
 │   ├── imdb_id_enricher.py     #   Association IMDb IDs
-│   ├── credits_analyzer.py     #   Analyse casting/réalisation
+│   ├── credits_analyzer.py     #   Vérification des candidats par le générique
 │   ├── association_checker.py  #   Vérification cohérence associations
 │   ├── sandbox_service.py      #   Sandbox pour orphelins
 │   ├── validation.py           #   Gestion validations batch

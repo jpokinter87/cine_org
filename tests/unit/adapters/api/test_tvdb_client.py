@@ -943,3 +943,58 @@ class TestTVDBClientDisambiguationYear:
             assert details.year == 2019
         finally:
             await client.close()
+
+
+class TestTVDBClientCreditNames:
+    """Noms du casting, pour la vérification par le générique."""
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_returns_fifteen_actors_sorted(
+        self, mock_cache: MagicMock, api_key: str
+    ) -> None:
+        """Seuls les acteurs comptent, dans l'ordre de TVDB, 15 au plus."""
+        from src.adapters.api.tvdb_client import TVDBClient
+
+        characters = [
+            {"peopleType": "Actor", "personName": f"Acteur {i:02d}", "sort": i}
+            for i in reversed(range(20))
+        ]
+        characters += [
+            {"peopleType": "Writer", "personName": "Un Scénariste", "sort": 0},
+            {"peopleType": "Actor", "personName": None, "sort": None},
+        ]
+        mock_login()
+        respx.get(f"{BASE}/series/81189/extended").mock(
+            return_value=httpx.Response(
+                200, json={"data": {"id": 81189, "characters": characters}}
+            )
+        )
+        client = TVDBClient(api_key=api_key, cache=mock_cache)
+        try:
+            names = await client.get_credit_names("81189")
+        finally:
+            await client.close()
+
+        assert names == tuple(f"Acteur {i:02d}" for i in range(15))
+        mock_cache.set_details.assert_awaited_once_with(
+            "tvdb4:credit_names:81189", names
+        )
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_unknown_series_has_no_names(
+        self, mock_cache: MagicMock, api_key: str
+    ) -> None:
+        """Une série absente ne lève pas d'erreur."""
+        from src.adapters.api.tvdb_client import TVDBClient
+
+        mock_login()
+        respx.get(f"{BASE}/series/1/extended").mock(
+            return_value=httpx.Response(404, json=TVDB_NOT_FOUND_RESPONSE)
+        )
+        client = TVDBClient(api_key=api_key, cache=mock_cache)
+        try:
+            assert await client.get_credit_names("1") == ()
+        finally:
+            await client.close()

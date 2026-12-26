@@ -304,6 +304,24 @@ class ValidationService:
 
         return None
 
+    async def get_credit_names(self, source: str, media_id: str) -> tuple[str, ...]:
+        """
+        Recupere les noms attendus au generique d'un candidat.
+
+        Args:
+            source: Identifiant de la source ("tmdb", "tmdb_tv" ou "tvdb")
+            media_id: ID du media dans la source
+
+        Returns:
+            Noms du casting, vide si le client n'est pas disponible
+        """
+        client = self._tvdb_client if source == "tvdb" else self._tmdb_client
+        if client is None or not getattr(client, "_api_key", None):
+            return ()
+        if source == "tmdb_tv":
+            return await client.get_tv_credit_names(media_id)
+        return await client.get_credit_names(media_id)
+
     def reject_pending(self, pending: PendingValidation) -> PendingValidation:
         """
         Rejette une validation en attente.

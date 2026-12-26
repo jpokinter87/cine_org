@@ -358,7 +358,7 @@ def display_help() -> None:
   [cyan]i[/cyan]      Saisir un ID externe (IMDB, TMDB, TVDB)
   [cyan]v[/cyan]      Visionner le fichier (ouvre le lecteur)
   [cyan]y[/cyan]      YouTube trailer du candidat 1 (ou y2, y3...)
-  [cyan]a[/cyan]      Analyser le generique (OCR/IA)
+  [cyan]a[/cyan]      Verifier les candidats par le generique
   [cyan]n[/cyan]      Page suivante (si disponible)
   [cyan]?[/cyan]      Afficher cette aide
   [cyan]q[/cyan]      Quitter la validation

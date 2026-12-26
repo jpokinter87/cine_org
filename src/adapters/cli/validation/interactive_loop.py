@@ -9,10 +9,12 @@ import re
 from typing import TYPE_CHECKING
 
 from guessit import guessit
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 
 from src.core.entities.video import PendingValidation
 from src.core.ports.api_clients import MediaDetails, SearchResult
+from src.services.credits_analyzer import missing_prerequisites, verify_by_credits
 from src.services.matcher import MatcherService
 from src.utils.helpers import parse_candidates
 
@@ -135,6 +137,72 @@ async def _fetch_details_for_page(
             pass
 
     return details_map
+
+
+async def _verify_by_credits(
+    pending: PendingValidation,
+    candidates: list[SearchResult],
+    service: "ValidationService",
+) -> SearchResult | None:
+    """
+    Cherche dans le générique quel candidat est le bon.
+
+    Affiche les preuves et demande confirmation : rien n'est validé sans elle.
+
+    Returns:
+        Le candidat confirmé par l'utilisateur, sinon None
+    """
+    from . import console
+
+    if not pending.video_file or not pending.video_file.path:
+        console.print("[yellow]Chemin du fichier non disponible[/yellow]")
+        return None
+    if not candidates:
+        console.print("[yellow]Aucun candidat à comparer[/yellow]")
+        return None
+    missing = missing_prerequisites()
+    if missing:
+        console.print(f"[red]Vérification indisponible : {missing}[/red]")
+        return None
+
+    with console.status("Lecture du générique…"):
+        verdict = await verify_by_credits(
+            pending.video_file.path,
+            candidates,
+            service.get_credit_names,
+            is_series=determine_is_series(pending),
+        )
+
+    for evidence in verdict.evidences:
+        if evidence.found:
+            console.print(
+                f"  {_candidate_label(evidence.candidate.result)} : "
+                f"{len(evidence.found)} nom(s) sur {len(evidence.candidate.names)} "
+                f"[dim]({escape(', '.join(evidence.found))})[/dim]"
+            )
+    for candidate in verdict.without_cast:
+        console.print(
+            f"  [yellow]{_candidate_label(candidate.result)} : "
+            "casting indisponible, non comparé[/yellow]"
+        )
+
+    if verdict.recommended is None:
+        console.print(f"[yellow]Pas de conclusion : {verdict.reason}[/yellow]")
+        return None
+
+    best = verdict.recommended.candidate.result
+    if Confirm.ask(
+        f"\nLe générique désigne [bold]{_candidate_label(best)}[/bold]. Valider ?",
+        default=True,
+    ):
+        return best
+    return None
+
+
+def _candidate_label(candidate: SearchResult) -> str:
+    """« Titre (année) », sans interprétation des crochets par Rich."""
+    year = f" ({candidate.year})" if candidate.year else ""
+    return escape(f"{candidate.title}{year}")
 
 
 async def validation_loop(
@@ -362,102 +430,11 @@ async def validation_loop(
                 console.print("[yellow]Numero invalide[/yellow]")
             should_redisplay = False
 
-        # Analyser le generique avec IA/OCR
+        # Verifier les candidats par le generique
         elif choice == "a":
-            if not pending.video_file or not pending.video_file.path:
-                console.print("[yellow]Chemin du fichier non disponible[/yellow]")
-            elif not paginator.candidates:
-                console.print("[yellow]Aucun candidat a comparer[/yellow]")
-            else:
-                from src.services.credits_analyzer import CreditsAnalyzer
-                import os
-
-                # Recuperer la cle API depuis l'environnement
-                api_key = os.environ.get("ANTHROPIC_API_KEY")
-                analyzer = CreditsAnalyzer(anthropic_api_key=api_key)
-
-                available, msg = analyzer.is_available()
-                if not available:
-                    console.print(f"[red]Analyse non disponible: {msg}[/red]")
-                else:
-                    console.print("[dim]Extraction du generique et analyse OCR...[/dim]")
-
-                    # Analyser le generique
-                    analysis = await analyzer.analyze(pending.video_file.path)
-
-                    if not analysis.raw_text:
-                        console.print("[yellow]Aucun texte detecte dans le generique[/yellow]")
-                    else:
-                        console.print(f"[dim]Methode: {analysis.method}, confiance OCR: {analysis.confidence:.0f}%[/dim]")
-
-                        # Afficher un extrait du texte detecte pour diagnostic
-                        preview = analysis.raw_text[:500].replace("\n", " ")
-                        console.print(f"[dim]Texte: {preview}...[/dim]")
-
-                        # Recuperer les details de TOUS les candidats pour comparaison
-                        candidates_details = []
-                        console.print("[dim]Chargement des details de tous les candidats...[/dim]")
-                        for cand in paginator.candidates[:15]:  # Max 15 pour limiter les appels API
-                            try:
-                                details = await service._get_details_from_source(
-                                    cand.source, cand.id
-                                )
-                                if details:
-                                    candidates_details.append({
-                                        "id": cand.id,
-                                        "title": cand.title,
-                                        "year": cand.year,
-                                        "director": details.director if details else None,
-                                        "actors": details.cast[:5] if details and details.cast else [],
-                                    })
-                            except Exception:
-                                pass
-
-                        if candidates_details:
-                            matches = analyzer.match_with_candidates(analysis, candidates_details)
-
-                            if matches:
-                                console.print("\n[bold]Correspondances trouvees:[/bold]")
-                                for match in matches[:3]:
-                                    year_str = f" ({match.candidate_year})" if match.candidate_year else ""
-                                    console.print(
-                                        f"  [green]{match.match_score:.0f}%[/green] {match.candidate_title}{year_str}"
-                                    )
-                                    if match.matched_director:
-                                        console.print(f"       [dim]Realisateur: ✓[/dim]")
-                                    if match.matched_actors:
-                                        console.print(f"       [dim]Acteurs: {', '.join(match.matched_actors)}[/dim]")
-
-                                # Proposer de valider le meilleur match
-                                best = matches[0]
-                                num_actors = len(best.matched_actors)
-                                is_reliable = (
-                                    num_actors >= 3 or
-                                    (best.matched_director and num_actors >= 1) or
-                                    best.match_score >= 50
-                                )
-
-                                if is_reliable:
-                                    if Confirm.ask(
-                                        f"\nValider [bold]{best.candidate_title}[/bold] ?",
-                                        default=True
-                                    ):
-                                        # Trouver le SearchResult correspondant
-                                        for cand in paginator.candidates:
-                                            if cand.id == best.candidate_id:
-                                                return cand
-                                        # Fallback: creer un SearchResult
-                                        return SearchResult(
-                                            id=best.candidate_id,
-                                            title=best.candidate_title,
-                                            year=best.candidate_year,
-                                            score=best.match_score,
-                                            source="tmdb",
-                                        )
-                            else:
-                                console.print("[yellow]Aucune correspondance trouvee avec les candidats[/yellow]")
-                        else:
-                            console.print("[yellow]Details des candidats non disponibles[/yellow]")
+            chosen = await _verify_by_credits(pending, paginator.candidates, service)
+            if chosen is not None:
+                return chosen
             should_redisplay = False
 
         # Aide

@@ -1,613 +1,400 @@
 """
-Service d'analyse du generique de fin pour identification automatique.
+Vérification des candidats par le générique.
 
-Utilise ffmpeg pour extraire les frames du generique, puis OCR (Tesseract
-ou Claude Vision) pour lire le texte et comparer avec les candidats TMDB.
+Lit le texte du générique (ffmpeg + Tesseract), y cherche les noms du casting
+de chaque candidat et recommande celui que le générique désigne sans ambiguïté.
+Le service ne valide rien : il fournit une recommandation et ses preuves.
 """
 
 import asyncio
-import json
 import re
 import shutil
 import subprocess
-import tempfile
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from guessit import guessit
 from loguru import logger
+from rapidfuzz import fuzz
+
+from src.core.ports.api_clients import SearchResult
+from src.utils.constants import VIDEO_EXTENSIONS
+from src.utils.helpers import normalize_accents
+
+# Règle de décision : noms propres au candidat, et avance sur chaque rival.
+MIN_EXCLUSIVE_NAMES = 2
+MIN_LEAD = 2
+MAX_CANDIDATES = 10
+
+# Reconnaissance d'un nom dans le texte lu.
+_MIN_NAME_LENGTH = 6
+_MIN_SIMILARITY = 88
+
+# Preuve forte : assez de noms pour conclure sans lire les autres zones.
+_STRONG_MIN_NAMES = 4
+_STRONG_SHARE = 0.5
+
+# Zones lues : (de, à, intervalle entre deux images), en secondes depuis le bord.
+# « before_end » couvre les longs génériques de films, où le casting défile bien
+# avant les dernières minutes.
+_ZONES = {
+    "end": (5, 300, 6),
+    "before_end": (300, 720, 8),
+    "start": (5, 300, 6),
+}
+_MOVIE_ZONES = ("end", "before_end", "start")
+_SERIES_ZONES = ("end", "start")
+_MAX_FFMPEG = 4
+_MAX_TESSERACT = 8
+_FILE_TIMEOUT = 90.0
+_LANGUAGES = ("fra", "eng")
+
+_MAX_SIBLINGS = 2
+_SEASON_RE = re.compile(r"[Ss](\d{1,2})[Ee]\d{1,3}")
+
+# (source, id) -> noms du casting
+FetchNames = Callable[[str, str], Awaitable[Sequence[str]]]
+
+
+@dataclass(frozen=True)
+class CreditsCandidate:
+    """Un candidat et les noms de son casting (vide si indisponible)."""
+
+    result: SearchResult
+    names: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CandidateEvidence:
+    """Noms d'un candidat retrouvés dans le générique."""
+
+    candidate: CreditsCandidate
+    found: tuple[str, ...] = ()
+    exclusive: tuple[str, ...] = ()  # absents du casting des autres candidats
 
 
 @dataclass
-class CreditsAnalysisResult:
-    """Resultat de l'analyse du generique."""
+class CreditsVerdict:
+    """Résultat : un candidat recommandé, ou le motif de l'absence de conclusion."""
 
-    detected_director: Optional[str] = None
-    detected_actors: list[str] = None
-    raw_text: str = ""
-    confidence: float = 0.0
-    method: str = "unknown"  # "tesseract" ou "claude"
+    evidences: list[CandidateEvidence] = field(default_factory=list)
+    recommended: Optional[CandidateEvidence] = None
+    reason: str = ""
+    files_read: int = 0
 
-    def __post_init__(self):
-        if self.detected_actors is None:
-            self.detected_actors = []
+    @property
+    def without_cast(self) -> list[CreditsCandidate]:
+        """Candidats dont le casting n'a pas pu être comparé."""
+        return [e.candidate for e in self.evidences if not e.candidate.names]
 
-
-@dataclass
-class CandidateMatch:
-    """Correspondance entre l'analyse et un candidat."""
-
-    candidate_id: str
-    candidate_title: str
-    candidate_year: Optional[int]
-    match_score: float  # 0-100
-    matched_director: bool
-    matched_actors: list[str]
-
-
-class CreditsAnalyzer:
-    """
-    Analyse le generique de fin d'un film pour identifier le bon candidat.
-
-    Exemple d'utilisation:
-        analyzer = CreditsAnalyzer()
-        result = await analyzer.analyze(video_path)
-        matches = analyzer.match_with_candidates(result, candidates_details)
-    """
-
-    def __init__(
-        self,
-        anthropic_api_key: Optional[str] = None,
-        prefer_claude: bool = False,
-    ):
+    @property
+    def is_strong(self) -> bool:
         """
-        Initialise l'analyseur.
+        Vrai si la recommandation peut se passer d'une lecture complète.
 
-        Args:
-            anthropic_api_key: Cle API pour Claude Vision (optionnel)
-            prefer_claude: Si True, utilise Claude en priorite au lieu de Tesseract
+        Quelques noms ne suffisent pas : un remake peut saluer les acteurs de
+        l'original dans ses dernières minutes.
         """
-        self._api_key = anthropic_api_key
-        self._prefer_claude = prefer_claude
-        self._easyocr_available = self._check_easyocr()
-        self._tesseract_available = self._check_tesseract()
-        self._ffmpeg_available = self._check_ffmpeg()
-        self._easyocr_reader = None  # Initialise a la demande (lent)
-
-    def _check_easyocr(self) -> bool:
-        """Verifie si EasyOCR est installe."""
-        try:
-            import easyocr
-            return True
-        except ImportError:
+        if self.recommended is None:
             return False
+        expected = len(self.recommended.candidate.names) * _STRONG_SHARE
+        return len(self.recommended.exclusive) >= max(_STRONG_MIN_NAMES, expected)
 
-    def _check_tesseract(self) -> bool:
-        """Verifie si Tesseract est installe."""
-        return shutil.which("tesseract") is not None
+    def withhold(self, reason: str) -> None:
+        """Retire la recommandation en gardant les preuves."""
+        self.recommended = None
+        self.reason = reason
 
-    def _check_ffmpeg(self) -> bool:
-        """Verifie si ffmpeg est installe."""
-        return shutil.which("ffmpeg") is not None
 
-    def is_available(self) -> tuple[bool, str]:
-        """
-        Verifie si l'analyseur peut fonctionner.
+def _normalize(text: str) -> str:
+    """Minuscules, sans accents ni ponctuation."""
+    return re.sub(r"[^a-z0-9]+", " ", normalize_accents(text).lower()).strip()
 
-        Returns:
-            Tuple (disponible, message)
-        """
-        if not self._ffmpeg_available:
-            return False, "ffmpeg non installe (sudo apt install ffmpeg)"
 
-        if not self._easyocr_available and not self._tesseract_available and not self._api_key:
-            return False, "Aucun OCR disponible (pip install easyocr ou sudo apt install tesseract-ocr)"
+def _in_line(name: str, line: str) -> bool:
+    """
+    Vrai si le nom complet figure dans la ligne (textes normalisés).
 
-        return True, "OK"
-
-    async def analyze(
-        self,
-        video_path: Path,
-        duration_seconds: Optional[int] = None,
-    ) -> CreditsAnalysisResult:
-        """
-        Analyse le generique de fin d'un fichier video.
-
-        Args:
-            video_path: Chemin du fichier video
-            duration_seconds: Duree totale en secondes (optionnel, detecte si absent)
-
-        Returns:
-            CreditsAnalysisResult avec le texte detecte
-        """
-        if not video_path.exists():
-            logger.warning(f"Fichier non trouve: {video_path}")
-            return CreditsAnalysisResult()
-
-        # Extraire les frames du generique
-        with tempfile.TemporaryDirectory() as tmpdir:
-            frames_dir = Path(tmpdir)
-            frames = await self._extract_credits_frames(video_path, frames_dir)
-
-            if not frames:
-                logger.warning("Aucune frame extraite du generique")
-                return CreditsAnalysisResult()
-
-            # OCR sur les frames (priorite: Tesseract > EasyOCR > Claude)
-            # Tesseract est rapide, EasyOCR plus precis mais lent
-            if self._prefer_claude and self._api_key:
-                result = await self._ocr_with_claude(frames)
-            elif self._tesseract_available:
-                result = await self._ocr_with_tesseract(frames)
-                # Si confiance faible, essayer EasyOCR ou Claude
-                if result.confidence < 50:
-                    if self._easyocr_available:
-                        logger.info("Confiance Tesseract faible, essai avec EasyOCR")
-                        result = await self._ocr_with_easyocr(frames)
-                    elif self._api_key:
-                        logger.info("Confiance Tesseract faible, essai avec Claude Vision")
-                        result = await self._ocr_with_claude(frames)
-            elif self._easyocr_available:
-                result = await self._ocr_with_easyocr(frames)
-            elif self._api_key:
-                result = await self._ocr_with_claude(frames)
-            else:
-                return CreditsAnalysisResult()
-
-            return result
-
-    async def _get_last_chapter_start(self, video_path: Path) -> Optional[float]:
-        """
-        Recupere le timestamp de debut du dernier chapitre (generique).
-
-        Args:
-            video_path: Chemin du fichier video
-
-        Returns:
-            Timestamp en secondes du debut du dernier chapitre, ou None
-        """
-        cmd = [
-            "ffprobe",
-            "-v", "quiet",
-            "-print_format", "json",
-            "-show_chapters",
-            str(video_path),
-        ]
-
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            try:
-                stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
-            except asyncio.TimeoutError:
-                process.kill()
-                await process.wait()
-                return None
-
-            if process.returncode != 0:
-                return None
-
-            data = json.loads(stdout.decode("utf-8", errors="replace"))
-            chapters = data.get("chapters", [])
-
-            if not chapters:
-                return None
-
-            # Dernier chapitre = generique de fin
-            last_chapter = chapters[-1]
-            start_time = float(last_chapter.get("start_time", 0))
-
-            logger.debug(
-                f"Dernier chapitre: {last_chapter.get('tags', {}).get('title', '?')} "
-                f"a {start_time:.1f}s"
-            )
-            return start_time
-
-        except Exception as e:
-            logger.debug(f"Impossible de lire les chapitres: {e}")
-            return None
-
-    async def _extract_credits_frames(
-        self,
-        video_path: Path,
-        output_dir: Path,
-        frame_interval: int = 8,  # 1 frame toutes les 8 secondes (duree defilement)
-        credits_duration: int = 300,  # 5 minutes de generique
-    ) -> list[Path]:
-        """
-        Extrait les frames du generique de fin.
-
-        Utilise les chapitres si disponibles pour trouver le debut exact
-        du generique, sinon utilise les dernieres minutes du film.
-
-        Args:
-            video_path: Chemin du fichier video
-            output_dir: Repertoire de sortie
-            num_frames: Nombre de frames a extraire
-            credits_duration: Duree du generique a analyser (secondes)
-
-        Returns:
-            Liste des chemins des frames extraites
-        """
-        if not self._ffmpeg_available:
-            return []
-
-        output_pattern = output_dir / "frame_%03d.jpg"
-
-        # Essayer de trouver le debut du generique via les chapitres
-        chapter_start = await self._get_last_chapter_start(video_path)
-
-        # Calculer le nombre de frames a extraire
-        num_frames = credits_duration // frame_interval
-
-        if chapter_start is not None:
-            # Utiliser le debut du dernier chapitre
-            logger.debug(
-                f"Extraction depuis le chapitre a {chapter_start:.1f}s "
-                f"({num_frames} frames, 1 toutes les {frame_interval}s)"
-            )
-            cmd = [
-                "ffmpeg",
-                "-ss", str(chapter_start),
-                "-i", str(video_path),
-                "-vf", f"fps=1/{frame_interval}",
-                "-q:v", "2",
-                "-frames:v", str(num_frames),
-                str(output_pattern),
-                "-y",
-                "-loglevel", "error",
-            ]
-        else:
-            # Fallback: utiliser les dernieres minutes du film
-            logger.debug(
-                f"Pas de chapitres, extraction des {credits_duration}s finales "
-                f"({num_frames} frames, 1 toutes les {frame_interval}s)"
-            )
-            cmd = [
-                "ffmpeg",
-                "-sseof", f"-{credits_duration}",
-                "-i", str(video_path),
-                "-vf", f"fps=1/{frame_interval}",
-                "-q:v", "2",
-                "-frames:v", str(num_frames),
-                str(output_pattern),
-                "-y",
-                "-loglevel", "error",
-            ]
-
-        try:
-            process = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            try:
-                _, stderr = await asyncio.wait_for(process.communicate(), timeout=120)
-            except asyncio.TimeoutError:
-                process.kill()
-                await process.wait()
-                logger.warning("Timeout extraction ffmpeg")
-                return []
-
-            if process.returncode != 0:
-                logger.warning(
-                    "ffmpeg erreur: {}", stderr.decode("utf-8", errors="replace")
-                )
-                return []
-
-            # Lister les frames extraites
-            frames = sorted(output_dir.glob("frame_*.jpg"))
-            logger.debug(f"Extrait {len(frames)} frames du generique")
-            return frames
-
-        except asyncio.TimeoutError:
-            logger.warning("Timeout extraction ffmpeg")
-            return []
-        except Exception as e:
-            logger.warning(f"Erreur extraction frames: {e}")
-            return []
-
-    async def _ocr_with_tesseract(self, frames: list[Path]) -> CreditsAnalysisResult:
-        """
-        OCR avec Tesseract (gratuit, local).
-
-        Args:
-            frames: Liste des frames a analyser
-
-        Returns:
-            CreditsAnalysisResult
-        """
-        try:
-            import pytesseract
-            from PIL import Image, ImageEnhance, ImageFilter
-        except ImportError:
-            logger.warning("pytesseract ou PIL non installe")
-            return CreditsAnalysisResult(method="tesseract")
-
-        all_text = []
-        for frame_path in frames:
-            try:
-                # Charger l'image
-                img = Image.open(frame_path)
-
-                # Upscaler si basse resolution (720p ou moins)
-                if img.height < 800:
-                    scale_factor = 2
-                    img = img.resize(
-                        (img.width * scale_factor, img.height * scale_factor),
-                        Image.Resampling.LANCZOS
-                    )
-
-                # Convertir en niveaux de gris
-                img = img.convert("L")
-
-                # Augmenter le contraste
-                enhancer = ImageEnhance.Contrast(img)
-                img = enhancer.enhance(2.0)
-
-                # Binarisation avec seuil adaptatif (Otsu-like)
-                pixels = list(img.getdata())
-                threshold = sum(pixels) // len(pixels)
-                img = img.point(lambda p: 255 if p > threshold else 0)
-
-                # Detecter si texte clair sur fond sombre (inverser si necessaire)
-                white_pixels = sum(1 for p in img.getdata() if p > 127)
-                if white_pixels < len(pixels) // 2:
-                    img = img.point(lambda p: 255 - p)
-
-                # OCR avec langues francais + anglais
-                # PSM 6 = bloc de texte uniforme (bon pour generiques)
-                text = pytesseract.image_to_string(
-                    img, lang="fra+eng",
-                    config="--psm 6"
-                )
-                if text.strip():
-                    all_text.append(text)
-
-            except Exception as e:
-                logger.debug(f"Erreur OCR frame {frame_path}: {e}")
-                continue
-
-        combined_text = "\n".join(all_text)
-
-        # Estimer la confiance basee sur la quantite de texte lisible
-        word_count = len(combined_text.split())
-        confidence = min(100, word_count * 2)  # ~50 mots = 100% confiance
-
-        return CreditsAnalysisResult(
-            raw_text=combined_text,
-            confidence=confidence,
-            method="tesseract",
-        )
-
-    async def _ocr_with_easyocr(self, frames: list[Path]) -> CreditsAnalysisResult:
-        """
-        OCR avec EasyOCR (deep learning, meilleur sur polices stylisees).
-
-        Args:
-            frames: Liste des frames a analyser
-
-        Returns:
-            CreditsAnalysisResult
-        """
-        try:
-            import easyocr
-        except ImportError:
-            logger.warning("easyocr non installe")
-            return CreditsAnalysisResult(method="easyocr")
-
-        # Initialiser le reader une seule fois (lent au premier appel)
-        if self._easyocr_reader is None:
-            logger.debug("Initialisation EasyOCR (peut prendre quelques secondes)...")
-            self._easyocr_reader = easyocr.Reader(
-                ["fr", "en"],
-                gpu=False,  # CPU par defaut, plus compatible
-                verbose=False
-            )
-
-        all_text = []
-        for frame_path in frames:
-            try:
-                # EasyOCR accepte directement le chemin de l'image
-                results = self._easyocr_reader.readtext(str(frame_path))
-
-                # Extraire le texte de chaque detection
-                for (bbox, text, confidence) in results:
-                    if confidence > 0.3:  # Seuil de confiance minimum
-                        all_text.append(text)
-
-            except Exception as e:
-                logger.debug(f"Erreur EasyOCR frame {frame_path}: {e}")
-                continue
-
-        combined_text = "\n".join(all_text)
-
-        # Estimer la confiance basee sur la quantite de texte lisible
-        word_count = len(combined_text.split())
-        confidence = min(100, word_count * 2)  # ~50 mots = 100% confiance
-
-        return CreditsAnalysisResult(
-            raw_text=combined_text,
-            confidence=confidence,
-            method="easyocr",
-        )
-
-    async def _ocr_with_claude(self, frames: list[Path]) -> CreditsAnalysisResult:
-        """
-        OCR avec Claude Vision (plus precis, payant).
-
-        Args:
-            frames: Liste des frames a analyser
-
-        Returns:
-            CreditsAnalysisResult
-        """
-        if not self._api_key:
-            return CreditsAnalysisResult(method="claude")
-
-        try:
-            import anthropic
-            import base64
-        except ImportError:
-            logger.warning("anthropic non installe")
-            return CreditsAnalysisResult(method="claude")
-
-        # Selectionner les meilleures frames (milieu du generique)
-        selected_frames = frames[len(frames) // 4 : len(frames) * 3 // 4]
-        if not selected_frames:
-            selected_frames = frames[:3]
-
-        # Encoder les images en base64
-        images_content = []
-        for frame_path in selected_frames[:4]:  # Max 4 images
-            with open(frame_path, "rb") as f:
-                image_data = base64.standard_b64encode(f.read()).decode("utf-8")
-                images_content.append({
-                    "type": "image",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "image/jpeg",
-                        "data": image_data,
-                    },
-                })
-
-        # Ajouter le prompt
-        images_content.append({
-            "type": "text",
-            "text": """Analyse ce generique de film et extrait les informations suivantes:
-1. Le nom du realisateur (directed by, realise par, un film de)
-2. Les noms des acteurs principaux
-
-Reponds uniquement avec le format:
-REALISATEUR: [nom]
-ACTEURS: [nom1], [nom2], [nom3]
-
-Si tu ne trouves pas d'information, indique "Non trouve"."""
-        })
-
-        try:
-            client = anthropic.Anthropic(api_key=self._api_key)
-            response = client.messages.create(
-                model="claude-sonnet-4-20250514",
-                max_tokens=500,
-                messages=[{
-                    "role": "user",
-                    "content": images_content,
-                }],
-            )
-
-            raw_text = response.content[0].text
-            return CreditsAnalysisResult(
-                raw_text=raw_text,
-                confidence=90,  # Claude est generalement fiable
-                method="claude",
-            )
-
-        except Exception as e:
-            logger.warning(f"Erreur Claude Vision: {e}")
-            return CreditsAnalysisResult(method="claude")
-
-    def match_with_candidates(
-        self,
-        analysis: CreditsAnalysisResult,
-        candidates_details: list[dict],
-    ) -> list[CandidateMatch]:
-        """
-        Compare le texte OCR avec le casting des candidats TMDB.
-
-        Approche generique : cherche les noms du casting (realisateur + acteurs)
-        directement dans le texte brut OCR, independamment du format du generique.
-
-        Args:
-            analysis: Resultat de l'analyse OCR (contient raw_text)
-            candidates_details: Liste des candidats avec leurs details TMDB
-                Chaque dict doit avoir: id, title, year, director, actors
-
-        Returns:
-            Liste des correspondances triees par score decroissant
-        """
-        if not analysis.raw_text:
-            return []
-
-        # Verifier la qualite du texte OCR (trop de bruit = inutilisable)
-        raw = analysis.raw_text
-        alpha_count = sum(1 for c in raw if c.isalpha())
-        noise_ratio = 1 - (alpha_count / len(raw)) if raw else 1
-        if noise_ratio > 0.7:
-            # Plus de 70% de caracteres non-alphabetiques = bruit
-            logger.debug(f"Texte OCR trop bruite ({noise_ratio:.0%} de bruit)")
-            return []
-
-        # Normaliser le texte OCR pour la recherche
-        ocr_text = analysis.raw_text.lower()
-
-        matches = []
-        for candidate in candidates_details:
-            matched_director = False
-            matched_actors = []
-
-            # Chercher le realisateur dans le texte OCR
-            director = candidate.get("director", "")
-            if director and self._name_in_text(director, ocr_text):
-                matched_director = True
-
-            # Chercher les acteurs dans le texte OCR
-            actors = candidate.get("actors", [])
-            for actor in actors:
-                if self._name_in_text(actor, ocr_text):
-                    matched_actors.append(actor)
-
-            # Calculer le score: 50 pts realisateur + 10 pts par acteur (max 50)
-            score = 0.0
-            if matched_director:
-                score += 50
-            score += min(len(matched_actors) * 10, 50)
-
-            if score > 0:
-                matches.append(CandidateMatch(
-                    candidate_id=candidate.get("id", ""),
-                    candidate_title=candidate.get("title", ""),
-                    candidate_year=candidate.get("year"),
-                    match_score=score,
-                    matched_director=matched_director,
-                    matched_actors=matched_actors,
-                ))
-
-        # Trier par score decroissant
-        matches.sort(key=lambda m: m.match_score, reverse=True)
-        return matches
-
-    def _name_in_text(self, name: str, text: str) -> bool:
-        """
-        Verifie si un nom est present dans le texte OCR.
-
-        Cherche le nom complet ou au moins le nom de famille.
-        Tolerant aux erreurs OCR mineures.
-
-        Args:
-            name: Nom a chercher (ex: "Joanna Kulig")
-            text: Texte OCR normalise (lowercase)
-
-        Returns:
-            True si le nom est trouve
-        """
-        name_lower = name.lower().strip()
-
-        # Match exact du nom complet (comme mot entier)
-        # Utiliser une regex pour eviter les matchs partiels
-        if re.search(r'\b' + re.escape(name_lower) + r'\b', text):
-            return True
-
-        # Essayer avec le nom de famille seul (dernier mot)
-        parts = name_lower.split()
-        if len(parts) >= 2:
-            surname = parts[-1]
-            # Le nom de famille doit avoir au moins 5 caracteres pour eviter les faux positifs
-            # (exclut Lee, Kot, etc. qui matchent trop facilement dans du bruit)
-            if len(surname) >= 5 and re.search(r'\b' + re.escape(surname) + r'\b', text):
-                return True
-
+    La comparaison se fait sur des mots entiers : « Ann Lee » n'est pas dans
+    « Joann Leeds ». Un mot de plus ou de moins couvre les espaces mal lus.
+    """
+    if fuzz.partial_ratio(name, line) < _MIN_SIMILARITY:
         return False
+    words, size = line.split(), len(name.split())
+    return any(
+        fuzz.ratio(name, " ".join(words[i : i + n])) >= _MIN_SIMILARITY
+        for n in range(1, size + 2)
+        for i in range(len(words) - n + 1)
+    )
+
+
+def find_names(names: Iterable[str], lines: Iterable[str]) -> tuple[str, ...]:
+    """
+    Noms retrouvés dans les lignes lues.
+
+    Seuls les noms d'au moins deux mots et six caractères sont cherchés.
+    """
+    texts = {_normalize(line) for line in lines}
+    found = []
+    for name in names:
+        wanted = _normalize(name)
+        if len(wanted) < _MIN_NAME_LENGTH or " " not in wanted:
+            continue
+        if any(_in_line(wanted, text) for text in texts):
+            found.append(name)
+    return tuple(found)
+
+
+def _is_shared(name: str, others: Iterable[str]) -> bool:
+    """Vrai si un autre casting contient ce nom, ou un nom qu'on confondrait."""
+    wanted = _normalize(name)
+    return any(
+        _in_line(wanted, other) or _in_line(other, wanted)
+        for other in map(_normalize, others)
+        if other
+    )
+
+
+def decide(
+    candidates: Sequence[CreditsCandidate], lines: Sequence[str]
+) -> CreditsVerdict:
+    """
+    Applique la règle de décision au texte lu.
+
+    Un candidat est recommandé s'il a au moins deux noms propres dans le
+    générique et au moins deux de plus que chaque rival. L'absence de noms
+    n'élimine jamais un candidat, et un rival sans casting connu mais aussi bien
+    noté empêche de conclure : il pourrait partager ces noms.
+    """
+    evidences = []
+    for candidate in candidates:
+        found = find_names(candidate.names, lines)
+        others = [n for c in candidates if c is not candidate for n in c.names]
+        exclusive = tuple(n for n in found if not _is_shared(n, others))
+        evidences.append(CandidateEvidence(candidate, found, exclusive))
+    evidences.sort(key=lambda e: len(e.exclusive), reverse=True)
+
+    verdict = CreditsVerdict(evidences=evidences)
+    if not any(c.names for c in candidates):
+        verdict.reason = "casting indisponible pour tous les candidats"
+        return verdict
+    if not any(_normalize(line) for line in lines):
+        verdict.reason = "aucun texte lisible dans le générique"
+        return verdict
+
+    best = len(evidences[0].exclusive)
+    second = len(evidences[1].exclusive) if len(evidences) > 1 else 0
+    if best >= MIN_EXCLUSIVE_NAMES and best - second >= MIN_LEAD:
+        verdict.recommended = evidences[0]
+        score = evidences[0].candidate.result.score
+        if any(c.result.score >= score for c in verdict.without_cast):
+            verdict.withhold("casting indisponible pour un candidat aussi bien noté")
+    elif not any(e.found for e in evidences):
+        verdict.reason = "aucun nom des castings retrouvé dans le générique"
+    elif second or best >= MIN_EXCLUSIVE_NAMES:
+        verdict.reason = "le générique ne départage pas les candidats"
+    elif best:
+        verdict.reason = "un seul nom retrouvé, ce n'est pas assez pour conclure"
+    else:
+        verdict.reason = "les noms retrouvés sont communs à plusieurs candidats"
+    return verdict
+
+
+def missing_prerequisites() -> str:
+    """Ce qui manque pour lire un générique, avec la marche à suivre (vide si rien)."""
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        return "ffmpeg est absent (sudo apt install ffmpeg)"
+    install = "sudo apt install tesseract-ocr tesseract-ocr-fra"
+    if not shutil.which("tesseract"):
+        return f"Tesseract est absent ({install})"
+    listing = subprocess.run(
+        ["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10
+    )
+    installed = (listing.stdout + listing.stderr).split()
+    missing = [lang for lang in _LANGUAGES if lang not in installed]
+    if missing:
+        return f"langue Tesseract absente : {', '.join(missing)} ({install})"
+    return ""
+
+
+async def _run(*command: str, stdin: Optional[bytes] = None) -> bytes:
+    """
+    Exécute une commande en priorité basse et rend sa sortie (vide si échec).
+
+    Le processus est tué si l'appel est interrompu (échéance, annulation).
+    """
+    process = await asyncio.create_subprocess_exec(
+        "nice",
+        "-n",
+        "10",
+        *command,
+        stdin=asyncio.subprocess.PIPE if stdin else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        output, _ = await process.communicate(stdin)
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    return output if process.returncode == 0 else b""
+
+
+class CreditsReader:
+    """Lit le texte affiché dans une zone d'une vidéo (voir ``_ZONES``)."""
+
+    def __init__(self) -> None:
+        self._ffmpeg = asyncio.Semaphore(_MAX_FFMPEG)
+        self._tesseract = asyncio.Semaphore(_MAX_TESSERACT)
+
+    async def read(self, path: Path, zone: str, lines: list[str]) -> None:
+        """
+        Ajoute à ``lines`` le texte de la zone, au fil de la lecture.
+
+        La vidéo n'est que lue ; les images passent en mémoire, sans fichier
+        temporaire. En cas d'interruption, les lignes déjà lues restent acquises.
+        """
+        output = await _run(
+            *("ffprobe", "-v", "error", "-show_entries", "format=duration"),
+            *("-of", "csv=p=0", str(path)),
+        )
+        try:
+            duration = float(output)
+        except ValueError:
+            logger.warning(f"Durée illisible, générique non lu : {path.name}")
+            return
+
+        offsets = range(*_ZONES[zone])
+        if zone == "start":
+            # Sans relire ce que la fin couvre déjà sur une vidéo courte
+            times = [float(o) for o in offsets if o < duration - _ZONES["end"][1]]
+        else:
+            times = [duration - o for o in offsets if duration - o > 0]
+
+        async with asyncio.TaskGroup() as group:
+            for time in times:
+                group.create_task(self._read_frame(path, time, lines))
+
+    async def _read_frame(self, path: Path, time: float, lines: list[str]) -> None:
+        async with self._ffmpeg:
+            image = await _run(
+                *("ffmpeg", "-v", "error", "-ss", f"{time:.2f}", "-i", str(path)),
+                *("-frames:v", "1", "-vf", "scale='min(1920,iw)':-2,format=gray"),
+                *("-f", "image2pipe", "-c:v", "png", "-"),
+            )
+        if not image:
+            return
+        async with self._tesseract:
+            text = await _run(
+                *("env", "OMP_THREAD_LIMIT=1", "tesseract", "stdin", "stdout"),
+                *("-l", "+".join(_LANGUAGES), "--psm", "11"),
+                stdin=image,
+            )
+        lines.extend(text.decode("utf-8", errors="replace").splitlines())
+
+
+def _episode_key(filename: str) -> Optional[tuple]:
+    """(titre, année, saison) d'un épisode, None si ce n'en est pas un."""
+    match = _SEASON_RE.search(filename)
+    if not match:
+        return None
+    info = guessit(filename)
+    title = str(info.get("title", "")).lower().strip()
+    return (title, info.get("year"), int(match.group(1))) if title else None
+
+
+def sibling_episodes(path: Path) -> list[Path]:
+    """
+    Autres épisodes de la même saison, dans le même dossier (deux au plus).
+
+    Le titre et l'année du nom de fichier doivent aussi correspondre : un
+    dossier peut mêler plusieurs séries, y compris homonymes.
+    """
+    key = _episode_key(path.name)
+    if key is None:
+        return []
+    siblings: list[Path] = []
+    for other in sorted(path.parent.iterdir()):
+        if (
+            other.name != path.name
+            and other.suffix.lower() in VIDEO_EXTENSIONS
+            and _episode_key(other.name) == key
+        ):
+            siblings.append(other)
+            if len(siblings) == _MAX_SIBLINGS:
+                break
+    return siblings
+
+
+async def _load_candidate(
+    result: SearchResult, fetch_names: FetchNames
+) -> CreditsCandidate:
+    """Candidat avec son casting ; une API en panne donne un casting vide."""
+    try:
+        names = tuple(await fetch_names(result.source, result.id))
+    except Exception as e:
+        logger.warning(f"Casting indisponible pour {result.title} ({result.id}) : {e}")
+        names = ()
+    return CreditsCandidate(result, names)
+
+
+async def verify_by_credits(
+    path: Path,
+    results: Sequence[SearchResult],
+    fetch_names: FetchNames,
+    *,
+    is_series: bool = False,
+    reader: Optional[CreditsReader] = None,
+    timeout: float = _FILE_TIMEOUT,
+) -> CreditsVerdict:
+    """
+    Cherche quel candidat le générique d'un fichier désigne.
+
+    Lit la fin, puis les zones suivantes tant que la preuve n'est pas forte,
+    puis au plus deux autres épisodes de la saison pour une série. Une preuve
+    faible n'est retenue qu'après la lecture complète d'un fichier.
+
+    Args:
+        path: Fichier vidéo à identifier
+        results: Candidats ; les dix mieux notés sont comparés
+        fetch_names: Fournit le casting d'un candidat (source, id)
+        is_series: Autorise le cumul avec les épisodes voisins
+        reader: Lecteur de générique (remplaçable en test)
+        timeout: Durée maximale de lecture par fichier, en secondes
+
+    Returns:
+        CreditsVerdict : recommandation et preuves, ou motif
+    """
+    best = sorted(results, key=lambda r: r.score, reverse=True)[:MAX_CANDIDATES]
+    candidates = await asyncio.gather(*(_load_candidate(r, fetch_names) for r in best))
+
+    lines: list[str] = []
+    verdict = decide(candidates, lines)
+    if not any(c.names for c in candidates):
+        return verdict
+
+    reader = reader or CreditsReader()
+    files = [path]
+    if is_series:
+        files += await asyncio.to_thread(sibling_episodes, path)
+
+    for count, file in enumerate(files, start=1):
+        try:
+            async with asyncio.timeout(timeout):
+                for zone in _SERIES_ZONES if is_series else _MOVIE_ZONES:
+                    await reader.read(file, zone, lines)
+                    verdict = decide(candidates, lines)
+                    if verdict.is_strong:
+                        break
+        except TimeoutError:
+            logger.warning(f"Lecture du générique interrompue : {file.name}")
+            verdict = decide(candidates, lines)
+            if verdict.recommended and not verdict.is_strong:
+                verdict.withhold("lecture interrompue avant une preuve suffisante")
+        verdict.files_read = count
+        if verdict.recommended:
+            break
+    return verdict

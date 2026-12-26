@@ -389,43 +389,9 @@ Avec IMDb + TMDB combinés :
 
 ## Implémenté
 
-### ✅ Analyse IA du générique pour validation automatique
+### ✅ Vérification des candidats par le générique
 
-**Statut** : IMPLÉMENTÉ
-**Priorité** : Moyenne
-**Complexité** : Élevée
-**Dépendances** : ffmpeg, EasyOCR (ou Claude Vision API en option)
-
-#### Description
-
-Lors de la validation manuelle, quand plusieurs candidats ont des scores similaires (ex: deux films "Cold War" avec 100% chacun), utiliser l'IA pour analyser le générique de fin du fichier vidéo et déterminer automatiquement le bon candidat.
-
-#### Workflow
-
-1. Nouvelle option `a` (analyze) dans la boucle de validation
-2. Extraction des frames du générique via ffmpeg :
-   ```bash
-   ffmpeg -sseof -120 -i fichier.mkv -vf "fps=1/10" -q:v 2 frame_%03d.jpg
-   ```
-3. OCR avec EasyOCR pour extraire le texte (réalisateur, acteurs)
-4. Comparaison du texte extrait avec les métadonnées TMDB des candidats
-5. Calcul d'un score de confiance et proposition du meilleur match
-
-#### Exemple d'utilisation
-
-```
-Fichier: Cold.War.2018.1080p.mkv
-
-Candidat 1: Guerre froide (2017) - Réal: J. Wilder Konschak
-Candidat 2: Cold War (2018) - Réal: Paweł Pawlikowski
-
-Choix: a
-[Extraction du générique...]
-[Analyse IA...]
-Texte détecté: "Directed by Paweł Pawlikowski", "Joanna Kulig", "Tomasz Kot"
-→ Correspondance: Candidat 2 (confiance: 95%)
-Valider automatiquement ? [O/n]
-```
+Option `a` de la validation manuelle : voir « Vérification par le générique » dans le README.
 
 ---
 
