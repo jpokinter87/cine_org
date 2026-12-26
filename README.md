@@ -747,7 +747,7 @@ uv run cineorg validate batch
 Lors de la validation manuelle, vous pouvez :
 - Sélectionner un candidat proposé (avec synopsis, réalisateur, acteurs)
 - Rechercher manuellement par titre
-- Entrer un ID IMDB/TMDB/TVDB directement
+- Entrer un ID IMDB/TMDB/TVDB directement (pour un épisode, les ID TMDB et IMDb sont cherchés parmi les séries seulement)
 - Passer le fichier pour plus tard
 - Marquer comme "corbeille"
 
