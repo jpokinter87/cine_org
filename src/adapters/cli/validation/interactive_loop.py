@@ -276,7 +276,17 @@ async def validation_loop(
 
             if id_type and id_value:
                 console.print(f"[dim]Recherche {id_type.upper()} ID {id_value}...[/dim]")
-                details = await service.search_by_external_id(id_type, id_value)
+                # Import differe : helpers importe deja ce paquet
+                from src.adapters.cli.helpers import _looks_like_episode
+
+                # Un episode n'accepte qu'une serie : retenir un film le
+                # rangerait en film. L'ID TVDB reste natif.
+                filename = pending.video_file.filename if pending.video_file else ""
+                details = await service.search_by_external_id(
+                    id_type,
+                    id_value,
+                    is_series=id_type != "tvdb" and _looks_like_episode(filename or ""),
+                )
 
                 if details:
                     # Afficher les details et demander confirmation
@@ -287,13 +297,16 @@ async def validation_loop(
                         console.print(f"[dim]Genres: {', '.join(details.genres)}[/dim]")
 
                     if Confirm.ask("Valider ?", default=True):
-                        # Creer un SearchResult pour le candidat selectionne par ID
+                        # ID et source de la fiche trouvee, pas de la saisie :
+                        # un ID IMDb est resolu en fiche TMDB
                         return SearchResult(
-                            id=id_value,
+                            id=details.id,
                             title=details.title,
                             year=details.year,
                             score=100.0,  # Score maximal car selection manuelle directe
-                            source=id_type,  # "tmdb" ou "tvdb"
+                            source="tmdb_tv"
+                            if details.is_tv
+                            else (id_type if id_type != "imdb" else "tmdb"),
                         )
                 else:
                     console.print("[yellow]Non trouve[/yellow]")
