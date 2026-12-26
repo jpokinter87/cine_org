@@ -613,10 +613,14 @@ async def _run_web_transfer(
             )
             # Élément courant de la boucle : réglé, à retirer de la file
             settled.append(transfer)
+            transferred.append(transfer)
 
         # Éléments réglés (transférés, doublon identique, ancien conservé) :
         # retirés de la file en fin de transfert. Erreurs et conflits passés y restent.
         settled: list[dict] = []
+        # Seuls éléments dont la fiche est écrite. L'existence de la destination
+        # ne suffit pas : c'est peut-être l'ancien fichier, conservé.
+        transferred: list[dict] = []
 
         # Suivi des répertoires déjà déplacés vers sandbox (éviter de move N fois)
         _moved_to_sandbox: set[str] = set()
@@ -1219,14 +1223,9 @@ async def _run_web_transfer(
         if not dry_run:
             from src.services.transfer_persistence import persist_transfers
 
-            done = [
-                t
-                for t in transfers
-                if t.get("destination") and Path(str(t["destination"])).exists()
-            ]
             session = container.session()
             try:
-                series_ids, failures = persist_transfers(session, done)
+                series_ids, failures = persist_transfers(session, transferred)
             finally:
                 session.close()
             for name, error in failures:
