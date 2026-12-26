@@ -1,3 +1,28 @@
+## v2.41.0 (2026-12-27)
+
+### Feat
+
+- **ui**: profils spectateurs, suivi par épisode, À voir et reprise de lecture
+- **remote**: télécommande DuneHD mobile flottante et route /viewer/select
+- **player**: sauvegarde et reprise de lecture (mpv IPC, SSH/Windows, DuneHD)
+- **viewer**: modèle ViewerStateModel, migration v16 et service viewer_state
+- **config**: exposer Jellyfin, Deluge, Sandbox, hardlinks et test de connexion HTMX
+- **web**: embarquer htmx.min.js localement pour une autonomie 100 % hors-ligne
+- **imdb**: isoler imdb_ratings et imdb_akas (FR/EN) dans imdb_cache.db
+
+### Fix
+
+- **web**: réserver config, import et actions admin à la machine maître et masquer la nav foyer
+
+### Refactor
+
+- **db,web**: versionner les migrations via PRAGMA user_version et généraliser session_scope()
+- **maintenance**: découper maintenance.py en sous-package (helpers, check, cleanup, trash, sandbox)
+
+### Perf
+
+- **library,jellyfin**: éliminer les requêtes N+1 et mettre en cache les facettes
+
 ## v2.40.2 (2026-12-26)
 
 ### Fix
