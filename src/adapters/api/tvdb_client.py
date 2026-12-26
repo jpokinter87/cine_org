@@ -92,28 +92,28 @@ class TVDBClient(IMediaAPIClient):
             self._token_lock = asyncio.Lock()
         return self._token_lock
 
-    async def _ensure_token(self, force_refresh: bool = False) -> str:
+    async def _ensure_token(self, rejected: Optional[str] = None) -> str:
         """
         S'assure qu'un token JWT valide est disponible.
 
-        Obtient un nouveau token si aucun n'existe, s'il est proche
-        de l'expiration ou si ``force_refresh`` est vrai (après un 401).
+        Args:
+            rejected: Token qui vient d'être refusé (401). Il est renouvelé une
+                seule fois, même si plusieurs requêtes l'ont vu refusé ensemble.
         """
-        if (
-            not force_refresh
-            and self._token
-            and self._token_expiry
-            and datetime.now() < self._token_expiry
-        ):
+
+        def _usable() -> bool:
+            return bool(
+                self._token
+                and self._token != rejected
+                and self._token_expiry
+                and datetime.now() < self._token_expiry
+            )
+
+        if _usable():
             return self._token
 
         async with self._get_token_lock():
-            if (
-                not force_refresh
-                and self._token
-                and self._token_expiry
-                and datetime.now() < self._token_expiry
-            ):
+            if _usable():
                 return self._token
 
             client = await self._get_client()
@@ -158,6 +158,7 @@ class TVDBClient(IMediaAPIClient):
         client = await self._get_client()
 
         for attempt in range(2):
+            token = self._token
             try:
                 response = await request_with_retry(
                     client,
@@ -171,9 +172,7 @@ class TVDBClient(IMediaAPIClient):
                 if e.response.status_code == 404:
                     return None
                 if e.response.status_code == 401 and attempt == 0:
-                    self._token = None
-                    self._token_expiry = None
-                    await self._ensure_token(force_refresh=True)
+                    await self._ensure_token(rejected=token)
                     continue
                 raise
 
@@ -359,7 +358,9 @@ class TVDBClient(IMediaAPIClient):
         unique = dict.fromkeys(c["personName"] for c in actors)
         names = tuple(unique)[:MAX_CREDIT_ACTORS]
 
-        await self._cache.set_details(cache_key, names)
+        # Fiche encore vide : ne pas la figer 7 jours
+        if names:
+            await self._cache.set_details(cache_key, names)
         return names
 
     async def get_season_names(self, series_id: str) -> dict[int, tuple[str, ...]]:
@@ -513,6 +514,7 @@ class TVDBClient(IMediaAPIClient):
         while True:
             response = None
             for attempt in range(2):
+                token = self._token
                 try:
                     response = await request_with_retry(
                         client,
@@ -526,9 +528,7 @@ class TVDBClient(IMediaAPIClient):
                     if e.response.status_code == 404:
                         return all_episodes
                     if e.response.status_code == 401 and attempt == 0:
-                        self._token = None
-                        self._token_expiry = None
-                        await self._ensure_token(force_refresh=True)
+                        await self._ensure_token(rejected=token)
                         continue
                     raise
 

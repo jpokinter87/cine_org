@@ -534,7 +534,7 @@ class TestTMDBClientCreditNames:
                 json={
                     "id": 1,
                     "created_by": [{"name": "Veena Sud"}],
-                    "credits": {"cast": [{"name": "Mireille Enos"}]},
+                    "aggregate_credits": {"cast": [{"name": "Mireille Enos"}]},
                 },
             )
         )

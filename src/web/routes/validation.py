@@ -70,11 +70,17 @@ _MAX_ENRICHED_CANDIDATES = 10
 _SERIES_SOURCES = ("tvdb", "tmdb_tv")
 
 
+# S01E01, S1E1, S01E100 ou 1x01 (mais pas 1920x1080 ni x264)
+_EPISODE_RE = re.compile(
+    r"\bS\d{1,2}[ ._-]?E\d{1,3}|\b\d{1,2}x\d{2,3}(?!\d)", re.IGNORECASE
+)
+
+
 def _is_series(candidates: list[SearchResult], filename: str) -> bool:
-    """Détecte si le fichier est une série (source tvdb ou pattern SxxExx)."""
+    """Détecte si le fichier est une série (source tvdb, SxxExx ou 1x01)."""
     if candidates and candidates[0].source == "tvdb":
         return True
-    return bool(re.search(r"[Ss]\d{2}[Ee]\d{2}", filename))
+    return bool(_EPISODE_RE.search(filename))
 
 
 def _format_size(size_bytes: int) -> str:
