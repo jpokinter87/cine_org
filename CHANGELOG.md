@@ -1,3 +1,9 @@
+## v2.35.2 (2026-12-26)
+
+### Fix
+
+- **doublons**: ne plus confondre les homonymes d'années différentes
+
 ## v2.35.1 (2026-12-16)
 
 ### Fix

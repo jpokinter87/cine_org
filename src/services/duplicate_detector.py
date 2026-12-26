@@ -12,7 +12,7 @@ SimilarContentInfo) et QualityScorerService.
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Iterator, Optional
 
 from src.services.quality_scorer import (
     AUDIO_CODEC_SCORES,
@@ -46,6 +46,7 @@ class DuplicateMatch:
     quality: Optional[QualityComparison] = None
     existing_seasons: Optional[set[int]] = None
     existing_episodes: Optional[set[str]] = None
+    existing_year: Optional[int] = None
 
 
 # Articles ignorés pour la normalisation des titres
@@ -268,6 +269,16 @@ def score_video_file(path: Path) -> float:
     )
 
 
+def _are_homonyms(year_a: Optional[int], year_b: Optional[int]) -> bool:
+    """
+    True si deux années connues désignent des œuvres distinctes de même titre.
+
+    Un an d'écart reste un doublon possible (dates divergentes entre bases),
+    de même qu'une année absente : l'utilisateur tranche.
+    """
+    return year_a is not None and year_b is not None and abs(year_a - year_b) > 1
+
+
 class DuplicateDetector:
     """
     Détecte les doublons pré-transfert dans les répertoires symlinks.
@@ -297,7 +308,25 @@ class DuplicateDetector:
             is_series: True pour les séries.
 
         Returns:
-            DuplicateMatch si un doublon est trouvé, None sinon.
+            DuplicateMatch si un doublon est trouvé, None sinon. S'il y en a
+            plusieurs, celui de même année est préféré.
+        """
+        matches = self.detect_all(title, year, video_dir, is_series)
+        return matches[0] if matches else None
+
+    def detect_all(
+        self,
+        title: str,
+        year: Optional[int],
+        video_dir: Path,
+        is_series: bool = False,
+    ) -> list[DuplicateMatch]:
+        """
+        Tous les contenus de même titre, hors homonymes d'une autre année.
+
+        Une série peut être répartie sur plusieurs dossiers (« Titre » et
+        « Titre (Année) ») : s'arrêter au premier masquerait les autres.
+        Les contenus de même année viennent en tête.
         """
         if is_series:
             roots = [
@@ -310,15 +339,16 @@ class DuplicateDetector:
         normalized_new = _normalize_title(title)
         new_name = f"{title} ({year})" if year else title
 
+        matches: list[DuplicateMatch] = []
         for root in roots:
-            if not root.exists():
-                continue
-            match = self._scan_directory_recursive(
-                root, normalized_new, new_name, title, year, is_series
-            )
-            if match is not None:
-                return match
-        return None
+            if root.exists():
+                matches.extend(
+                    self._scan_directory_recursive(
+                        root, normalized_new, new_name, title, year, is_series
+                    )
+                )
+        matches.sort(key=lambda m: m.existing_year != year)
+        return matches
 
     def _scan_directory_recursive(
         self,
@@ -328,12 +358,12 @@ class DuplicateDetector:
         title: str,
         year: Optional[int],
         is_series: bool,
-    ) -> Optional[DuplicateMatch]:
+    ) -> Iterator[DuplicateMatch]:
         """Scanne récursivement les sous-répertoires à la recherche d'un titre similaire."""
         try:
             entries = list(directory.iterdir())
         except OSError:
-            return None
+            return
 
         for entry in entries:
             # Pour les films rangés directement dans Films/{Genre}/[subdivision]/Titre (Année)...mkv
@@ -347,7 +377,9 @@ class DuplicateDetector:
                     existing_title, existing_year = m.group(1).strip(), int(m.group(2))
                 else:
                     existing_title, existing_year = entry.stem, None
-                if normalized_new == _normalize_title(existing_title):
+                if normalized_new == _normalize_title(
+                    existing_title
+                ) and not _are_homonyms(existing_year, year):
                     file_info = self._build_single_file_info(entry)
                     if existing_year is None and year is not None:
                         reason = f"L'existant n'a pas d'année, le nouveau a ({year})"
@@ -363,11 +395,12 @@ class DuplicateDetector:
                         )
                     else:
                         reason = "Contenu existant avec le même nom"
-                    return DuplicateMatch(
+                    yield DuplicateMatch(
                         existing_dir=entry,
                         existing_title=existing_title,
                         existing_files=[file_info],
                         similarity_reason=reason,
+                        existing_year=existing_year,
                     )
                 continue
 
@@ -380,6 +413,8 @@ class DuplicateDetector:
             normalized_existing = _normalize_title(existing_title)
 
             if normalized_new == normalized_existing:
+                if _are_homonyms(existing_year, year):
+                    continue
                 # Titre similaire trouvé — vérifier qu'il y a des fichiers
                 files_info = self._collect_files_info(subdir, is_series)
 
@@ -414,24 +449,22 @@ class DuplicateDetector:
                     existing_seasons = self._collect_existing_seasons(subdir)
                     existing_episodes = self._collect_existing_episodes(subdir)
 
-                return DuplicateMatch(
+                yield DuplicateMatch(
                     existing_dir=subdir,
                     existing_title=existing_title,
                     existing_files=files_info,
                     similarity_reason=reason,
                     existing_seasons=existing_seasons,
                     existing_episodes=existing_episodes,
+                    existing_year=existing_year,
                 )
+                continue
 
             # Descendre dans les sous-répertoires de subdivision (lettres, plages, genres)
             if self._is_subdivision_dir(subdir) or not is_series:
-                result = self._scan_directory_recursive(
+                yield from self._scan_directory_recursive(
                     subdir, normalized_new, new_name, title, year, is_series
                 )
-                if result:
-                    return result
-
-        return None
 
     def _build_single_file_info(self, video_file: Path) -> ExistingFileInfo:
         """Construit ExistingFileInfo pour un fichier vidéo (film en répertoire plat)."""

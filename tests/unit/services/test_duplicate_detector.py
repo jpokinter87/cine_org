@@ -488,3 +488,101 @@ class TestScoreVideoFile:
             side_effect=lambda p: by_name[Path(p).name],
         ):
             assert score_video_file(uhd) > score_video_file(fhd)
+
+
+def _episode(series_dir: Path, name: str) -> None:
+    """Crée un épisode dans Saison XX (déduite du nom SxxExx)."""
+    saison = series_dir / f"Saison {name.split('S')[-1][:2]}"
+    saison.mkdir(parents=True, exist_ok=True)
+    (saison / name).write_bytes(b"\x00" * 1024)
+
+
+class TestHomonymes:
+    """Même titre, années nettement différentes : œuvres distinctes."""
+
+    def test_series_homonyme_ignoree(self, detector, video_dir):
+        """Dark Matter (2015) n'est pas un doublon de Dark Matter (2024)."""
+        root = video_dir / "Series" / "TV" / "D"
+        _episode(root / "Dark Matter (2015)", "Dark Matter (2015) - S02E01.mkv")
+
+        assert detector.detect_duplicate("Dark Matter", 2024, video_dir, True) is None
+
+    def test_film_homonyme_ignore(self, detector, video_dir):
+        """War Machine (2026) n'est pas un doublon de War Machine (2017)."""
+        films = video_dir / "Films" / "SF"
+        films.mkdir(parents=True)
+        (films / "War Machine (2026) MULTi AV1 1080p.mkv").write_bytes(b"\x00")
+
+        assert detector.detect_duplicate("War Machine", 2017, video_dir) is None
+
+    def test_un_an_d_ecart_reste_a_trancher(self, detector, video_dir):
+        """Un an d'écart = dates de sortie divergentes entre bases : à trancher."""
+        films = video_dir / "Films" / "Drame"
+        films.mkdir(parents=True)
+        (films / "Phoenix (2015) MULTi 1080p.mkv").write_bytes(b"\x00")
+
+        assert detector.detect_duplicate("Phoenix", 2014, video_dir) is not None
+
+    def test_homonyme_ne_masque_pas_le_vrai_doublon(self, detector, video_dir):
+        """Le vrai doublon est trouvé même si l'homonyme est lu avant ou après."""
+        root = video_dir / "Series" / "TV" / "D"
+        for year in (2015, 2024, 1998):
+            _episode(
+                root / f"Dark Matter ({year})", f"Dark Matter ({year}) - S02E01.mkv"
+            )
+
+        result = detector.detect_duplicate("Dark Matter", 2024, video_dir, True)
+
+        assert result is not None
+        assert result.existing_dir.name == "Dark Matter (2024)"
+
+
+class TestEpisodesSurPlusieursDossiers:
+    """Une série répartie entre « Titre » et « Titre (Année) »."""
+
+    @pytest.mark.parametrize("episode", ["S01E01", "S01E13"])
+    def test_chaque_episode_compare_a_son_dossier(self, video_dir, episode):
+        """Defiance : S01E01 est dans le dossier sans année, S01E13 dans l'autre."""
+        from src.adapters.cli.batch_builder import _detect_duplicates
+
+        root = video_dir / "Series" / "TV" / "D"
+        _episode(root / "Defiance", "Defiance - S01E01.mkv")
+        _episode(root / "Defiance (2013)", "Defiance (2013) - S01E13.mkv")
+        expected = {"S01E01": "Defiance", "S01E13": "Defiance (2013)"}
+
+        [t] = _detect_duplicates(
+            [
+                {
+                    "title": "Defiance",
+                    "year": 2013,
+                    "is_series": True,
+                    "new_filename": f"Defiance (2013) - {episode} - x.mkv",
+                }
+            ],
+            video_dir,
+        )
+
+        assert t["has_duplicate"] is True
+        assert t["duplicate_match"].existing_dir.name == expected[episode]
+
+    def test_episode_absent_partout_n_est_pas_un_doublon(self, video_dir):
+        """Un épisode présent dans aucun des dossiers reste prêt à ranger."""
+        from src.adapters.cli.batch_builder import _detect_duplicates
+
+        root = video_dir / "Series" / "TV" / "D"
+        _episode(root / "Defiance", "Defiance - S01E01.mkv")
+        _episode(root / "Defiance (2013)", "Defiance (2013) - S01E13.mkv")
+
+        [t] = _detect_duplicates(
+            [
+                {
+                    "title": "Defiance",
+                    "year": 2013,
+                    "is_series": True,
+                    "new_filename": "Defiance (2013) - S02E01 - x.mkv",
+                }
+            ],
+            video_dir,
+        )
+
+        assert t["has_duplicate"] is False

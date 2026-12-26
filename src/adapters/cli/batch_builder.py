@@ -1069,7 +1069,7 @@ def _detect_duplicates(
     detector = DuplicateDetector()
 
     # Détecter par titre unique (éviter de scanner N fois pour N épisodes d'une même série)
-    seen_titles: dict[str, object] = {}
+    seen_titles: dict[str, list] = {}
 
     for t in transfers:
         title = t.get("title", "")
@@ -1078,15 +1078,16 @@ def _detect_duplicates(
         cache_key = f"{title}|{year}|{is_series}"
 
         if cache_key in seen_titles:
-            match = seen_titles[cache_key]
+            matches = seen_titles[cache_key]
         else:
-            match = detector.detect_duplicate(
+            matches = detector.detect_all(
                 title=title,
                 year=year,
                 video_dir=video_dir,
                 is_series=is_series,
             )
-            seen_titles[cache_key] = match
+            seen_titles[cache_key] = matches
+        match = matches[0] if matches else None
 
         if match is not None:
             # Séries : vérifier au niveau épisode, pas saison.
@@ -1096,6 +1097,16 @@ def _detect_duplicates(
                 ep_m = re.search(r"S(\d+)E(\d+)", new_fn, re.IGNORECASE)
                 if ep_m:
                     new_ep_key = f"S{int(ep_m.group(1)):02d}E{int(ep_m.group(2)):02d}"
+                    # Série répartie sur plusieurs dossiers : comparer à celui
+                    # qui contient l'épisode
+                    match = next(
+                        (
+                            m
+                            for m in matches
+                            if new_ep_key in (m.existing_episodes or ())
+                        ),
+                        match,
+                    )
                     # Vérification par épisode exact (prioritaire)
                     if match.existing_episodes and new_ep_key not in match.existing_episodes:
                         t["has_duplicate"] = False

@@ -523,7 +523,8 @@ La détection des doublons est effectuée **avant** le transfert. Un dialogue ov
 **Critères de détection** :
 
 - Titre normalisé (articles Le/La/The/A ignorés, accents retirés, ponctuation).
-- Année exacte.
+- Année : deux années connues et distantes de plus d'un an désignent des œuvres différentes (*Dark Matter* 2015 et 2024) et ne sont pas des doublons. Un an d'écart ou une année absente reste à trancher.
+- Tous les dossiers de même titre sont examinés : si une série est répartie entre « Titre » et « Titre (Année) », chaque épisode est comparé au dossier qui le contient.
 - Pour les séries : saison + épisode déjà présents en DB (les saisons partielles sont respectées).
 
 **Cascade série** : si plusieurs épisodes d'une même série (titre + année) sont en doublon, la décision prise sur un épisode s'applique automatiquement à tout le groupe.
@@ -1889,7 +1890,7 @@ L'encart **En cours de téléchargement** liste les fichiers écartés par le [g
 - **Ranger les N prêts** ne déplace **que** les fichiers prêts : les fichiers à arbitrer et les doublons non tranchés restent en attente, avec leurs choix, pour un passage suivant. Pendant le rangement, la zone de droite montre la progression en temps réel (SSE) et les conflits éventuels à trancher (collision de nom, contenu similaire).
 - **Rangement** : renommage au format standard, structure de répertoires (genre/lettre/subdivision pour les films, type/lettre/titre/saison pour les séries), symlinks dans `video/`, hardlinks de seeding dans `downloads/`.
 - **Fiches créées après le rangement** : une fiche film, série ou épisode n'est créée (ou mise à jour) qu'une fois son fichier réellement en place. Si l'enregistrement échoue malgré un déplacement réussi, le fichier reste à sa place et le **compte rendu** le signale (« fiche non créée », avec le rattrapage `uv run cineorg import` puis `enrich`). Même comportement en CLI (`process`, `validate batch`).
-- **Compte rendu** : fichiers rangés et leur destination, fiches non créées, doublons ignorés, erreurs, téléchargements encore en cours ; boutons « Voir dans la bibliothèque » et « Vue d'ensemble ». Les fichiers réglés sortent de la file ; seuls les échecs et les conflits passés y restent.
+- **Compte rendu** : fichiers rangés et leur destination, fichiers non rangés en attente de ton choix (doublons à trancher, à arbitrer), fiches non créées, doublons ignorés, erreurs, téléchargements encore en cours ; boutons « Voir dans la bibliothèque » et « Vue d'ensemble ». Les fichiers réglés sortent de la file ; seuls les échecs et les conflits passés y restent.
 
 - **Rescanner est incrémental** : la file n'est plus vidée. Un fichier déjà en file garde son statut et le choix fait, même pas encore rangé, sans nouvel appel aux API. Seuls les nouveaux téléchargements sont analysés et validés automatiquement. Un fichier qui n'est plus dans les téléchargements (supprimé, renommé) sort de la file, et un fichier **ignoré** est réanalysé à chaque scan. La colonne indique « Scan de HH:MM · N nouveaux · M retirés ». La commande `process` garde son comportement : elle repart de zéro.
 
