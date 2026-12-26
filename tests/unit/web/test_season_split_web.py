@@ -261,3 +261,17 @@ def test_decoupage_alternatif_accepte_n_est_plus_signale(env):
     env.session.commit()
     progress = _scan(env)
     assert progress.anomaly_groups == []
+
+
+def test_echec_apres_fusion_bloque_le_rangement(env):
+    """Audit C3 : un échec après la fusion ne lève pas le garde-fou, un scan répare."""
+    _scan(env)
+    extract = env.container.media_info_extractor.return_value.extract
+    extract.side_effect = OSError("NAS injoignable")
+    page = _confirm(env)
+    assert "Relance un scan" in page
+    state = env.app.state
+    batch = [{"is_series": True, "pending": SimpleNamespace(id="inconnu")}]
+    assert "Rescanner" in import_mod._unchecked_seasons_message(state, batch)
+    # Lecture en échec avant toute écriture : la file est intacte
+    assert len(env.service.list_pending()) == 4

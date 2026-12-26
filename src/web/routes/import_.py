@@ -336,7 +336,8 @@ def _unchecked_seasons_message(state, transfers: list[dict]) -> str:
     scan = getattr(state, "workflow_progress", None)
     if scan is None or scan.error:
         return (
-            "Erreur : aucun scan réussi depuis le démarrage du service. Clique sur "
+            "Erreur : aucun scan réussi depuis le démarrage du service ou la "
+            "dernière fusion. Clique sur "
             "« Rescanner » pour vérifier la numérotation des épisodes avant de ranger."
         )
     seasons = [

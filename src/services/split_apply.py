@@ -116,22 +116,23 @@ async def validate_season(
     Returns:
         (nombre de fichiers validés, noms de ceux restés en attente)
     """
+    # Lectures faillibles (NAS, mediainfo) avant toute écriture en base
+    video_files = {
+        episode: VideoFile(
+            path=output,
+            filename=output.name,
+            size_bytes=output.stat().st_size,
+            media_info=await asyncio.to_thread(media_info_extractor.extract, output),
+        )
+        for episode, output in merged.items()
+    }
+
     queue: list[PendingValidation] = []
     for target in proposal.targets:
-        output = merged.get(target.episode)
-        if output is None:
+        if target.episode not in video_files:
             queue.append(target.sources[0].pending)
             continue
-        video_file = video_file_repo.save(
-            VideoFile(
-                path=output,
-                filename=output.name,
-                size_bytes=output.stat().st_size,
-                media_info=await asyncio.to_thread(
-                    media_info_extractor.extract, output
-                ),
-            )
-        )
+        video_file = video_file_repo.save(video_files[target.episode])
         queue.append(
             pending_repo.save(PendingValidation(video_file=video_file, candidates=[]))
         )
