@@ -5826,6 +5826,14 @@ details[open] > .maint-issue-toggle::before {
     transition: color 0.15s;
     text-decoration: none;
 }
+/* Bouton d'un film restauré après lecture dans une ligne : icône seule, comme avant */
+.lib-episode-row .play-btn {
+    padding: 0.15rem 0.35rem;
+    border: none;
+    color: var(--text-muted);
+    font-size: 0;
+}
+.lib-episode-row .play-btn:hover,
 .lib-episode-play-btn:hover {
     color: var(--accent);
 }

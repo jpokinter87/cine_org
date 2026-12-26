@@ -16,7 +16,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
+from loguru import logger
 from sqlalchemy import Engine, event
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import NullPool
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -451,6 +453,19 @@ def _run_migrations() -> None:
                 )
             )
             conn.commit()
+
+        # Unicité des versions d'un film : un même fichier ne compte qu'une fois
+        try:
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS ux_movie_versions_file "
+                    "ON movie_versions(movie_id, file_path)"
+                )
+            )
+            conn.commit()
+        except IntegrityError:
+            conn.rollback()
+            logger.warning("Versions de films en double : unicité non garantie")
 
         # Migration 13: Colonnes de complétude sur series (phase série-completeness)
         result = conn.execute(text("PRAGMA table_info(series)"))

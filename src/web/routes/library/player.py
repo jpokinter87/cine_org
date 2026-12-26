@@ -48,11 +48,8 @@ _SSH_USER_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 _SSH_HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9.-]*$")
 _VALID_ENTITY_TYPES = frozenset(
     {
-        "movie",
-        "episode",
-        "movie-part",
-        "movie-version",
         "movies",
+        "series",
         "episodes",
         "movie-parts",
         "movie-versions",
@@ -356,7 +353,7 @@ def _playing_html(
     pid: int, entity_type: str, entity_id: int, profile_name: str = ""
 ) -> str:
     """Fragment HTML avec polling status pendant la lecture."""
-    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movie"
+    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movies"
     label = "Lecture en cours…"
     if profile_name:
         label = f"Lecture en cours… ({html.escape(profile_name)})"
@@ -372,7 +369,7 @@ def _playing_html(
 
 def _error_html(message: str, entity_type: str, entity_id: int) -> str:
     """Fragment HTML pour erreur de lecture (SSH échoué, etc.)."""
-    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movie"
+    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movies"
     return (
         f'<span class="play-error"'
         f' hx-get="/library/play-status/0?entity_type={safe_type}'
@@ -388,7 +385,7 @@ async def play_status(
     request: Request, pid: int, entity_type: str = "", entity_id: int = 0
 ):
     """Verifie si le lecteur tourne encore ; sinon retourne le bouton Visionner."""
-    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movie"
+    safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movies"
     if pid == 0:
         # PID 0 = erreur affichée temporairement, restaurer le bouton
         return HTMLResponse(_play_button_html(safe_type, entity_id))
