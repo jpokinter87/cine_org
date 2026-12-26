@@ -128,3 +128,21 @@ def test_pas_de_reconstruction_du_lot_pendant_un_rangement():
 
     state = SimpleNamespace(transfer_batch=None, transfer_progress=TransferProgress())
     assert ensure_batch_fresh(state, MagicMock()) is None
+
+
+def test_compte_rendu_signale_les_fichiers_restes_en_attente(make_client):
+    """Un doublon non tranché n'est pas rangé : le compte rendu doit le dire."""
+    pendings, batch = _scenario()
+    client, _, _ = make_client(pendings)
+    client.app.state.transfer_batch = batch
+    progress = TransferProgress()
+    progress.complete = True
+    client.app.state.transfer_progress = progress
+
+    html = client.get("/import/report").text
+    section = html.split("Non rangés, en attente de ton choix · 2")[1].split(
+        "</section>"
+    )[0]
+
+    assert "Heat (1995)" in section
+    assert "Inconnu" in section
