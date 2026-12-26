@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import get_session, session_scope
 from ....infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
@@ -203,10 +203,9 @@ async def delete_batch(request: Request):
 
     container = request.app.state.container
     file_system = container.file_system()
-    session = next(get_session())
     deleted = 0
 
-    try:
+    with session_scope(get_session) as session:
         for item in items:
             if item.type == "movie":
                 movie = session.get(MovieModel, item.id)
@@ -223,9 +222,6 @@ async def delete_batch(request: Request):
                 deleted += 1
 
         session.commit()
-
-    finally:
-        session.close()
 
     return JSONResponse({"deleted": deleted})
 
@@ -245,8 +241,7 @@ async def delete_phantom_series(request: Request, series_id: int):
 
     container = request.app.state.container
     file_system = container.file_system()
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return JSONResponse({"error": "Série non trouvée"}, status_code=404)
@@ -257,8 +252,6 @@ async def delete_phantom_series(request: Request, series_id: int):
             )
         _delete_series_record(session, series, file_system, "phantom_delete")
         session.commit()
-    finally:
-        session.close()
 
     response = Response(status_code=200)
     response.headers["HX-Redirect"] = "/library/"
@@ -279,8 +272,7 @@ async def delete_phantom_movie(request: Request, movie_id: int):
 
     container = request.app.state.container
     file_system = container.file_system()
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return JSONResponse({"error": "Film non trouvé"}, status_code=404)
@@ -291,8 +283,6 @@ async def delete_phantom_movie(request: Request, movie_id: int):
             )
         _delete_movie_record(session, movie, file_system, "phantom_delete")
         session.commit()
-    finally:
-        session.close()
 
     response = Response(status_code=200)
     response.headers["HX-Redirect"] = "/library/"

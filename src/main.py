@@ -98,54 +98,88 @@ def main_callback(
         state["verbose"] = verbose
 
 
-# Monter les commandes depuis commands.py
-app.command()(process)
-app.command()(pending)
+# Workflow & ingestion
+app.command(rich_help_panel="Workflow")(process)
+app.command(rich_help_panel="Workflow")(pending)
+app.add_typer(validate_app, name="validate", rich_help_panel="Workflow")
+
+# Enrichissement métadonnées & complétude
+app.command(rich_help_panel="Enrichissement")(enrich)
+app.command(name="enrich-ratings", rich_help_panel="Enrichissement")(enrich_ratings)
+app.command(name="enrich-imdb-ids", rich_help_panel="Enrichissement")(enrich_imdb_ids)
+app.command(name="enrich-series", rich_help_panel="Enrichissement")(enrich_series)
+app.command(name="enrich-movies-credits", rich_help_panel="Enrichissement")(
+    enrich_movies_credits
+)
+app.command(name="enrich-collections", rich_help_panel="Enrichissement")(
+    enrich_collections
+)
+app.command(name="enrich-tech", rich_help_panel="Enrichissement")(enrich_tech)
+app.command(name="enrich-episode-titles", rich_help_panel="Enrichissement")(
+    enrich_episode_titles
+)
+app.command(name="enrich-tvdb-ids", rich_help_panel="Enrichissement")(enrich_tvdb_ids)
+app.command(name="check-completeness", rich_help_panel="Enrichissement")(
+    check_completeness
+)
+app.command(name="missing-episodes", rich_help_panel="Enrichissement")(missing_episodes)
+
+# Maintenance & réparation
+app.command(rich_help_panel="Maintenance & Réparation")(check)
+app.command(rich_help_panel="Maintenance & Réparation")(cleanup)
+app.command(rich_help_panel="Maintenance & Réparation")(consolidate)
+app.command(rich_help_panel="Maintenance & Réparation")(regroup)
+app.command(rich_help_panel="Maintenance & Réparation")(reconcile)
+app.command(name="repair-links", rich_help_panel="Maintenance & Réparation")(
+    repair_links
+)
+app.command(name="fix-symlinks", rich_help_panel="Maintenance & Réparation")(
+    fix_symlinks
+)
+app.command(name="fix-bad-links", rich_help_panel="Maintenance & Réparation")(
+    fix_bad_links
+)
+app.command(name="fix-series-symlinks", rich_help_panel="Maintenance & Réparation")(
+    fix_series_symlinks
+)
+app.command(name="clean-titles", rich_help_panel="Maintenance & Réparation")(
+    clean_titles
+)
+app.command(name="check-duplicates", rich_help_panel="Maintenance & Réparation")(
+    check_duplicates
+)
+app.command(name="purge-hardlinks", rich_help_panel="Maintenance & Réparation")(
+    purge_hardlinks
+)
+app.command(name="rename-canonical", rich_help_panel="Maintenance & Réparation")(
+    rename_canonical
+)
+app.command(name="relink-movies", rich_help_panel="Maintenance & Réparation")(
+    relink_movies
+)
+
+# Import initial & migrations
 # Note: "import" est un mot reserve Python, donc on utilise name= explicitement
-app.command(name="import")(import_library)
+app.command(name="import", rich_help_panel="Import & Migration")(import_library)
+app.command(name="populate-movies", rich_help_panel="Import & Migration")(
+    populate_movies
+)
+app.command(name="populate-series", rich_help_panel="Import & Migration")(
+    populate_series
+)
+app.command(name="link-movies", rich_help_panel="Import & Migration")(link_movies)
+app.command(name="link-movie-parts", rich_help_panel="Import & Migration")(
+    link_movie_parts
+)
+app.command(name="link-movie-version", rich_help_panel="Import & Migration")(
+    link_movie_version
+)
+app.command(name="migrate-series", rich_help_panel="Import & Migration")(migrate_series)
+app.add_typer(migrate_nas_app, name="migrate-nas", rich_help_panel="Import & Migration")
 
-# Commandes de maintenance
-app.command()(enrich)
-app.command(name="populate-movies")(populate_movies)
-app.command(name="populate-series")(populate_series)
-app.command(name="link-movies")(link_movies)
-app.command(name="link-movie-parts")(link_movie_parts)
-app.command(name="link-movie-version")(link_movie_version)
-app.command(name="enrich-ratings")(enrich_ratings)
-app.command(name="enrich-imdb-ids")(enrich_imdb_ids)
-app.command(name="enrich-series")(enrich_series)
-app.command(name="enrich-movies-credits")(enrich_movies_credits)
-app.command(name="enrich-collections")(enrich_collections)
-app.command(name="repair-links")(repair_links)
-app.command()(consolidate)
-app.command()(check)
-app.command()(cleanup)
-app.command()(regroup)
-app.command(name="fix-symlinks")(fix_symlinks)
-app.command(name="fix-bad-links")(fix_bad_links)
-app.command(name="clean-titles")(clean_titles)
-app.command(name="enrich-tech")(enrich_tech)
-app.command(name="enrich-episode-titles")(enrich_episode_titles)
-app.command(name="enrich-tvdb-ids")(enrich_tvdb_ids)
-app.command()(reconcile)
-app.command(name="migrate-series")(migrate_series)
-app.command(name="fix-series-symlinks")(fix_series_symlinks)
-app.command(name="check-duplicates")(check_duplicates)
-app.command(name="purge-hardlinks")(purge_hardlinks)
-app.command(name="rename-canonical")(rename_canonical)
-app.command(name="relink-movies")(relink_movies)
-app.command(name="check-completeness")(check_completeness)
-app.command(name="missing-episodes")(missing_episodes)
-app.command(name="jellyfin-sync")(jellyfin_sync)
-
-# Monter validate_app comme sous-commande
-app.add_typer(validate_app, name="validate")
-
-# Monter imdb_app comme sous-commande
-app.add_typer(imdb_app, name="imdb")
-
-# Monter migrate_nas_app comme sous-commande (plan / apply / status)
-app.add_typer(migrate_nas_app, name="migrate-nas")
+# Intégrations (IMDb, Jellyfin)
+app.add_typer(imdb_app, name="imdb", rich_help_panel="Intégrations")
+app.command(name="jellyfin-sync", rich_help_panel="Intégrations")(jellyfin_sync)
 
 
 def get_config() -> Settings:
@@ -153,7 +187,7 @@ def get_config() -> Settings:
     return container.config()
 
 
-@app.command()
+@app.command(rich_help_panel="Application")
 def info() -> None:
     """Affiche la configuration actuelle."""
     config = get_config()
@@ -162,18 +196,21 @@ def info() -> None:
     typer.echo(f"Stockage : {config.storage_dir}")
     typer.echo(f"Vidéo : {config.video_dir}")
     typer.echo(f"Base de données : {config.database_url}")
+    typer.echo(f"Cache IMDb : {config.imdb_cache_path}")
     typer.echo(f"API TMDB : {'activée' if config.tmdb_enabled else 'désactivée'}")
     typer.echo(f"API TVDB : {'activée' if config.tvdb_enabled else 'désactivée'}")
+    typer.echo(f"Jellyfin : {'activé' if config.jellyfin_api_enabled else 'désactivé'}")
+    typer.echo(f"Deluge : {'activé' if config.deluge_enabled else 'désactivé'}")
     typer.echo(f"Niveau de log : {config.log_level}")
 
 
-@app.command()
+@app.command(rich_help_panel="Application")
 def version() -> None:
     """Affiche les informations de version."""
     typer.echo(f"CineOrg v{get_version()}")
 
 
-@app.command()
+@app.command(rich_help_panel="Workflow")
 def scan() -> None:
     """Scanne les repertoires de telechargements."""
     scanner = container.scanner_service()
@@ -206,7 +243,7 @@ def scan() -> None:
     typer.echo(f"Total: {count} files found")
 
 
-@app.command()
+@app.command(rich_help_panel="Application")
 def serve(
     host: Annotated[str, typer.Option(help="Adresse d'écoute")] = "0.0.0.0",
     port: Annotated[int, typer.Option(help="Port d'écoute")] = 8000,

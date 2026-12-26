@@ -14,6 +14,7 @@ Routes :
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 import html
 import json
 import mimetypes
@@ -24,7 +25,7 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from ....config import Settings
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import get_session, session_scope
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
 from ....services.metadata_overrides import (
     MAX_POSTER_SIZE_BYTES,
@@ -46,18 +47,15 @@ def _get_storage_dir() -> Path:
     return Path(Settings().storage_dir).expanduser()
 
 
-def _load_entity(entity_type: EntityTypeParam, entity_id: int):
-    """Charge MovieModel ou SeriesModel avec la session appropriee."""
-    session = next(get_session())
-    try:
+@contextmanager
+def _entity_session(entity_type: EntityTypeParam, entity_id: int):
+    """Ouvre une session gérée et charge MovieModel ou SeriesModel."""
+    with session_scope(get_session) as session:
         if entity_type == "movies":
             entity = session.get(MovieModel, entity_id)
         else:
             entity = session.get(SeriesModel, entity_id)
-        return entity, session
-    except Exception:
-        session.close()
-        raise
+        yield entity, session
 
 
 def _effective_poster_url(entity, entity_type_singular: str) -> Optional[str]:
@@ -87,8 +85,7 @@ async def edit_metadata_form(
     entity_id: int,
 ):
     """Retourne l'overlay HTMX de formulaire d'edition."""
-    entity, session = _load_entity(entity_type, entity_id)
-    try:
+    with _entity_session(entity_type, entity_id) as (entity, session):
         if entity is None:
             return HTMLResponse(
                 '<div class="edit-error">Entité introuvable.</div>',
@@ -105,8 +102,6 @@ async def edit_metadata_form(
             or entity.overview_override
             or entity.cast_override_json
         )
-    finally:
-        session.close()
 
     return templates.TemplateResponse(
         request,
@@ -160,8 +155,7 @@ async def edit_metadata_save(
     storage_dir = _get_storage_dir()
     entity_type_singular = "movie" if entity_type == "movies" else "series"
 
-    entity, session = _load_entity(entity_type, entity_id)
-    try:
+    with _entity_session(entity_type, entity_id) as (entity, session):
         if entity is None:
             return HTMLResponse(
                 '<div class="edit-error">Entité introuvable.</div>',
@@ -245,8 +239,6 @@ async def edit_metadata_save(
 
         session.add(entity)
         session.commit()
-    finally:
-        session.close()
 
     # HX-Redirect vers la fiche pour recharger avec les nouvelles valeurs
     response = HTMLResponse(

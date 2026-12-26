@@ -132,8 +132,8 @@ Orchestrent les adapters et appliquent les règles métier. Exemples clés :
 
 ### Infrastructure (persistance)
 
-- **`database.py`** : initialisation SQLModel avec **`NullPool`** (pas `QueuePool` — évite l'épuisement des connexions avec `providers.Factory`).
-- **`models.py`** : 9 modèles SQLModel (voir [Persistance](#persistance)).
+- **`database.py`** : initialisation SQLModel avec **`NullPool`** (pas `QueuePool` — évite l'épuisement des connexions avec `providers.Factory`), gestion de session via `session_scope()`, migrations versionnées via `PRAGMA user_version` (`SCHEMA_VERSION = 15`), et attachement automatique `ATTACH DATABASE ... AS imdb_cache` de la base IMDb dédiée (`imdb_cache.db`).
+- **`models.py`** : modèles SQLModel (`movies`, `series`, `episodes`, `movie_parts`, `movie_versions`, `video_files`, `pending_validations`, `trash`, `confirmed_associations`, `hardlinks`, `season_overrides`, `episode_remaps`, `share_sessions`, `imdb_ratings`).
 - **`hash_service.py`** : `compute_file_hash()` en SHA-256 pour déduplication.
 - **`repositories/`** : implémentations SQLModel des ports. Méthodes dédiées : `get_by_tmdb_id`, `search_by_title`, `list_without_ratings`, `get_by_hash`, `update_symlink_path`, etc.
 
@@ -205,19 +205,25 @@ video/    ← symlinks absolus pointant vers storage/
 
 ## Persistance
 
-SQLite via SQLModel, 9 tables.
+SQLite via SQLModel (mode WAL, `PRAGMA foreign_keys=ON`, `PRAGMA user_version` pour les migrations) réparti sur deux fichiers :
+- **`cineorg.db`** (~27 Mo) : tables opérationnelles de la vidéothèque (`movies`, `series`, `episodes`, `movie_parts`, `movie_versions`, `video_files`, `pending_validations`, `trash`, `confirmed_associations`, `hardlinks`, `season_overrides`, `episode_remaps`, `share_sessions`).
+- **`imdb_cache.db`** (~1,1 Go, attaché automatiquement en lecture) : tables de référence IMDb (`imdb_ratings`, `imdb_akas` filtrée FR/US/GB et langues fr/en).
 
-| Modèle | Rôle | Index clés |
-|--------|------|------------|
-| `MovieModel` | Films TMDB | `tmdb_id`, `title`, `file_path`, `symlink_path`, `file_hash`, `imdb_id`, `collection_id` |
-| `SeriesModel` | Séries TVDB/TMDB | `tvdb_id`, `title` |
-| `EpisodeModel` | Épisodes (FK `series_id`) | composite `(series_id, season, episode)` |
+| Modèle / Table | Rôle | Index clés |
+|---|---|---|
+| `MovieModel` | Films TMDB + métadonnées techniques & overrides | `tmdb_id`, `title`, `file_path`, `symlink_path`, `file_hash`, `imdb_id`, `collection_id` |
+| `MovieVersionModel` | Versions supplémentaires d'un film (ex. 1080p + 4K) | `movie_id`, unique `(movie_id, file_path)` |
+| `MoviePartModel` | Parties supplémentaires d'un film multi-parties | `(movie_id, part_number)` |
+| `SeriesModel` | Séries TVDB/TMDB + statut de complétude | `tvdb_id`, `tmdb_id`, `title`, `completeness_status` |
+| `EpisodeModel` | Épisodes (FK `series_id`, `episode_end`, `is_extra`) | composite `(series_id, season_number, episode_number)` |
 | `VideoFileModel` | Fichiers scannés | `path`, `symlink_path`, `file_hash` |
 | `PendingValidationModel` | Validations en attente | FK `video_file_id`, `candidates_json` (top 5), `auto_validated` |
-| `IMDbRatingModel` | Cache dataset IMDb | PK `tconst`, `average_rating`, `num_votes` |
 | `TrashModel` | Corbeille réversible | `entity_type`, `original_id`, `metadata_json` |
 | `ConfirmedAssociationModel` | Associations validées manuellement | `entity_type`, `entity_id` |
 | `HardlinkModel` | Registre hardlinks seeding | `download_path`, `storage_path`, `expires_at` |
+| `SeasonOverrideModel` / `EpisodeRemapModel` | Découpages alternatifs & fusions de saisons | `(tvdb_id, season_number)` |
+| `ShareSessionModel` | Sessions de partage éphémère Jellyfin + Funnel | `media_type`, `media_id` |
+| `imdb_ratings` / `imdb_akas` (`imdb_cache.db`) | Cache local notes et titres alternatifs IMDb | `tconst`, `title_normalized` |
 
 Les hashs SHA-256 permettent la déduplication. Les `candidates_json` sérialisent les top 5 candidats API pour affichage sans nouvel appel.
 
@@ -269,22 +275,24 @@ Routes par domaine (`src/web/routes/`) :
 
 | Module | Rôle |
 |--------|------|
-| `home.py` | Dashboard |
-| `library/browse.py` | Bibliothèque (films + séries, filtres, tri) |
-| `library/detail.py` | Fiche détaillée |
+| `home.py` | Accueil et compteurs vidéothèque |
+| `import_.py` | Écran Import unifié (scan, arbitrage, OCR générique, doublons, rangement — maître seul) |
+| `library/browse.py` | Bibliothèque (films + séries, filtres, facettes en cache, tri) |
+| `library/detail.py` | Fiche détaillée (versions, parties, complétude, notes) |
 | `library/collections.py` | Collections TMDB |
-| `library/reassociate.py` | Réassociation (recherche nouvelle, ID externe) |
-| `library/player.py` | Lecteur intégré (mpv subprocess) |
-| `library/trash.py` | Corbeille |
-| `library/delete.py` | Suppression (localhost only — 403 distant) |
-| `library/suggest.py` | Suggestions qualité |
-| `workflow.py` | Pipeline scan → match (SSE progression) |
-| `validation.py` | Validation interactive (HTMX) |
-| `transfer.py` | Résumé batch, résolution doublons, transfert (SSE) |
-| `quality.py` | Analyse qualité technique |
+| `library/reassociate.py` | Réassociation (recherche nouvelle, ID externe — maître seul) |
+| `library/edit_metadata.py` | Overrides manuels affiche / synopsis / casting (maître seul) |
+| `library/player.py` | Lecteur intégré (`mpv` local/SSH, DuneHD, flux direct VLC Android) |
+| `library/trash.py` | Corbeille (maître seul) |
+| `library/delete.py` | Suppression réversible (maître seul — 403 distant) |
+| `library/merge.py` | Fusion de séries dupliquées (maître seul) |
+| `library/suggest.py` | « Surprends-moi » (suggestion aléatoire navigable) |
+| `share.py` | Partage éphémère Jellyfin + Tailscale Funnel (accessible sur le LAN) |
+| `quality.py` | Tableau de bord qualité & associations suspectes |
 | `duplicates.py` | Doublons DB / physiques |
-| `maintenance.py` | Cleanup, repair, purge corbeille |
-| `config.py` | Configuration (paths, API keys, seuils) |
+| `maintenance/` | Sous-package modulaire (`helpers`, `check`, `cleanup`, `trash`, `sandbox`) |
+| `config.py` | Configuration (chemins, APIs, Jellyfin, Deluge, profils lecteur, tests connexion — maître seul) |
+| `workflow.py` / `validation.py` / `transfer.py` | Services SSE, recherche/lecture arbitrage et redirections vers `/import` |
 
 **Dépendances** (`deps.py`) :
 - `Jinja2Templates` depuis `src/web/templates/`.

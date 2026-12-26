@@ -15,7 +15,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import or_
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import session_scope
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
 from ...deps import templates
 from .helpers import (
@@ -135,8 +135,7 @@ async def suggest(
         except (ValueError, TypeError):
             pass
 
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         result = None
         navigating = False
 
@@ -204,9 +203,6 @@ async def suggest(
             select(SeriesModel.genres_json).where(SeriesModel.genres_json.is_not(None))
         ).all():
             all_genres.update(_parse_genres(gj))
-
-    finally:
-        session.close()
 
     # --- Mettre à jour l'historique ---
     if result and not navigating:

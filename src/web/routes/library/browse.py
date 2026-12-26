@@ -11,7 +11,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import func
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import session_scope
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
 from ....services.movie_versions import count_versions_by_movie
 from ....utils.helpers import normalize_accents, title_sort_key
@@ -204,8 +204,7 @@ async def library_index(
     # Des espaces seuls ne sont pas une recherche
     q = (q or "").strip()
 
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         # Filtres propres aux séries : dès qu'un est actif, aucun film ne doit
         # apparaître (sinon « Tous » les laisse passer).
         series_only_filter = (
@@ -507,9 +506,6 @@ async def library_index(
                     it["matched_alias"] = alias
 
         facets = _get_library_facets(session)
-
-    finally:
-        session.close()
 
     context = {
         "items": page_items,

@@ -18,7 +18,7 @@ from sqlmodel import select
 from loguru import logger
 
 from ....adapters.parsing.guessit_parser import GuessitFilenameParser
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import get_session, session_scope
 from ....infrastructure.persistence.models import (
     ConfirmedAssociationModel,
     EpisodeModel,
@@ -321,13 +321,10 @@ router = APIRouter()
 @router.get("/movies/{movie_id}/reassociate")
 async def movie_reassociate_overlay(request: Request, movie_id: int):
     """Retourne le fragment HTML de l'overlay de recherche pour un film."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return HTMLResponse("<p>Film non trouvé</p>", status_code=404)
-    finally:
-        session.close()
 
     # Duree reelle du fichier via mediainfo (pas la duree TMDB en DB)
     file_duration = _get_file_duration(movie)
@@ -357,12 +354,9 @@ async def movie_reassociate_search(request: Request, movie_id: int, q: str = "")
     tmdb_client = container.tmdb_client()
 
     # Recuperer le film en DB
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         current_tmdb_id = movie.tmdb_id if movie else None
-    finally:
-        session.close()
 
     # Duree reelle du fichier via mediainfo (seule source fiable)
     local_duration = _get_file_duration(movie) if movie else None
@@ -461,12 +455,9 @@ async def movie_reassociate_search_by_id(
         return HTMLResponse(f'<p class="reassociate-empty">{problem}</p>')
 
     # Récupérer la durée locale et le tmdb_id actuel
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         current_tmdb_id = movie.tmdb_id if movie else None
-    finally:
-        session.close()
 
     local_duration = _get_file_duration(movie) if movie else None
     indicator = _duration_indicator(
@@ -530,8 +521,7 @@ async def movie_reassociate_apply(
     imdb_id = ext_ids.get("imdb_id") if ext_ids else None
 
     # Mettre a jour le MovieModel
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return HTMLResponse("<p>Film non trouvé</p>", status_code=404)
@@ -596,8 +586,6 @@ async def movie_reassociate_apply(
 
         session.add(movie)
         session.commit()
-    finally:
-        session.close()
 
     _remove_from_quality_cache("movie", movie_id)
 
@@ -609,19 +597,15 @@ async def movie_reassociate_apply(
 @router.get("/series/{series_id}/reassociate")
 async def series_reassociate_overlay(request: Request, series_id: int):
     """Retourne le fragment HTML de l'overlay de recherche pour une serie."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return HTMLResponse("<p>Série non trouvée</p>", status_code=404)
-    finally:
-        session.close()
 
     local_seasons, local_episodes = _get_local_series_counts(series_id)
 
     # Récupérer le file_path du premier épisode pour identification
-    session2 = next(get_session())
-    try:
+    with session_scope(get_session) as session2:
         from sqlmodel import select
 
         first_ep = session2.exec(
@@ -632,8 +616,6 @@ async def series_reassociate_overlay(request: Request, series_id: int):
             .limit(1)
         ).first()
         sample_file_path = first_ep.file_path if first_ep else None
-    finally:
-        session2.close()
 
     return templates.TemplateResponse(
         request,
@@ -662,12 +644,9 @@ async def series_reassociate_search(request: Request, series_id: int, q: str = "
     tmdb_client = container.tmdb_client()
 
     # Recuperer le tmdb_id actuel pour marquage
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         current_tmdb_id = series.tmdb_id if series else None
-    finally:
-        session.close()
 
     # Compter saisons/episodes locaux
     local_seasons, local_episodes = _get_local_series_counts(series_id)
@@ -761,12 +740,9 @@ async def series_reassociate_search_by_id(
         return HTMLResponse(f'<p class="reassociate-empty">{problem}</p>')
 
     # Récupérer le tmdb_id actuel et les stats locales
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         current_tmdb_id = series.tmdb_id if series else None
-    finally:
-        session.close()
 
     local_seasons, local_episodes = _get_local_series_counts(series_id)
 
@@ -888,8 +864,7 @@ async def series_reassociate_apply(
     imdb_id = ext_ids.get("imdb_id") if ext_ids else None
 
     # Mettre a jour le SeriesModel
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return HTMLResponse("<p>Série non trouvée</p>", status_code=404)
@@ -960,8 +935,6 @@ async def series_reassociate_apply(
         await asyncio.to_thread(
             _rename_series_files, session, series, container.media_info_extractor()
         )
-    finally:
-        session.close()
 
     _remove_from_quality_cache("series", series_id)
 

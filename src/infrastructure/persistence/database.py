@@ -22,6 +22,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.pool import NullPool
 from sqlmodel import Session, SQLModel, create_engine
 
+# Version courante du schéma SQLite (stockée dans PRAGMA user_version).
+# Incrémenter à chaque nouvelle migration dans _run_migrations().
+SCHEMA_VERSION = 15
+
 # Engine global - initialise lors du premier appel a get_engine()
 _engine: Optional[Engine] = None
 # Engine dédié au cache IMDb séparé (imdb_cache.db)
@@ -149,10 +153,25 @@ def get_session() -> Generator[Session, None, None]:
 
 
 @contextmanager
-def session_scope() -> Generator[Session, None, None]:
-    """Context manager garantissant la fermeture de la session SQLModel."""
-    with Session(get_engine()) as session:
+def session_scope(session_factory=None) -> Generator[Session, None, None]:
+    """Context manager garantissant la fermeture de la session SQLModel.
+
+    Délègue à ``session_factory`` (ou ``get_session()`` par défaut) pour rester
+    compatible avec les tests qui surchargent ``get_session``.
+    """
+    factory = session_factory if session_factory is not None else get_session
+    gen = factory()
+    session = next(gen)
+    try:
         yield session
+    finally:
+        try:
+            next(gen)
+        except StopIteration:
+            pass
+        else:
+            gen.close()
+        session.close()
 
 
 def get_imdb_engine(cache_path: Path | None = None) -> Engine:
@@ -335,6 +354,10 @@ def _run_migrations() -> None:
     engine = get_engine()
 
     with engine.connect() as conn:
+        current_version = conn.execute(text("PRAGMA user_version")).scalar_one()
+        if current_version >= SCHEMA_VERSION:
+            return
+
         # Migration 1: Ajouter symlink_path a video_files si manquante
         result = conn.execute(text("PRAGMA table_info(video_files)"))
         columns = [row[1] for row in result.fetchall()]
@@ -618,3 +641,6 @@ def _run_migrations() -> None:
             conn.execute(text("ALTER TABLE episodes ADD COLUMN episode_end INTEGER"))
             _backfill_episode_end(conn)
             conn.commit()
+
+        conn.execute(text(f"PRAGMA user_version = {SCHEMA_VERSION}"))
+        conn.commit()
