@@ -25,6 +25,8 @@ MAX_PARTS = 3
 # Écart admis avec la durée officielle, arrondie au créneau par TVDB
 TOLERANCE_RATIO = 0.12
 TOLERANCE_MIN_MINUTES = 4.0
+# Épisodes très courts : l'écart minimal ne dépasse pas cette part de la durée
+TOLERANCE_MAX_RATIO = 0.25
 
 
 @dataclass(frozen=True)
@@ -76,7 +78,8 @@ class SplitProposal:
 
 
 def _within_tolerance(actual: float, official: float) -> bool:
-    allowed = max(TOLERANCE_MIN_MINUTES, TOLERANCE_RATIO * official)
+    minimum = min(TOLERANCE_MIN_MINUTES, TOLERANCE_MAX_RATIO * official)
+    allowed = max(minimum, TOLERANCE_RATIO * official)
     return abs(actual - official) <= allowed
 
 
@@ -189,6 +192,8 @@ def propose_split(
     Returns:
         La proposition ; ``reason`` explique un refus.
     """
+    if season == 0:
+        return SplitProposal(reason="les épisodes spéciaux ne sont pas redécoupés")
     sources = [
         SplitSource(
             pending=pending,

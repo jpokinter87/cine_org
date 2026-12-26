@@ -149,14 +149,23 @@ def drop_stale_remaps(session: Session) -> set[str]:
         and Path(r.source_path).exists()
         and not _merged_file_exists(session, r)
     }
-    dropped = [r for r in rows if _key(r) in stale]
+    # Saison dont plus aucun fichier n'est là : sa renumérotation s'appliquerait
+    # à tort à un autre fichier arrivant plus tard au même chemin.
+    present = {
+        _key(r)
+        for r in rows
+        if os.path.lexists(r.source_path)
+        or not _is_storage_reachable(Path(r.source_path))
+    }
+    gone = {_key(r) for r in rows} - present
+    dropped = [r for r in rows if _key(r) in stale | gone]
     paths = {r.source_path for r in dropped}
     for row in dropped:
         session.delete(row)
     if dropped:
         session.commit()
         logger.warning(
-            "Fichier fusionné disparu : renumérotation oubliée pour {} fichier(s)",
+            "Fichiers disparus : renumérotation oubliée pour {} fichier(s)",
             len(dropped),
         )
     return paths

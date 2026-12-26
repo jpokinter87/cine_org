@@ -24,6 +24,7 @@ from rapidfuzz import fuzz
 
 from src.core.ports.api_clients import SearchResult
 from src.services.matcher import MatcherService, calculate_series_score
+from src.services.split_merger import media_url
 from src.utils.constants import VIDEO_EXTENSIONS
 from src.utils.helpers import filename_title, normalize_accents
 
@@ -506,7 +507,7 @@ class CreditsReader:
 
         output = await _run(
             *("ffprobe", "-v", "error", "-show_entries", "format=duration"),
-            *("-of", "csv=p=0", str(path)),
+            *("-of", "csv=p=0", media_url(path)),
         )
         try:
             duration = float(output)
@@ -552,7 +553,8 @@ class CreditsReader:
         """Lit une image, ajoute son texte à ``lines`` et le rend."""
         async with self._ffmpeg:
             image = await _run(
-                *("ffmpeg", "-v", "error", "-ss", f"{time:.2f}", "-i", str(path)),
+                *("ffmpeg", "-v", "error", "-ss", f"{time:.2f}"),
+                *("-i", media_url(path)),
                 *("-frames:v", "1", "-vf", _TITLE_CARD if title_card else _SCALE),
                 *("-f", "image2pipe", "-c:v", "png", "-"),
             )
@@ -565,7 +567,7 @@ class CreditsReader:
         async with self._ffmpeg:
             output = await _run(
                 *("ffmpeg", "-v", "error", "-ss", str(first), "-t", str(length)),
-                *("-i", str(path), "-vf", f"fps=1,{_TITLE_CARD}"),
+                *("-i", media_url(path), "-vf", f"fps=1,{_TITLE_CARD}"),
                 *("-f", "image2pipe", "-c:v", "png", "-"),
             )
         async with asyncio.TaskGroup() as group:
