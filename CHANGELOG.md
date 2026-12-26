@@ -1,3 +1,9 @@
+## v2.36.4 (2026-12-26)
+
+### Fix
+
+- **cli**: valider par ID externe sans se tromper de type ni échouer sur IMDb
+
 ## v2.36.3 (2026-12-26)
 
 ### Fix
