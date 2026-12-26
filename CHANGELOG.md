@@ -1,3 +1,9 @@
+## v2.39.0 (2026-12-26)
+
+### Feat
+
+- **import**: vérifier les candidats par le générique depuis l'écran Import
+
 ## v2.38.0 (2026-12-26)
 
 ### Feat
