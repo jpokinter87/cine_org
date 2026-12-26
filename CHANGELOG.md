@@ -1,3 +1,9 @@
+## v2.36.2 (2026-12-26)
+
+### Fix
+
+- **library**: ré-associer une série par identifiant sans viser une autre œuvre
+
 ## v2.36.1 (2026-12-26)
 
 ### Fix
