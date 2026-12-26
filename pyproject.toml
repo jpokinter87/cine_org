@@ -1,6 +1,6 @@
 [project]
 name = "cine-org"
-version = "2.36.6"
+version = "2.38.0"
 description = "Application de gestion de videotheque personnelle"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -34,12 +34,6 @@ dev = [
     "respx>=0.20.0",
     "commitizen>=3.0.0",
     "ruff>=0.6.0",
-]
-credits = [
-    "easyocr>=1.7.0",
-    "pytesseract>=0.3.10",
-    "Pillow>=10.0.0",
-    "anthropic>=0.40.0",
 ]
 
 [project.scripts]

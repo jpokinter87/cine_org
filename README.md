@@ -455,6 +455,46 @@ ou pire, éclatée sur les deux :
 Une fois le bon candidat validé une seule fois, la cascade série propage le choix à tous les
 autres épisodes du lot.
 
+#### Vérification par le générique
+
+Quand plusieurs candidats portent le même titre, le générique dit lequel est le bon. Dans la
+validation manuelle du terminal (`uv run cineorg validate manual`), l'option `a` le lit et
+recommande le candidat qu'il désigne, par l'année du copyright ou par le casting :
+
+```
+  King Kong (2005) : 14 nom(s) sur 16 (Naomi Watts, Jack Black, Adrien Brody, …)
+  King Kong (1933) : 4 nom(s) sur 15 (Fay Wray, Robert Armstrong, …)
+
+Le générique désigne King Kong (2005). Valider ? [y/n] (y)
+```
+
+**Rien n'est validé sans votre confirmation**, et la vidéo n'est que lue.
+
+**Films : l'année d'abord.** La dernière minute affiche souvent « © 1978 » (chiffres romains
+compris). L'année la plus récente est retenue, car chansons et archives en affichent de plus
+anciennes. Si elle correspond, à un an près, à un seul des candidats et que le titre concorde avec
+celui du fichier, la lecture s'arrête là. Pour une série, l'année n'est pas utilisée : c'est celle
+de l'épisode.
+
+**Sinon, le casting.** Un candidat est recommandé s'il a au moins **2 noms propres** (absents du casting des autres
+candidats) et **2 d'avance** sur chaque rival. Un nom de famille seul ne compte pas. La lecture
+se poursuit sur les 5 dernières minutes, puis remonte jusqu'à 12 minutes avant la fin (films) et
+passe aux 5 premières tant que la preuve n'est pas forte. Pour une série, elle peut se compléter
+avec deux autres épisodes de la même saison, dans le même dossier.
+
+Sans conclusion, le motif est affiché et le choix reste manuel :
+
+| Motif | Explication |
+|-------|-------------|
+| « aucun texte lisible », « aucun nom des castings retrouvé » | Générique coupé, stylisé, en écriture non latine, ou film d'animation dont seules les voix françaises sont créditées |
+| « un seul nom retrouvé » | Peut être une coïncidence |
+| « le générique ne départage pas », « noms communs à plusieurs candidats » | Castings trop proches |
+| « casting indisponible pour un candidat aussi bien noté » | Ce candidat pourrait partager les noms trouvés |
+| « l'année et le casting (…) se contredisent » | Les deux indices désignent des candidats différents |
+| « lecture interrompue » | 90 secondes par fichier dépassées |
+
+Prérequis : `sudo apt install ffmpeg tesseract-ocr tesseract-ocr-fra`.
+
 #### Garde-fou de type : un épisode ne peut pas devenir un film
 
 Le type d'un média se décide sur **le fichier**, jamais sur la seule source de l'API. La
@@ -758,6 +798,7 @@ uv run cineorg validate batch
 
 Lors de la validation manuelle, vous pouvez :
 - Sélectionner un candidat proposé (avec synopsis, réalisateur, acteurs)
+- Vérifier les candidats [par le générique](#vérification-par-le-générique) (option `a`)
 - Rechercher manuellement par titre
 - Entrer un ID IMDB/TMDB/TVDB directement (pour un épisode, les ID TMDB et IMDb sont cherchés parmi les séries seulement)
 - Passer le fichier pour plus tard
@@ -2075,6 +2116,11 @@ git push --follow-tags  # publie le commit de version et le tag
 
 Elle a plus de fichiers que TVDB n'a d'épisodes. Voir « Cas particuliers » dans l'écran Import
 et [Épisode livré en plusieurs parties](#épisode-livré-en-plusieurs-parties--fusion-et-renumérotation).
+
+### « Vérification indisponible » avec l'option `a`
+
+Un outil manque pour lire le générique ; le message indique lequel. Tout installer :
+`sudo apt install ffmpeg tesseract-ocr tesseract-ocr-fra`.
 
 ### Warning "Ignoring unsupported Python request"
 

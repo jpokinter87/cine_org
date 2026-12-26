@@ -213,6 +213,16 @@ Avant le transfert, le système détecte si le fichier à importer **duplique un
 
 Le bouton de transfert est **grisé** tant que tous les doublons ne sont pas tranchés.
 
+## Vérification par le générique
+
+**Fichier** : `src/services/credits_analyzer.py` — option `a` de la validation manuelle CLI.
+
+`verify_by_credits()` lit le générique (ffmpeg + Tesseract) et cherche les castings des 10 meilleurs
+candidats, fournis par `get_credit_names()` (TMDB : 15 acteurs et réalisateurs ; TVDB : 15 acteurs).
+Les règles sont des fonctions pures : `decide()` pour le casting, `decide_movie()` qui essaie d'abord
+l'année du copyright (films). Le service recommande et ne valide jamais.
+Usage et motifs : voir le README. Banc d'essai : `scripts/bench_generique.py`.
+
 ## Enrichissement post-validation
 
 Services distincts (batch indépendants, rate-limités) :
@@ -223,7 +233,6 @@ Services distincts (batch indépendants, rate-limités) :
 | Notes TMDB | `src/services/ratings_enricher.py` | `vote_average`, `vote_count` |
 | IMDb IDs | `src/services/imdb_id_enricher.py` | `/movie/{id}/external_ids` → `tt…` |
 | Séries TMDB | `src/services/series_enricher.py` | Poster/notes/genres/créateurs/acteurs |
-| Credits | `src/services/credits_analyzer.py` | Casting, réalisateurs |
 | Import IMDb dataset | `src/adapters/imdb/` | Cache local via TSV publics |
 
 **Rate limiting** : 0.25 s entre appels TMDB (4 req/s), 0.3 s pour les séries TMDB. Cache mémoire par `(titre, année)` pour éviter les recherches redondantes.

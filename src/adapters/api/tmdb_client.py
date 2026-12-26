@@ -19,7 +19,12 @@ import httpx
 
 from src.adapters.api.cache import APICache
 from src.adapters.api.retry import request_with_retry
-from src.core.ports.api_clients import IMediaAPIClient, MediaDetails, SearchResult
+from src.core.ports.api_clients import (
+    MAX_CREDIT_ACTORS,
+    IMediaAPIClient,
+    MediaDetails,
+    SearchResult,
+)
 from src.utils.constants import TMDB_GENRE_MAPPING, TMDB_TV_GENRE_MAPPING
 
 
@@ -424,6 +429,50 @@ class TMDBClient(IMediaAPIClient):
 
         await self._cache.set_details(cache_key, details)
         return details
+
+    async def get_credit_names(self, media_id: str) -> tuple[str, ...]:
+        """Acteurs (15 au plus) et réalisateurs d'un film, pour lire son générique."""
+        return await self._fetch_credit_names(
+            f"/movie/{media_id}", f"tmdb:credit_names:{media_id}"
+        )
+
+    async def get_tv_credit_names(self, tv_id: str) -> tuple[str, ...]:
+        """Acteurs (15 au plus) et créateurs d'une série TMDB."""
+        return await self._fetch_credit_names(
+            f"/tv/{tv_id}", f"tmdb:tv_credit_names:{tv_id}"
+        )
+
+    async def _fetch_credit_names(self, url: str, cache_key: str) -> tuple[str, ...]:
+        """Noms du générique d'un film ou d'une série (cache de 7 jours)."""
+        cached = await self._cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        try:
+            response = await request_with_retry(
+                self._get_client(),
+                "GET",
+                url,
+                params={"language": "fr-FR", "append_to_response": "credits"},
+            )
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                return ()
+            raise
+
+        data = response.json()
+        credits_data = data.get("credits") or {}
+        people = (credits_data.get("cast") or [])[:MAX_CREDIT_ACTORS]
+        people += [
+            member
+            for member in credits_data.get("crew") or []
+            if member.get("job") == "Director"
+        ]
+        people += data.get("created_by") or []
+        names = tuple(dict.fromkeys(p["name"] for p in people if p.get("name")))
+
+        await self._cache.set_details(cache_key, names)
+        return names
 
     async def find_by_imdb_id(self, imdb_id: str) -> Optional[MediaDetails]:
         """

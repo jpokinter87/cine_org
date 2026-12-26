@@ -21,6 +21,7 @@ import httpx
 from src.adapters.api.cache import APICache
 from src.adapters.api.retry import request_with_retry
 from src.core.ports.api_clients import (
+    MAX_CREDIT_ACTORS,
     EpisodeDetails,
     IMediaAPIClient,
     MediaDetails,
@@ -333,6 +334,29 @@ class TVDBClient(IMediaAPIClient):
 
         await self._cache.set_details(cache_key, details)
         return details
+
+    async def get_credit_names(self, media_id: str) -> tuple[str, ...]:
+        """Acteurs d'une série (15 au plus, dans l'ordre TVDB), pour son générique."""
+        cache_key = f"tvdb4:credit_names:{media_id}"
+        cached = await self._cache.get(cache_key)
+        if cached is not None:
+            return cached
+
+        series = await self._get_json(f"/series/{media_id}/extended")
+        if series is None:
+            return ()
+
+        actors = [
+            c
+            for c in series.get("characters") or []
+            if c.get("peopleType") == "Actor" and c.get("personName")
+        ]
+        actors.sort(key=lambda c: c.get("sort") or 0)
+        unique = dict.fromkeys(c["personName"] for c in actors)
+        names = tuple(unique)[:MAX_CREDIT_ACTORS]
+
+        await self._cache.set_details(cache_key, names)
+        return names
 
     async def get_season_names(self, series_id: str) -> dict[int, tuple[str, ...]]:
         """

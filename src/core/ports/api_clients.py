@@ -11,6 +11,10 @@ from dataclasses import dataclass
 from typing import Optional
 
 
+# Nombre d'acteurs retenus pour comparer un casting au générique.
+MAX_CREDIT_ACTORS = 15
+
+
 @dataclass
 class SearchResult:
     """
@@ -138,6 +142,22 @@ class IMediaAPIClient(ABC):
 
         Retourne :
             Informations média détaillées, ou None si non trouvé
+        """
+        ...
+
+    @abstractmethod
+    async def get_credit_names(self, media_id: str) -> tuple[str, ...]:
+        """
+        Récupère les noms attendus au générique (15 acteurs au plus, réalisateurs).
+
+        Distinct de get_details, dont le casting court est celui affiché et
+        enregistré en bibliothèque.
+
+        Args :
+            media_id : ID spécifique à l'API
+
+        Retourne :
+            Noms des personnes, vide si le média est introuvable
         """
         ...
 

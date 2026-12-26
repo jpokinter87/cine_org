@@ -498,3 +498,56 @@ class TestTMDBClientLifecycle:
 
         # Client should be closed
         assert client._client is None or client._client.is_closed
+
+
+class TestTMDBClientCreditNames:
+    """Noms du casting, pour la vérification par le générique."""
+
+    CREDITS = {
+        "cast": [{"name": f"Acteur {i:02d}"} for i in range(20)],
+        "crew": [
+            {"job": "Writer", "name": "Un Scénariste"},
+            {"job": "Director", "name": "Lana Wachowski"},
+            {"job": "Director", "name": "Lilly Wachowski"},
+        ],
+    }
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_movie_names(self, tmdb_client: TMDBClient, mock_cache: AsyncMock):
+        """15 acteurs au plus, puis tous les réalisateurs."""
+        respx.get("https://api.themoviedb.org/3/movie/603").mock(
+            return_value=httpx.Response(200, json={"id": 603, "credits": self.CREDITS})
+        )
+        names = await tmdb_client.get_credit_names("603")
+        assert names[:15] == tuple(f"Acteur {i:02d}" for i in range(15))
+        assert names[15:] == ("Lana Wachowski", "Lilly Wachowski")
+        mock_cache.set_details.assert_awaited_once_with("tmdb:credit_names:603", names)
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_tv_names(self, tmdb_client: TMDBClient, mock_cache: AsyncMock):
+        """Pour une série, les créateurs tiennent lieu de réalisateurs."""
+        respx.get("https://api.themoviedb.org/3/tv/1").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "id": 1,
+                    "created_by": [{"name": "Veena Sud"}],
+                    "credits": {"cast": [{"name": "Mireille Enos"}]},
+                },
+            )
+        )
+        names = await tmdb_client.get_tv_credit_names("1")
+        assert names == ("Mireille Enos", "Veena Sud")
+
+    @pytest.mark.asyncio
+    @respx.mock
+    async def test_unknown_movie_has_no_names(
+        self, tmdb_client: TMDBClient, mock_cache: AsyncMock
+    ):
+        """Un film absent ne lève pas d'erreur."""
+        respx.get("https://api.themoviedb.org/3/movie/1").mock(
+            return_value=httpx.Response(404, json={})
+        )
+        assert await tmdb_client.get_credit_names("1") == ()
