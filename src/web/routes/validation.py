@@ -14,6 +14,7 @@ from typing import Optional
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from ...adapters.cli.helpers import _looks_like_episode
 from ...core.ports.api_clients import MediaDetails, SearchResult
 from ...utils.helpers import parse_candidates
 from ..deps import templates
@@ -458,7 +459,14 @@ async def search_by_id(
     if id_type == "imdb" and id_value.isdigit():
         id_value = f"tt{id_value}"
 
-    details = await service.search_by_external_id(id_type, id_value)
+    # Un episode n'accepte qu'une serie : retenir un film le rangerait en film.
+    # L'ID TVDB reste natif, toute la suite (episodes, completude) en depend.
+    filename = pending.video_file.filename if pending.video_file else ""
+    details = await service.search_by_external_id(
+        id_type,
+        id_value,
+        is_series=id_type != "tvdb" and _looks_like_episode(filename),
+    )
 
     if details is None:
         return HTMLResponse(

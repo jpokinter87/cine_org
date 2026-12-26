@@ -1,3 +1,9 @@
+## v2.36.3 (2026-12-26)
+
+### Fix
+
+- **import**: chercher l'ID TMDB d'un épisode parmi les séries
+
 ## v2.36.2 (2026-12-26)
 
 ### Fix
