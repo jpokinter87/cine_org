@@ -132,6 +132,7 @@ def client_with_group(container):
     app.state.container = container
 
     progress = WorkflowProgress()
+    progress.complete = True
     progress.anomaly_groups = [_make_group([_make_pending(n) for n in (5, 6, 7, 8)])]
     app.state.workflow_progress = progress
 
@@ -188,6 +189,7 @@ def test_accept_max_episode_count(container, session, validation_service):
     app.include_router(workflow_router)
     app.state.container = container
     progress = WorkflowProgress()
+    progress.complete = True
     progress.anomaly_groups = [_make_group([_make_pending(n) for n in (5, 6, 7, 8)])]
     app.state.workflow_progress = progress
     client = TestClient(app)

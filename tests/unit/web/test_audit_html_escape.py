@@ -68,7 +68,9 @@ def test_titre_de_serie_echappe(client, action):
         max_episode_number=1,
         tvdb_count=1,
     )
-    client.app.state.workflow_progress = SimpleNamespace(anomaly_groups=[group])
+    client.app.state.workflow_progress = SimpleNamespace(
+        anomaly_groups=[group], complete=True, error=None, incomplete_files=[]
+    )
     client.app.state.container.validation_service.return_value.validate_candidate = (
         AsyncMock()
     )

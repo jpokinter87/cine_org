@@ -56,6 +56,9 @@ class TransferProgress:
         self.conflict_choice: Optional[str] = None
         self.conflict_event: asyncio.Event = asyncio.Event()
 
+        # Arrêt du service : finir le fichier en cours, enregistrer, puis sortir
+        self.stop_requested: bool = False
+
         # Mode simulation
         self.dry_run: bool = False
 
@@ -550,6 +553,20 @@ def duplicate_info_for(t: dict, group_stats: dict[str, dict]) -> Optional[dict]:
 # ═══════════════════════════════════════
 
 
+async def stop_transfer(app_state, timeout: float = 60.0) -> None:
+    """
+    Arrêt du service pendant un rangement : laisse finir le fichier en cours et
+    enregistrer les fiches, le reste du lot attendra le prochain démarrage.
+    """
+    task = getattr(app_state, "transfer_task", None)
+    progress = getattr(app_state, "transfer_progress", None)
+    if task is None or task.done() or progress is None:
+        return
+    progress.stop_requested = True
+    progress.conflict_event.set()  # un conflit affiché : fichier passé
+    await asyncio.wait({task}, timeout=timeout)
+
+
 CONFLICT_TIMEOUT = 1800.0  # secondes laissées à l'utilisateur pour trancher
 
 
@@ -650,6 +667,8 @@ async def _run_web_transfer(
         _moved_to_sandbox: set[str] = set()
 
         for i, transfer in enumerate(transfers):
+            if progress.stop_requested:
+                break
             source = transfer["source"]
             destination = transfer["destination"]
             symlink_dest = transfer.get("symlink_destination")
@@ -1382,6 +1401,22 @@ def mark_batch_stale(app_state) -> None:
     app_state.transfer_batch_stale = True
 
 
+_BUSY = (
+    ("transfer_progress", "Un rangement est déjà en cours."),
+    ("workflow_progress", "Un scan est en cours : attends sa fin."),
+    ("split_progress", "Une fusion est en cours : attends sa fin."),
+)
+
+
+def busy_message(app_state, ignore: tuple[str, ...] = ()) -> str:
+    """Message si un rangement, un scan ou une fusion tourne, sinon chaîne vide."""
+    for name, message in _BUSY:
+        running = getattr(app_state, name, None)
+        if name not in ignore and running is not None and not running.complete:
+            return message
+    return ""
+
+
 def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     """
     Reconstruit le lot en arrière-plan s'il est absent ou périmé.
@@ -1389,7 +1424,7 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     Une seule reconstruction à la fois : si une est en cours, elle est
     renvoyée telle quelle. Un lot marqué périmé pendant qu'elle tourne
     sera reconstruit à l'appel suivant. Rien n'est lancé pendant un
-    rangement ni pendant un scan.
+    rangement, un scan ou une fusion.
 
     Returns:
         La tâche de reconstruction (en cours ou lancée), ou None si le lot
@@ -1398,12 +1433,10 @@ def ensure_batch_fresh(app_state, container) -> Optional[asyncio.Task]:
     task = getattr(app_state, "batch_prepare_task", None)
     if task is not None and not task.done():
         return task
-    # Pas de reconstruction pendant un rangement (fichiers en mouvement) ni
-    # pendant un scan (le workflow vide puis remplit la file de validation)
-    for name in ("transfer_progress", "workflow_progress"):
-        running = getattr(app_state, name, None)
-        if running is not None and not running.complete:
-            return None
+    # Pas de reconstruction pendant un rangement (fichiers en mouvement), un
+    # scan ou une fusion (la file de validation change sous nos pieds)
+    if busy_message(app_state):
+        return None
     is_stale = getattr(app_state, "transfer_batch_stale", False)
     if getattr(app_state, "transfer_batch", None) is not None and not is_stale:
         return None

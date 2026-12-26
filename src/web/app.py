@@ -24,6 +24,7 @@ from .routes.duplicates import router as duplicates_router
 from .routes.quality import router as quality_router
 from .routes.share import router as share_router
 from .routes.transfer import router as transfer_router
+from .routes.transfer import stop_transfer
 from .routes.validation import router as validation_router
 from .routes.workflow import router as workflow_router
 
@@ -51,6 +52,9 @@ async def lifespan(app: FastAPI):
             await monitor_task
         except asyncio.CancelledError:
             pass
+        # Avant les clients et la base : plus aucune tâche ne doit s'en servir.
+        await stop_transfer(app.state)
+        await _cancel_background_tasks(app.state)
         # Ferme proprement les clients HTTP externes et le cache disque (best-effort au shutdown).
         for client_attr in ("jellyfin_client", "tmdb_client", "tvdb_client"):
             try:
@@ -65,6 +69,21 @@ async def lifespan(app: FastAPI):
                 cache.close()
         except Exception as exc:
             logger.debug("Fermeture api_cache ignorée : {}", exc)
+
+
+async def _cancel_background_tasks(state) -> None:
+    """Annule les tâches de fond encore en cours à l'arrêt du service."""
+    names = (
+        "transfer_task",
+        "workflow_task",
+        "batch_prepare_task",
+        "split_task",
+        "credits_task",
+    )
+    tasks = [t for n in names if (t := getattr(state, n, None)) and not t.done()]
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 app = FastAPI(title="CineOrg", lifespan=lifespan)

@@ -31,7 +31,7 @@ from ...services.anomaly_detector import AnomalyDetector, ExcessEpisodeGroup
 from ...services.episode_remap import drop_stale_remaps
 from ...services.workflow.pending_factory import create_pending_validation
 from ...utils.helpers import parse_candidates
-from .transfer import mark_batch_stale
+from .transfer import busy_message, mark_batch_stale
 
 logger = logging.getLogger(__name__)
 
@@ -525,6 +525,19 @@ def _upsert_season_override(
     session.commit()
 
 
+def _busy_response(request: Request) -> Optional[HTMLResponse]:
+    """Vue d'ensemble avec un message si une tâche travaille sur la file."""
+    from .import_ import _render_overview
+
+    busy = busy_message(request.app.state)
+    if not busy:
+        return None
+    response = _render_overview(request, busy)
+    response.headers["HX-Retarget"] = "#import-main"
+    response.headers["HX-Reswap"] = "innerHTML"
+    return response
+
+
 @router.post("/anomalies/accept", response_class=HTMLResponse)
 async def anomalies_accept(
     request: Request,
@@ -532,6 +545,8 @@ async def anomalies_accept(
     season: int = Form(...),
 ):
     """Accepte un groupe comme decoupage alternatif : override + validations."""
+    if busy := _busy_response(request):
+        return busy
     container = request.app.state.container
     group = _pop_anomaly_group(request, tvdb_id, season)
     if group is None:
@@ -546,8 +561,6 @@ async def anomalies_accept(
 
     episode_count = max(group.max_episode_number, group.tvdb_count)
     _upsert_season_override(session, tvdb_id, season, episode_count)
-    # Les épisodes validés ici entrent dans le lot préparé (écran Import)
-    mark_batch_stale(request.app.state)
 
     # Fallback : quand le filtre filter_by_episode_count a elimine la serie
     # cible du set de candidats (cas The Big C S04E05+), les pendings
@@ -585,6 +598,9 @@ async def anomalies_accept(
             validated += 1
         except Exception as exc:
             logger.warning("validate_candidate échec pour %s : %s", pending.id, exc)
+    # Les épisodes validés ici entrent dans le lot préparé (écran Import) : après
+    # la boucle, sinon le lot serait reconstruit sans les derniers
+    mark_batch_stale(request.app.state)
 
     fragment = (
         '<div class="anomaly-resolved anomaly-resolved-success">'
@@ -594,7 +610,9 @@ async def anomalies_accept(
         f"{html.escape(group.series_title)} S{season:02d}.</span>"
         "</div>"
     )
-    return HTMLResponse(fragment)
+    from .import_ import render_columns
+
+    return HTMLResponse(fragment + render_columns(request))
 
 
 @router.post("/anomalies/dismiss", response_class=HTMLResponse)
@@ -616,6 +634,8 @@ async def anomalies_trash(
     season: int = Form(...),
 ):
     """Met les pendings du groupe en corbeille (statut REJECTED)."""
+    if busy := _busy_response(request):
+        return busy
     container = request.app.state.container
     group = _pop_anomaly_group(request, tvdb_id, season)
     if group is None:
@@ -643,4 +663,6 @@ async def anomalies_trash(
         f"{html.escape(group.series_title)} S{season:02d}.</span>"
         "</div>"
     )
-    return HTMLResponse(fragment)
+    from .import_ import render_columns
+
+    return HTMLResponse(fragment + render_columns(request))

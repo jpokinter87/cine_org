@@ -127,10 +127,18 @@ async def validate_season(
         for episode, output in merged.items()
     }
 
+    # La fusion a pu durer : repartir des entrées telles qu'elles sont en base
+    fresh: dict[str, PendingValidation] = {}
+    for source in (s for t in proposal.targets for s in t.sources):
+        entry = pending_repo.get_by_id(source.pending.id)
+        if entry is None:
+            raise RuntimeError(f"{source.path.name} n'est plus dans la file")
+        fresh[source.pending.id] = entry
+
     queue: list[PendingValidation] = []
     for target in proposal.targets:
         if target.episode not in video_files:
-            queue.append(target.sources[0].pending)
+            queue.append(fresh[target.sources[0].pending.id])
             continue
         video_file = video_file_repo.save(video_files[target.episode])
         queue.append(
