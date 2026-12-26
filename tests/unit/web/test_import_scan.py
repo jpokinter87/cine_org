@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 from test_import_item import _cand, _pv
 
+from src.services.season_split import SplitProposal
 from src.web.routes import transfer as transfer_mod
 from src.web.routes import workflow as workflow_mod
 from src.web.routes.workflow import WorkflowProgress
@@ -78,6 +79,8 @@ def test_vue_d_ensemble_montre_cas_particuliers_et_motifs(make_client):
         pendings=[object(), object()],
         episode_numbers=[5, 6],
         validated_seasons_count=3,
+        can_merge=False,
+        split=SplitProposal(),
     )
     progress = WorkflowProgress()
     progress.complete = True

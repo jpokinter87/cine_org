@@ -21,6 +21,7 @@ Application de gestion de vidéothèque personnelle. Scanne les téléchargement
   - [Zone de staging](#zone-de-staging)
   - [Validation automatique et manuelle](#validation-automatique-et-manuelle)
     - [Garde-fou de numérotation : arcs livrés en cours séparés](#garde-fou-de-numérotation--arcs-livrés-en-cours-séparés)
+    - [Épisode livré en plusieurs parties : fusion et renumérotation](#épisode-livré-en-plusieurs-parties--fusion-et-renumérotation)
   - [Détection des doublons](#détection-des-doublons)
   - [Hardlinks et seeding](#hardlinks-et-seeding)
   - [Sandbox](#sandbox)
@@ -488,6 +489,36 @@ Le réalignement est appliqué au moment du transfert, une fois la fiche confirm
 incertitude — aucun nom de saison reconnu, cours absent, dates de diffusion manquantes,
 API indisponible — annule la proposition : le fichier garde sa numérotation d'origine et
 reste en validation manuelle, plutôt que d'être renuméroté à tort.
+
+#### Épisode livré en plusieurs parties : fusion et renumérotation
+
+Certaines releases coupent un pilote ou un final double en deux fichiers. La saison compte
+alors plus de fichiers que TVDB n'a d'épisodes et **tous les numéros suivants sont décalés**.
+Exemple : *Defiance* S01, 13 fichiers pour 12 épisodes, le pilote de 85 min étant livré en
+E01 (47 min) + E02 (43 min).
+
+Au scan, toute saison ayant plus de fichiers que d'épisodes TVDB est tenue à l'écart de la
+validation automatique, depuis l'écran Import comme avec `process`. CineOrg cherche ensuite
+quels fichiers consécutifs réunir pour retrouver les durées officielles (écart admis : 12 %,
+4 min au minimum). Si **une seule** solution existe, l'écran Import montre la correspondance
+complète dans « Cas particuliers » avec le bouton **Fusionner et renuméroter** :
+
+1. les parties sont réunies sans réencodage (`ffmpeg`), puis le résultat est contrôlé (durée,
+   pistes, image et décodage à la jointure) ; en cas d'échec, rien ne change ;
+2. la saison passe en « Prêts » avec les bons numéros et titres : il reste à la ranger.
+
+Seules les pistes présentes dans toutes les parties sont conservées ; les autres sont
+annoncées avant le clic. Les parties d'origine restent en place pour le partage et sont
+purgées comme les autres fichiers, une fois le fichier fusionné rangé.
+
+| Raison affichée | Que faire |
+|---|---|
+| « une partie de la saison est déjà rangée » | Remettre l'épisode rangé en attente, puis rescanner |
+| « la numérotation a un trou ou un doublon », « un fichier de la saison n'est pas dans la file » | Attendre la fin du téléchargement, puis rescanner |
+| « aucun regroupement… », « plusieurs regroupements… », « TVDB ne donne pas toutes les durées » | Arbitrer à la main ou accepter le découpage alternatif |
+| « les parties n'ont pas les mêmes pistes vidéo ou audio » | Fusion sans réencodage impossible |
+
+Prérequis : `ffmpeg` et `ffprobe`. Prévoir l'espace d'une copie de l'épisode fusionné.
 
 #### Formule de scoring
 
@@ -2023,6 +2054,11 @@ git push --follow-tags  # publie le commit de version et le tag
 `uv run cz bump --dry-run` permet de prévisualiser le numéro sans rien modifier.
 
 ## Dépannage
+
+### Une saison entière reste « à arbitrer » après le scan
+
+Elle a plus de fichiers que TVDB n'a d'épisodes. Voir « Cas particuliers » dans l'écran Import
+et [Épisode livré en plusieurs parties](#épisode-livré-en-plusieurs-parties--fusion-et-renumérotation).
 
 ### Warning "Ignoring unsupported Python request"
 

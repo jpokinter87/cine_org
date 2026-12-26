@@ -13,6 +13,7 @@ Utilise en fin de ``_run_web_workflow`` pour peupler
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, Optional
@@ -22,6 +23,8 @@ from sqlmodel import Session, select
 
 from src.core.entities.video import PendingValidation, ValidationStatus
 from src.infrastructure.persistence.models import EpisodeModel, SeriesModel
+from src.services.episode_remap import find_remap
+from src.services.season_split import SplitProposal, propose_split
 
 
 TITLE_SIMILARITY_THRESHOLD = 0.7
@@ -42,6 +45,8 @@ class ExcessEpisodeGroup:
             tries par episode_number croissant.
         validated_seasons_count: Nombre de saisons distinctes deja
             presentes en DB pour cette serie (signal de confiance).
+        season_pendings: Tous les fichiers de la saison presents dans la file.
+        split: Fusion proposee, ou raison de son absence.
     """
 
     tvdb_id: int
@@ -51,6 +56,33 @@ class ExcessEpisodeGroup:
     tvdb_count: int
     pendings: list[PendingValidation] = field(default_factory=list)
     validated_seasons_count: int = 0
+    season_pendings: list[PendingValidation] = field(default_factory=list)
+    split: SplitProposal = field(default_factory=SplitProposal)
+
+    @property
+    def season_pending_ids(self) -> set[str]:
+        """Ids de tous les fichiers de la saison, excedentaires ou non."""
+        return {p.id for p in [*self.season_pendings, *self.pendings] if p.id}
+
+    @property
+    def can_merge(self) -> bool:
+        """Vrai si une fusion est proposee pour cette saison."""
+        return bool(self.split.merges) and not self.split.reason
+
+    @property
+    def summary(self) -> str:
+        """Libelle court : serie, saison, nombre de fichiers et suite a donner."""
+        year = f" ({self.series_year})" if self.series_year else ""
+        action = (
+            "fusion proposée dans l'écran Import"
+            if self.can_merge
+            else self.split.reason or "à traiter dans l'écran Import"
+        )
+        return (
+            f"{self.series_title}{year} saison {self.season_number}, "
+            f"{len(self.season_pendings)} fichier(s) pour {self.tvdb_count} "
+            f"épisode(s) — {action}"
+        )
 
     @property
     def episode_numbers(self) -> list[int]:
@@ -69,6 +101,14 @@ class ExcessEpisodeGroup:
         return max(nums) if nums else self.tvdb_count
 
 
+@dataclass
+class ExcessSeasons:
+    """Fichiers a exclure de la validation automatique, et libelles associes."""
+
+    pending_ids: set[str] = field(default_factory=set)
+    labels: list[str] = field(default_factory=list)
+
+
 class AnomalyDetector:
     """
     Detecte les groupes (serie, saison) dont des episodes depassent le canon.
@@ -83,9 +123,17 @@ class AnomalyDetector:
         self._tvdb_client = tvdb_client
         self._pending_repo = pending_repo
 
-    async def find_excess_episode_groups(self) -> list[ExcessEpisodeGroup]:
+    async def find_excess_episode_groups(
+        self,
+        pendings: Optional[list[PendingValidation]] = None,
+        validated: Optional[list[PendingValidation]] = None,
+    ) -> list[ExcessEpisodeGroup]:
         """
         Retourne les groupes d'anomalies detectes.
+
+        Args:
+            pendings: Fichiers en attente (par defaut ceux du repository).
+            validated: Fichiers deja valides, pour completer les saisons.
 
         Pipeline :
         1. Parcourir les pendings en statut PENDING.
@@ -103,9 +151,10 @@ class AnomalyDetector:
         if self._tvdb_client is None:
             return []
 
-        pendings_all = self._pending_repo.list_pending()
+        if pendings is None:
+            pendings = self._pending_repo.list_pending()
         pendings = [
-            p for p in pendings_all if p.validation_status == ValidationStatus.PENDING
+            p for p in pendings if p.validation_status == ValidationStatus.PENDING
         ]
         if not pendings:
             return []
@@ -119,7 +168,7 @@ class AnomalyDetector:
         groups: dict[
             tuple[str, Optional[int], int], list[tuple[int, PendingValidation]]
         ] = {}
-        for pending in pendings:
+        for pending in [*pendings, *(validated or [])]:
             if not pending.video_file or not pending.video_file.filename:
                 continue
             filename = pending.video_file.filename
@@ -136,6 +185,9 @@ class AnomalyDetector:
                 and parsed.episode == 1
                 and "s01e01" not in filename.lower()
             ):
+                continue
+            # Saison deja redecoupee : son numero est confirme
+            if find_remap(self._session, pending.video_file.path):
                 continue
             key = (parsed.title.lower(), parsed.year, parsed.season)
             groups.setdefault(key, []).append((parsed.episode, pending))
@@ -202,11 +254,27 @@ class AnomalyDetector:
             if canonical_count is None:
                 continue
 
-            excess = [pending for ep, pending in items if ep > canonical_count]
+            # Decoupage alternatif deja accepte pour cette saison
+            allowed = max(canonical_count, self._override_count(tvdb_id, season))
+            excess = [
+                pending
+                for ep, pending in items
+                if ep > allowed and pending.validation_status == ValidationStatus.PENDING
+            ]
             if not excess:
                 continue
 
             excess.sort(key=lambda p: (_parse_season_episode(p)[1] or 0))
+
+            homonyms = {
+                str(r.id)
+                for r in results
+                if _title_similarity(getattr(r, "title", ""), title_lower)
+                >= best_ratio - 0.01
+            }
+            split = await self._propose_split(
+                tvdb_id, season, items, ambiguous=len(homonyms) > 1
+            )
 
             result_groups.append(
                 ExcessEpisodeGroup(
@@ -219,11 +287,48 @@ class AnomalyDetector:
                     tvdb_count=canonical_count,
                     pendings=excess,
                     validated_seasons_count=self._count_validated_seasons(tvdb_id),
+                    season_pendings=[p for _, p in sorted(items, key=lambda i: i[0])],
+                    split=split,
                 )
             )
 
         result_groups.sort(key=lambda g: (g.series_title.lower(), g.season_number))
         return result_groups
+
+    async def _propose_split(
+        self,
+        tvdb_id: int,
+        season: int,
+        items: list[tuple[int, PendingValidation]],
+        ambiguous: bool,
+    ) -> SplitProposal:
+        """Fusion proposee pour la saison ; une erreur donne une raison, jamais un echec."""
+        if ambiguous:
+            return SplitProposal(reason="plusieurs séries portent ce titre")
+        try:
+            episodes = [
+                e
+                for e in await self._tvdb_client.get_all_episodes(str(tvdb_id))
+                if e.season_number == season
+            ]
+            return await asyncio.to_thread(
+                propose_split, season, items, episodes, _parse_name
+            )
+        except Exception as exc:
+            logger.warning(
+                "Recherche de fusion échouée ({} S{:02d}) : {}", tvdb_id, season, exc
+            )
+            return SplitProposal(reason="l'analyse des fichiers a échoué")
+
+    def _override_count(self, tvdb_id: int, season: int) -> int:
+        """Nombre d'episodes du decoupage alternatif accepte, 0 sans."""
+        from src.services.workflow.pending_factory import _lookup_override_count
+
+        try:
+            return _lookup_override_count(self._session, tvdb_id, season) or 0
+        except Exception as exc:
+            logger.debug("Override illisible ({}) : {}", tvdb_id, exc)
+            return 0
 
     def _count_validated_seasons(self, tvdb_id: int) -> int:
         """Nombre de saisons distinctes deja en DB pour la serie."""
@@ -237,6 +342,15 @@ class AnomalyDetector:
             logger.debug("count_validated_seasons erreur (%s): %s", tvdb_id, exc)
             return 0
         return len({s for s in rows if s is not None})
+
+
+def _parse_name(filename: str) -> tuple[Optional[int], Optional[int]]:
+    """(saison, episode) lus dans un nom de fichier, sans valeur par defaut."""
+    from src.adapters.parsing.guessit_parser import GuessitFilenameParser
+    from src.core.value_objects.parsed_info import MediaType
+
+    parsed = GuessitFilenameParser().parse(filename, MediaType.SERIES)
+    return parsed.season, parsed.episode
 
 
 def _title_similarity(candidate_title: str, target_lower: str) -> float:

@@ -12,6 +12,7 @@ from sqlmodel import Session
 
 from src.core.entities.video import PendingValidation, VideoFile
 from src.core.value_objects.parsed_info import MediaType
+from src.services.episode_remap import find_remap
 
 
 async def create_pending_validation(
@@ -64,6 +65,9 @@ async def create_pending_validation(
         # Filtrer les candidats incompatibles par nombre d'épisodes
         season = scan_result.parsed_info.season
         episode = scan_result.parsed_info.episode
+        remap = find_remap(session, video_file.path)
+        if remap is not None:
+            season, episode = remap.target_season, remap.target_episode
         if candidates and season is not None and episode is not None:
             filtered = await filter_by_episode_count(
                 tvdb_client, candidates, season, episode, session=session

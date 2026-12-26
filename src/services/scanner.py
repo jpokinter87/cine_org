@@ -7,7 +7,7 @@ et le parser de noms de fichiers.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 from src.config import Settings
 from src.core.entities.video import VideoFile
@@ -64,6 +64,7 @@ class ScannerService:
         media_info_extractor: IMediaInfoExtractor,
         settings: Settings,
         download_guard: Optional[DownloadGuard] = None,
+        ignored_paths: Optional[Callable[[], set[str]]] = None,
     ) -> None:
         """
         Initialise le service de scan.
@@ -74,14 +75,25 @@ class ScannerService:
             media_info_extractor: Implementation de IMediaInfoExtractor pour mediainfo
             settings: Configuration de l'application
             download_guard: Garde-fou des telechargements inacheves (optionnel)
+            ignored_paths: Fournit les fichiers a ne pas proposer : parties
+                d'episode deja reunies en un seul fichier (optionnel)
         """
         self._file_system = file_system
         self._filename_parser = filename_parser
         self._media_info_extractor = media_info_extractor
         self._settings = settings
         self._download_guard = download_guard
+        self._load_ignored_paths = ignored_paths
+        self._ignored_paths: Optional[set[str]] = None
         # Fichiers ecartes car encore en cours de telechargement : (chemin, motif)
         self.incomplete_files: list[tuple[Path, str]] = []
+
+    def _is_ignored(self, path: Path) -> bool:
+        """Vrai pour une partie d'episode deja reunie (liste lue une fois par scan)."""
+        if self._ignored_paths is None:
+            load = self._load_ignored_paths
+            self._ignored_paths = load() if load else set()
+        return str(path) in self._ignored_paths
 
     def _is_complete(self, path: Path) -> bool:
         """Vrai si le telechargement est termine ; memorise sinon le motif."""
@@ -155,6 +167,8 @@ class ScannerService:
             video_files = self._list_video_files_fallback(directory, min_size_bytes)
 
         for file_path in video_files:
+            if self._is_ignored(file_path):
+                continue
             if self._is_complete(file_path):
                 yield self._process_file(file_path, source_name, type_hint)
 

@@ -9,7 +9,7 @@ ou l'arbitrage d'un fichier ; la barre du bas range les fichiers prêts.
 import asyncio
 
 from fastapi import APIRouter, Form, Query, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from loguru import logger
 
 from ..deps import templates
@@ -26,6 +26,7 @@ from .transfer import (
     send_back_pending,
 )
 from .validation import apply_choice, build_detail_context
+from ..season_split import SplitProgress, run_split
 from .workflow import start_workflow
 
 router = APIRouter(prefix="/import")
@@ -266,6 +267,9 @@ def _busy_message(state) -> str:
     running = getattr(state, "workflow_progress", None)
     if running is not None and not running.complete:
         return "Un scan est en cours : attends sa fin."
+    running = getattr(state, "split_progress", None)
+    if running is not None and not running.complete:
+        return "Une fusion est en cours : attends sa fin."
     return ""
 
 
@@ -342,3 +346,46 @@ async def import_scan(request: Request):
         "import/_scan_progress.html",
         {"progress": progress, "report_url": "/import/overview"},
     )
+
+
+@router.post("/split", response_class=HTMLResponse)
+async def import_split(
+    request: Request, tvdb_id: int = Form(...), season: int = Form(...)
+):
+    """Fusionne les parties d'une saison mal découpée, puis la renumérote."""
+    state = request.app.state
+    busy = _busy_message(state)
+    if busy:
+        return _render_overview(request, busy)
+    last_scan = getattr(state, "workflow_progress", None)
+    group = next(
+        (
+            g
+            for g in (last_scan.anomaly_groups if last_scan else [])
+            if g.tvdb_id == tvdb_id and g.season_number == season
+        ),
+        None,
+    )
+    if group is None or not group.can_merge:
+        return _render_overview(request, "Fusion introuvable : relance un scan.")
+
+    progress = SplitProgress(
+        label=f"{group.series_title} · Saison {season}", total=len(group.split.merges)
+    )
+    state.split_progress = progress
+    state.split_task = asyncio.create_task(
+        run_split(state, state.container, group, progress)
+    )
+    return templates.TemplateResponse(
+        request, "import/_split_progress.html", {"progress": progress}
+    )
+
+
+@router.get("/split/progress", response_class=HTMLResponse)
+async def import_split_progress(request: Request):
+    """Avancement de la fusion ; vue d'ensemble et résultat une fois terminée."""
+    progress = getattr(request.app.state, "split_progress", None)
+    if progress is None or progress.complete:
+        return _render_overview(request, progress.message if progress else "")
+    # 204 : htmx laisse l'affichage tel quel (le recharger le ferait clignoter)
+    return Response(status_code=204)

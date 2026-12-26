@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine, select
 
+from src.services.anomaly_detector import ExcessSeasons
 from src.adapters.cli.auto_validator import auto_validate_files
 from src.core.entities.media import Episode, Series
 from src.core.entities.video import PendingValidation, VideoFile
@@ -147,6 +148,7 @@ class TestAutoValidationBugs:
         ]
 
         service = MagicMock()
+        service.collect_excess_seasons = AsyncMock(return_value=ExcessSeasons())
         service.collect_season_remap_ids = AsyncMock(return_value={})
         validated_ids = []
 

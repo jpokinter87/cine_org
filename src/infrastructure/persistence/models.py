@@ -461,6 +461,31 @@ class SeasonOverrideModel(SQLModel, table=True):
     updated_at: datetime | None = Field(default_factory=datetime.utcnow)
 
 
+class EpisodeRemapModel(SQLModel, table=True):
+    """
+    Numéro d'épisode retenu pour un fichier d'une saison redécoupée.
+
+    Une ligne par fichier source d'une saison dont un épisode était livré en
+    plusieurs parties (voir services/season_split.py), plus une pour chaque
+    fichier fusionné. Les parties réunies portent ``merged_path`` : elles ne
+    sont plus proposées au scan tant que le fichier fusionné existe.
+    """
+
+    __tablename__ = "episode_remaps"
+
+    id: int | None = Field(default=None, primary_key=True)
+    source_path: str = Field(index=True, unique=True)
+    tvdb_id: int = Field(index=True)
+    source_season: int
+    source_episode: int
+    target_season: int
+    target_episode: int
+    merged_path: str | None = Field(default=None, index=True)
+    # Chemin du fichier fusionné une fois rangé dans storage/
+    storage_path: str | None = None
+    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+
+
 class HardlinkModel(SQLModel, table=True):
     """
     Registre des hardlinks créés dans downloads/ pour le seeding BitTorrent.

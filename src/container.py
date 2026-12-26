@@ -36,6 +36,7 @@ from .services.integrity import IntegrityChecker
 from .services.repair import RepairService
 from .services.matcher import MatcherService
 from .services.download_guard import DownloadGuard
+from .services.episode_remap import load_merged_part_paths
 from .services.scanner import ScannerService
 from .services.renamer import RenamerService
 from .services.organizer import OrganizerService
@@ -91,6 +92,7 @@ class Container(containers.DeclarativeContainer):
         media_info_extractor=media_info_extractor,
         settings=config,
         download_guard=providers.Factory(DownloadGuard, torrent_client=torrent_client),
+        ignored_paths=providers.Object(load_merged_part_paths),
     )
 
     # Repositories - Factory pour nouvelle instance avec session fraiche

@@ -251,7 +251,7 @@ async def _filter_by_episode_count_compatibility(
     if not remaining or not tvdb_client:
         return [], remaining
 
-    from src.adapters.cli.helpers import _extract_series_info
+    from src.services.episode_remap import find_remap, resolve_series_info
     from src.services.workflow.pending_factory import _lookup_override_count
 
     episode_validated = []
@@ -264,9 +264,14 @@ async def _filter_by_episode_count_compatibility(
             continue
 
         # Extraire saison/episode du nom de fichier
-        season, episode = _extract_series_info(filename)
-        # _extract_series_info retourne (1, 1) par defaut, ignorer ce cas
-        if season == 1 and episode == 1 and "s01e01" not in filename.lower():
+        season, episode = resolve_series_info(session, pending.video_file)
+        # La lecture du nom retourne (1, 1) par defaut, ignorer ce cas
+        if (
+            season == 1
+            and episode == 1
+            and "s01e01" not in filename.lower()
+            and find_remap(session, pending.video_file.path) is None
+        ):
             still_remaining.append(pending)
             continue
 
@@ -366,8 +371,15 @@ async def auto_validate_files(
             console.print(f"  [cyan]-> {remap.label}[/cyan]")
         console.print()
 
-    remapped = [p for p in pending_list if p.id in season_remaps]
-    pending_list = [p for p in pending_list if p.id not in season_remaps]
+    # Saisons avec plus de fichiers que TVDB n'a d'episodes : la fusion des
+    # parties se propose depuis l'ecran Import.
+    excess = await service.collect_excess_seasons(pending_list)
+    for label in excess.labels:
+        console.print(f"[yellow]Decoupage different de TVDB[/yellow] : {label}")
+
+    manual_only = set(season_remaps) | excess.pending_ids
+    remapped = [p for p in pending_list if p.id in manual_only]
+    pending_list = [p for p in pending_list if p.id not in manual_only]
 
     # Etape 1: Filtrage par score de confiance
     score_validated, remaining = _filter_by_score_confidence(pending_list)

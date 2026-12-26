@@ -2172,6 +2172,36 @@ a.pagination-btn:hover {
     border: 1px solid var(--border-subtle);
 }
 
+.anomaly-split-intro,
+.anomaly-split-note {
+    margin: 0;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+
+.anomaly-split {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.anomaly-split li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.anomaly-split-merge {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
 .anomaly-trust-signal {
     display: inline-flex;
     align-items: center;

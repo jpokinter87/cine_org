@@ -27,6 +27,7 @@ from ...infrastructure.persistence.models import (
 )
 from ...core.ports.api_clients import SearchResult
 from ...services.anomaly_detector import AnomalyDetector, ExcessEpisodeGroup
+from ...services.episode_remap import drop_stale_remaps
 from ...services.workflow.pending_factory import create_pending_validation
 from ...utils.helpers import parse_candidates
 from .transfer import mark_batch_stale
@@ -103,6 +104,14 @@ async def _run_web_workflow(
         progress.step_number = 1
         progress.message = "Scan des téléchargements…"
         await asyncio.sleep(0.1)
+
+        # Fichier fusionné disparu : les numéros retenus pour sa saison ne valent
+        # plus, ses fichiers repassent en attente.
+        stale_paths = drop_stale_remaps(pending_repo._session)
+        if stale_paths:
+            for entry in validation_service.list_validated():
+                if entry.video_file and str(entry.video_file.path) in stale_paths:
+                    validation_service.reset_to_pending(entry)
 
         # Exécuter le scan dans un thread pour libérer l'event loop
         # (mediainfo ouvre chaque fichier — lent sur NAS réseau)
@@ -230,7 +239,31 @@ async def _run_web_workflow(
             for remap in season_remaps.values():
                 logger.info("  proposition : %s", remap.label)
 
-        manual_only = ambiguous_ids | set(season_remaps)
+        # Saisons ayant plus de fichiers que TVDB n'a d'épisodes. Détectées avant
+        # la validation automatique : si un épisode est en deux parties, tous les
+        # numéros suivants sont décalés. Ne bloque jamais le workflow.
+        try:
+            detector = AnomalyDetector(
+                session=pending_repo._session,
+                tvdb_client=tvdb_client,
+                pending_repo=validation_service,
+            )
+            progress.anomaly_groups = await detector.find_excess_episode_groups(
+                pendings=pending_list, validated=validation_service.list_validated()
+            )
+        except Exception as exc:
+            logger.warning("Détection anomalies échouée : %s", exc)
+            progress.anomaly_groups = []
+
+        excess_ids: set[str] = set()
+        for group in progress.anomaly_groups:
+            logger.info("Découpage différent de TVDB : %s", group.summary)
+            excess_ids |= group.season_pending_ids
+            for entry in group.season_pendings:
+                if entry.auto_validated:
+                    validation_service.reset_to_pending(entry)
+
+        manual_only = ambiguous_ids | set(season_remaps) | excess_ids
 
         auto_count = 0
         for i, pend in enumerate(new_pendings):
@@ -271,20 +304,6 @@ async def _run_web_workflow(
                 progress.auto_validated,
                 progress.pending_remaining,
             )
-
-        # Détection des anomalies de découpage (séries hors canon TVDB).
-        # Ne bloque jamais le workflow : les erreurs sont loggées et la
-        # liste reste vide.
-        try:
-            detector = AnomalyDetector(
-                session=pending_repo._session,
-                tvdb_client=tvdb_client,
-                pending_repo=validation_service,
-            )
-            progress.anomaly_groups = await detector.find_excess_episode_groups()
-        except Exception as exc:
-            logger.warning("Détection anomalies échouée : %s", exc)
-            progress.anomaly_groups = []
 
         progress.message = "Traitement terminé"
         progress.complete = True
@@ -541,8 +560,16 @@ async def anomalies_accept(
     )
 
     # Valider chaque pending avec son top candidat TVDB (ou le fallback)
+    # Toute la saison, pas seulement les épisodes au-delà du canon : elle a été
+    # tenue à l'écart de la validation automatique.
+    pending_ids = {p.id for p in group.pendings}
+    season_files = group.pendings + [
+        p
+        for p in group.season_pendings
+        if p.id not in pending_ids and p.validation_status == ValidationStatus.PENDING
+    ]
     validated = 0
-    for pending in group.pendings:
+    for pending in season_files:
         candidates = parse_candidates(pending.candidates)
         match = next(
             (c for c in candidates if c.source == "tvdb" and str(c.id) == str(tvdb_id)),
