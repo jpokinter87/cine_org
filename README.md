@@ -423,7 +423,7 @@ uv run cineorg validate manual
 Le score des séries repose uniquement sur la similarité du titre : deux fiches homonymes
 (par exemple *The Killing* danoise de 2007 et sa reprise américaine de 2011) obtiennent le
 même score, et seul l'ordre de retour de l'API — c'est-à-dire la popularité — les
-départagerait. Deux protections évitent qu'une série soit rattachée à la mauvaise fiche,
+départagerait. Quatre protections évitent qu'une série soit rattachée à la mauvaise fiche,
 ou pire, éclatée sur les deux :
 
 1. **Refus de l'ex æquo** : si le deuxième candidat est à moins de 2 points du premier,
@@ -439,6 +439,9 @@ ou pire, éclatée sur les deux :
    n'est pas année divergente), et si *aucun* candidat n'est aligné — année du nom de fichier
    erronée, fréquent sur les releases — la liste d'origine est conservée intégralement et
    l'arbitrage revient à l'utilisateur.
+4. **Année dans le titre** : *Paris Police 1905* et *Paris Police 1900* se ressemblent à 94 %.
+   Quand les deux titres portent des années différentes, le score est plafonné à 50 % : sans la
+   bonne fiche parmi les candidats, le choix revient à l'utilisateur.
 
 Une fois le bon candidat validé une seule fois, la cascade série propage le choix à tous les
 autres épisodes du lot.
