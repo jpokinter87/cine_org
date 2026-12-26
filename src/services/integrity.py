@@ -118,7 +118,7 @@ class IntegrityReport:
     def format_text(self) -> str:
         """Formate le rapport en texte structure."""
         lines = []
-        lines.append(f"=== Rapport d'integrite ===")
+        lines.append("=== Rapport d'integrite ===")
         lines.append(f"Date: {self.checked_at.strftime('%Y-%m-%d %H:%M:%S')}")
         lines.append("")
 

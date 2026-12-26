@@ -78,7 +78,6 @@ class TitleResolver:
         # Recherche supplementaire en anglais pour les films non-latins
         # (ex: film HK dont l'original_title est en chinois mais le NAS utilise le titre EN)
         try:
-            import httpx
             client = self._tmdb._get_client()
             params = {"query": title, "language": "en-US", "include_adult": "false"}
             response = await client.get("/search/movie", params=params)

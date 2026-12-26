@@ -1,10 +1,8 @@
 """Tests unitaires pour la commande migrate-series."""
 
 import json
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 
 from src.adapters.cli.commands.migrate_series_command import (
     _DB_REPLACEMENTS,
@@ -265,5 +263,5 @@ class TestRemainingSeriesRefs:
                 violations.append(line)
 
         assert not violations, (
-            f"References 'Séries' fonctionnelles trouvees :\n" + "\n".join(violations)
+            "References 'Séries' fonctionnelles trouvees :\n" + "\n".join(violations)
         )

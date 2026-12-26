@@ -61,7 +61,8 @@ class TestIMDbDatasetImporter:
         """needs_update doit retourner True si le fichier est trop vieux."""
         # Modifier la date de modification pour etre vieille
         import os
-        old_time = (date.today() - timedelta(days=10)).timetuple()
+
+        (date.today() - timedelta(days=10)).timetuple()
         old_timestamp = os.path.getmtime(sample_ratings_file) - (10 * 24 * 3600)
         os.utime(sample_ratings_file, (old_timestamp, old_timestamp))
 
@@ -81,8 +82,8 @@ class TestIMDbDatasetImporter:
 
         assert stats.total == 2
         assert stats.imported == 2
-        # Verifie que la session a ete utilisee (merge pour upsert)
-        assert mock_session.merge.called
+        # Verifie que la session a execute un batch INSERT OR REPLACE
+        assert mock_session.execute.called
         assert mock_session.commit.called
 
     def test_get_rating_returns_tuple(self, importer, mock_session):

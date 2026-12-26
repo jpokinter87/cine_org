@@ -8,7 +8,7 @@ ou l'arbitrage d'un fichier ; la barre du bas range les fichiers prêts.
 
 import asyncio
 
-from fastapi import APIRouter, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import HTMLResponse, Response
 from loguru import logger
 
@@ -16,7 +16,7 @@ from src.services.credits_analyzer import missing_prerequisites
 from src.utils.helpers import parse_candidates
 
 from ..credits_check import CreditsCheck, candidate_keys, get_checks, run_check
-from ..deps import templates
+from ..deps import require_master, templates
 from ..import_state import ImportView, build_import_view
 from .transfer import (
     TransferProgress,
@@ -35,7 +35,7 @@ from .validation import _is_series, apply_choice, build_detail_context
 from ..season_split import SplitProgress, run_split
 from .workflow import start_workflow
 
-router = APIRouter(prefix="/import")
+router = APIRouter(prefix="/import", dependencies=[Depends(require_master)])
 
 _FILTERS = ("all", "arbitrate", "duplicate", "ready")
 

@@ -8,7 +8,7 @@ avec guessit, couvrant films, series, double episodes, et type hints.
 import pytest
 
 from src.adapters.parsing.guessit_parser import GuessitFilenameParser
-from src.core.value_objects.parsed_info import MediaType, ParsedFilename
+from src.core.value_objects.parsed_info import MediaType
 
 
 class TestGuessitFilenameParserMovies:
@@ -218,9 +218,7 @@ class TestGuessitFilenameParserEdgeCases:
         """Instance du parser pour les tests."""
         return GuessitFilenameParser()
 
-    def test_simple_filename_without_info(
-        self, parser: GuessitFilenameParser
-    ) -> None:
+    def test_simple_filename_without_info(self, parser: GuessitFilenameParser) -> None:
         """Test parsing d'un nom de fichier simple sans metadonnees."""
         result = parser.parse("random_video.mkv", None)
 
@@ -228,18 +226,14 @@ class TestGuessitFilenameParserEdgeCases:
         assert result.title is not None
         assert len(result.title) > 0
 
-    def test_filename_with_dots_in_title(
-        self, parser: GuessitFilenameParser
-    ) -> None:
+    def test_filename_with_dots_in_title(self, parser: GuessitFilenameParser) -> None:
         """Test parsing d'un fichier avec points dans le titre."""
         result = parser.parse("Dr.Strange.2016.mkv", None)
 
         assert result.title is not None
         assert result.year == 2016
 
-    def test_unknown_type_when_ambiguous(
-        self, parser: GuessitFilenameParser
-    ) -> None:
+    def test_unknown_type_when_ambiguous(self, parser: GuessitFilenameParser) -> None:
         """Test que le type est UNKNOWN quand non determinable sans hint."""
         result = parser.parse("video_file.mkv", None)
 
@@ -255,17 +249,13 @@ class TestGuessitParserVOSTFRAndMulti:
     def parser(self) -> GuessitFilenameParser:
         return GuessitFilenameParser()
 
-    def test_vostfr_sets_subtitle_language(
-        self, parser: GuessitFilenameParser
-    ) -> None:
+    def test_vostfr_sets_subtitle_language(self, parser: GuessitFilenameParser) -> None:
         """VOSTFR detecte comme subtitle_language=FR."""
         result = parser.parse("MonFilm.VOSTFR.1080p.BluRay.mkv", MediaType.MOVIE)
 
         assert result.subtitle_language == "FR"
 
-    def test_multi_sets_language_multi(
-        self, parser: GuessitFilenameParser
-    ) -> None:
+    def test_multi_sets_language_multi(self, parser: GuessitFilenameParser) -> None:
         """MULTI detecte comme language=Multi (pas MUL)."""
         result = parser.parse("MonFilm.MULTI.1080p.mkv", MediaType.MOVIE)
 
@@ -279,9 +269,7 @@ class TestGuessitParserVOSTFRAndMulti:
 
         assert result.subtitle_language is None
 
-    def test_french_language_no_subtitle(
-        self, parser: GuessitFilenameParser
-    ) -> None:
+    def test_french_language_no_subtitle(self, parser: GuessitFilenameParser) -> None:
         """Film FRENCH n'a pas de subtitle_language."""
         result = parser.parse("Film.FRENCH.1080p.mkv", MediaType.MOVIE)
 
@@ -296,9 +284,7 @@ class TestGuessitParserEdgeCases:
     def parser(self) -> GuessitFilenameParser:
         return GuessitFilenameParser()
 
-    def test_extract_language_empty_list(
-        self, parser: GuessitFilenameParser
-    ) -> None:
+    def test_extract_language_empty_list(self, parser: GuessitFilenameParser) -> None:
         """Liste de langues vide retourne None."""
         result = parser._extract_language({"language": []})
         assert result is None
@@ -342,7 +328,9 @@ class TestGuessitFilenameParserPart:
 
     def test_parse_partie_french(self, parser: GuessitFilenameParser) -> None:
         """Fichier avec 'Partie 1' français → part=1, titre nettoyé."""
-        result = parser.parse("Nos.Meilleures.Annees.Partie.1.2003.mkv", MediaType.MOVIE)
+        result = parser.parse(
+            "Nos.Meilleures.Annees.Partie.1.2003.mkv", MediaType.MOVIE
+        )
         assert result.part == 1
         assert "Partie" not in result.title
         assert "1" not in result.title.split()[-1:]  # pas de "1" isolé en fin de titre
@@ -353,7 +341,9 @@ class TestGuessitFilenameParserPart:
         assert result.part == 3
         assert "Partie" not in result.title
 
-    def test_parse_part_english_guessit_native(self, parser: GuessitFilenameParser) -> None:
+    def test_parse_part_english_guessit_native(
+        self, parser: GuessitFilenameParser
+    ) -> None:
         """Fichier avec 'Part 2' anglais (champ guessit natif) → part=2."""
         result = parser.parse("Best.Of.Youth.Part.2.2003.1080p.mkv", MediaType.MOVIE)
         assert result.part == 2

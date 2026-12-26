@@ -20,7 +20,6 @@ from typing import Any, Callable, Optional
 from loguru import logger
 
 from src.core.entities.video import PendingValidation
-from src.core.ports.api_clients import SearchResult
 
 
 # Pattern pour detecter les series via nom de fichier
@@ -196,7 +195,11 @@ class EnricherService:
 
                 except Exception:
                     # Fallback: utiliser le nom sans extension
-                    query_title = name_to_parse.rsplit(".", 1)[0] if "." in name_to_parse else name_to_parse
+                    query_title = (
+                        name_to_parse.rsplit(".", 1)[0]
+                        if "." in name_to_parse
+                        else name_to_parse
+                    )
 
             # Recuperer la duree depuis media_info
             if pending.video_file.media_info:

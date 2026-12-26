@@ -47,6 +47,8 @@ class Settings(BaseSettings):
 
     # Base de données (ancrée sur la racine du projet pour éviter les bases parasites selon le CWD)
     database_url: str = Field(default=f"sqlite:///{_PROJECT_ROOT / 'cineorg.db'}")
+    # Cache SQLite dédié aux datasets IMDb (imdb_ratings + imdb_akas filtrée FR/EN)
+    imdb_cache_path: Path = Field(default=_PROJECT_ROOT / "imdb_cache.db")
 
     # Clés API (OPTIONNELLES - fonctionnalités API désactivées si non définies)
     tmdb_api_key: Optional[str] = Field(default=None)
@@ -96,6 +98,7 @@ class Settings(BaseSettings):
         "jellyfin_dir",
         "jellyfin_partage_dir",
         "sandbox_dir",
+        "imdb_cache_path",
         "log_file",
         mode="before",
     )

@@ -59,10 +59,19 @@ class JellyfinSyncService:
         films_root = self._root / "Films"
         used_dirs: set[str] = set()
         movies = self._session.exec(select(MovieModel).order_by(MovieModel.id)).all()
+        parts_by_movie: dict[int, list[MoviePartModel]] = {}
+        for part in self._session.exec(select(MoviePartModel)).all():
+            parts_by_movie.setdefault(part.movie_id, []).append(part)
         for movie in movies:
             try:
                 self._sync_one_movie(
-                    movie, films_root, used_dirs, report, dry_run, expected
+                    movie,
+                    parts_by_movie.get(movie.id, []),
+                    films_root,
+                    used_dirs,
+                    report,
+                    dry_run,
+                    expected,
                 )
             except Exception as exc:  # noqa: BLE001
                 report.errors.append(f"{movie.title}: {exc}")
@@ -70,15 +79,13 @@ class JellyfinSyncService:
     def _sync_one_movie(
         self,
         movie: MovieModel,
+        parts: list[MoviePartModel],
         films_root: Path,
         used_dirs: set[str],
         report: JellyfinSyncReport,
         dry_run: bool,
         expected: set[Path],
     ) -> None:
-        parts = self._session.exec(
-            select(MoviePartModel).where(MoviePartModel.movie_id == movie.id)
-        ).all()
         sources = self._movie_sources(movie, parts)
         if not sources:
             report.skipped.append(movie.symlink_path or movie.file_path or movie.title)
@@ -132,10 +139,26 @@ class JellyfinSyncService:
         all_series = self._session.exec(
             select(SeriesModel).order_by(SeriesModel.id)
         ).all()
+        episodes_by_series: dict[int, list[EpisodeModel]] = {}
+        all_episodes = self._session.exec(
+            select(EpisodeModel).order_by(
+                EpisodeModel.series_id,
+                EpisodeModel.season_number,
+                EpisodeModel.episode_number,
+            )
+        ).all()
+        for ep in all_episodes:
+            episodes_by_series.setdefault(ep.series_id, []).append(ep)
         for series in all_series:
             try:
                 self._sync_one_series(
-                    series, series_root, used_dirs, report, dry_run, expected
+                    series,
+                    episodes_by_series.get(series.id, []),
+                    series_root,
+                    used_dirs,
+                    report,
+                    dry_run,
+                    expected,
                 )
             except Exception as exc:  # noqa: BLE001
                 report.errors.append(f"{series.title}: {exc}")
@@ -143,17 +166,13 @@ class JellyfinSyncService:
     def _sync_one_series(
         self,
         series: SeriesModel,
+        episodes: list[EpisodeModel],
         series_root: Path,
         used_dirs: set[str],
         report: JellyfinSyncReport,
         dry_run: bool,
         expected: set[Path],
     ) -> None:
-        episodes = self._session.exec(
-            select(EpisodeModel)
-            .where(EpisodeModel.series_id == series.id)
-            .order_by(EpisodeModel.season_number, EpisodeModel.episode_number)
-        ).all()
         resolved = [
             (ep, resolve_source(ep.symlink_path, ep.file_path)) for ep in episodes
         ]

@@ -1,7 +1,5 @@
 """Tests pour _refine_plans_destinations (affinage cross-plan)."""
 
-from pathlib import Path
-
 from src.services.cleanup import (
     SubdivisionPlan,
     _refine_plans_destinations,
@@ -75,7 +73,10 @@ class TestRefinePlansDestinations:
             ranges=[("Ga", "Hz")],
             items_to_move=[],
             out_of_range_items=[
-                (parent_gh / "La Servante ecarlate (2017)", parent_s / "La Servante ecarlate (2017)"),
+                (
+                    parent_gh / "La Servante ecarlate (2017)",
+                    parent_s / "La Servante ecarlate (2017)",
+                ),
             ],
         )
 
@@ -140,7 +141,9 @@ class TestRefinePlansDestinations:
         assert dest == parent_c / "El Chapo (2017)"
 
     def test_scan_oversized_dirs_calls_refine(
-        self, cleanup_service, tmp_path,
+        self,
+        cleanup_service,
+        tmp_path,
     ):
         """Verifier que _scan_oversized_dirs retourne des plans avec destinations deja affinees."""
         video_dir = tmp_path / "video"
@@ -154,8 +157,12 @@ class TestRefinePlansDestinations:
         parent_c = grandparent / "C"
         parent_c.mkdir()
         for name in [
-            "Californication (2007)", "Castle (2009)", "Charmed (1998)",
-            "Chicago Fire (2012)", "Cobra Kai (2018)", "CSI (2000)",
+            "Californication (2007)",
+            "Castle (2009)",
+            "Charmed (1998)",
+            "Chicago Fire (2012)",
+            "Cobra Kai (2018)",
+            "CSI (2000)",
         ]:
             d = parent_c / name
             d.mkdir()
@@ -180,8 +187,7 @@ class TestRefinePlansDestinations:
 
         # Verifier que le plan C couvre bien la cle CH
         has_ch_range = any(
-            start.upper() <= "CH" <= end.upper()
-            for start, end in plan_c.ranges
+            start.upper() <= "CH" <= end.upper() for start, end in plan_c.ranges
         )
         assert has_ch_range, (
             f"Le plan C devrait avoir une plage couvrant CH, "
@@ -191,14 +197,12 @@ class TestRefinePlansDestinations:
         # El Chapo doit etre hors plage et sa destination doit etre affinee
         # vers une subdivision de C (pas juste C/)
         el_chapo_items = [
-            (s, d) for s, d in plan_ef.out_of_range_items
-            if "El Chapo" in s.name
+            (s, d) for s, d in plan_ef.out_of_range_items if "El Chapo" in s.name
         ]
         assert el_chapo_items, "El Chapo devrait etre hors plage de E-F"
         source, dest = el_chapo_items[0]
         # La destination doit pointer vers une subdivision de C/
         # (ex: C/Ca-Ch/El Chapo) et non C/El Chapo
         assert dest.parent.parent == parent_c, (
-            f"El Chapo devrait etre dans une subdivision de C/, "
-            f"pas dans {dest.parent}"
+            f"El Chapo devrait etre dans une subdivision de C/, pas dans {dest.parent}"
         )

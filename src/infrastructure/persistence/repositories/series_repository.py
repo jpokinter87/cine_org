@@ -154,7 +154,7 @@ class SQLModelSeriesRepository(ISeriesRepository):
 
         if existing:
             # Mise a jour (conserver les champs enrichis existants si la nouvelle entite ne les fournit pas)
-            from datetime import datetime
+            from src.utils.helpers import utcnow
 
             if series.tvdb_id is not None:
                 existing.tvdb_id = series.tvdb_id
@@ -186,7 +186,7 @@ class SQLModelSeriesRepository(ISeriesRepository):
                 existing.imdb_votes = series.imdb_votes
             if series.director is not None:
                 existing.director = series.director
-            existing.updated_at = datetime.utcnow()
+            existing.updated_at = utcnow()
             self._session.add(existing)
             self._session.commit() if commit else self._session.flush()
             self._session.refresh(existing)

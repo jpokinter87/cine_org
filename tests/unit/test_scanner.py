@@ -7,16 +7,17 @@ sans creer de vrais fichiers sur le disque.
 
 from pathlib import Path
 from typing import Iterator, Optional
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 
-from src.adapters.file_system import FileSystemAdapter, IGNORED_PATTERNS, VIDEO_EXTENSIONS
+from src.adapters.file_system import (
+    FileSystemAdapter,
+    IGNORED_PATTERNS,
+    VIDEO_EXTENSIONS,
+)
 from src.config import Settings
-from src.core.ports.file_system import IFileSystem
-from src.core.ports.parser import IFilenameParser, IMediaInfoExtractor
 from src.core.value_objects import MediaType, ParsedFilename
-from src.services.scanner import ScannerService, ScanResult
+from src.services.scanner import ScannerService
 
 
 class TestScannerFiltering:
@@ -39,10 +40,12 @@ class TestScannerFiltering:
 
         # Utiliser FileSystemAdapter pour le filtrage reel
         adapter = FileSystemAdapter()
-        results = list(adapter.list_video_files(
-            test_settings.downloads_dir / "Films",
-            min_file_size_bytes=test_settings.min_file_size_mb * 1024 * 1024
-        ))
+        results = list(
+            adapter.list_video_files(
+                test_settings.downloads_dir / "Films",
+                min_file_size_bytes=test_settings.min_file_size_mb * 1024 * 1024,
+            )
+        )
 
         # Assert: le fichier ne doit pas etre inclus (fichier vide donc 0 bytes)
         assert len(results) == 0
@@ -142,7 +145,16 @@ class TestScannerFiltering:
 
     def test_all_video_extensions_supported(self) -> None:
         """Verifier que toutes les extensions video attendues sont supportees."""
-        expected_extensions = {".mkv", ".mp4", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v"}
+        expected_extensions = {
+            ".mkv",
+            ".mp4",
+            ".avi",
+            ".mov",
+            ".wmv",
+            ".flv",
+            ".webm",
+            ".m4v",
+        }
         assert VIDEO_EXTENSIONS == expected_extensions
 
 
@@ -164,25 +176,39 @@ class TestScannerTypeHint:
 
         # Configurer le mock pour enregistrer les appels
         parse_calls: list[tuple[str, MediaType]] = []
-        def track_parse(filename: str, type_hint: Optional[MediaType] = None) -> ParsedFilename:
+
+        def track_parse(
+            filename: str, type_hint: Optional[MediaType] = None
+        ) -> ParsedFilename:
             parse_calls.append((filename, type_hint))
-            return ParsedFilename(title="Inception", year=2010, media_type=MediaType.MOVIE)
+            return ParsedFilename(
+                title="Inception", year=2010, media_type=MediaType.MOVIE
+            )
 
         mock_filename_parser.parse.side_effect = track_parse
 
         # Mock list_video_files to return file only for Films directory
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Films" in str(directory):
                 yield movie_file
             # Series/ retourne rien
 
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
-        results = list(scanner.scan_downloads())
+        list(scanner.scan_downloads())
 
         # Assert: le parser a ete appele avec MOVIE comme type_hint
         assert len(parse_calls) == 1
@@ -203,7 +229,10 @@ class TestScannerTypeHint:
 
         # Configurer le mock pour enregistrer les appels
         parse_calls: list[tuple[str, MediaType]] = []
-        def track_parse(filename: str, type_hint: Optional[MediaType] = None) -> ParsedFilename:
+
+        def track_parse(
+            filename: str, type_hint: Optional[MediaType] = None
+        ) -> ParsedFilename:
             parse_calls.append((filename, type_hint))
             return ParsedFilename(
                 title="Breaking Bad",
@@ -216,17 +245,27 @@ class TestScannerTypeHint:
 
         # Creer un mock file_system avec list_video_files qui retourne les fichiers
         # selon le repertoire scanne
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Series" in str(directory):
                 yield series_file
             # Films/ retourne rien
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
-        results = list(scanner.scan_downloads())
+        list(scanner.scan_downloads())
 
         # Assert: le parser a ete appele avec SERIES comme type_hint
         assert len(parse_calls) == 1
@@ -250,7 +289,9 @@ class TestScannerCorrectedLocation:
         series_file.touch()
 
         # Le parser detecte que c'est une serie malgre le type_hint MOVIE
-        def parse_as_series(filename: str, type_hint: Optional[MediaType] = None) -> ParsedFilename:
+        def parse_as_series(
+            filename: str, type_hint: Optional[MediaType] = None
+        ) -> ParsedFilename:
             return ParsedFilename(
                 title="Breaking Bad",
                 media_type=MediaType.SERIES,  # Detecte comme serie
@@ -261,15 +302,24 @@ class TestScannerCorrectedLocation:
         mock_filename_parser.parse.side_effect = parse_as_series
 
         # Mock list_video_files to return file only for Films directory
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Films" in str(directory):
                 yield series_file
             # Series/ retourne rien
 
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
         results = list(scanner.scan_downloads())
@@ -294,7 +344,9 @@ class TestScannerCorrectedLocation:
         movie_file.touch()
 
         # Le parser detecte que c'est un film malgre le type_hint SERIES
-        def parse_as_movie(filename: str, type_hint: Optional[MediaType] = None) -> ParsedFilename:
+        def parse_as_movie(
+            filename: str, type_hint: Optional[MediaType] = None
+        ) -> ParsedFilename:
             return ParsedFilename(
                 title="Inception",
                 year=2010,
@@ -304,15 +356,24 @@ class TestScannerCorrectedLocation:
         mock_filename_parser.parse.side_effect = parse_as_movie
 
         # Mock list_video_files to return file only for Series directory
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Series" in str(directory):
                 yield movie_file
             # Films/ retourne rien
 
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
         results = list(scanner.scan_downloads())
@@ -336,7 +397,9 @@ class TestScannerCorrectedLocation:
         movie_file = films_dir / "Inception.2010.1080p.mkv"
         movie_file.touch()
 
-        def parse_as_movie(filename: str, type_hint: Optional[MediaType] = None) -> ParsedFilename:
+        def parse_as_movie(
+            filename: str, type_hint: Optional[MediaType] = None
+        ) -> ParsedFilename:
             return ParsedFilename(
                 title="Inception",
                 year=2010,
@@ -346,15 +409,24 @@ class TestScannerCorrectedLocation:
         mock_filename_parser.parse.side_effect = parse_as_movie
 
         # Mock list_video_files to return file only for Films directory
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Films" in str(directory):
                 yield movie_file
             # Series/ retourne rien
 
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
         results = list(scanner.scan_downloads())
@@ -376,7 +448,9 @@ class TestScannerCorrectedLocation:
         unknown_file = films_dir / "random_video.mkv"
         unknown_file.touch()
 
-        def parse_as_unknown(filename: str, type_hint: Optional[MediaType] = None) -> ParsedFilename:
+        def parse_as_unknown(
+            filename: str, type_hint: Optional[MediaType] = None
+        ) -> ParsedFilename:
             return ParsedFilename(
                 title="random_video",
                 media_type=MediaType.UNKNOWN,
@@ -385,15 +459,24 @@ class TestScannerCorrectedLocation:
         mock_filename_parser.parse.side_effect = parse_as_unknown
 
         # Mock list_video_files to return file only for Films directory
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Films" in str(directory):
                 yield unknown_file
             # Series/ retourne rien
 
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
         results = list(scanner.scan_downloads())
@@ -433,17 +516,26 @@ class TestScanResult:
         mock_filename_parser.parse.return_value = parsed
 
         # Mock list_video_files to return file only for Films directory
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Films" in str(directory):
                 yield movie_file
             # Series/ retourne rien
 
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
         # media_info_extractor returns None by default (from fixture)
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
         results = list(scanner.scan_downloads())
@@ -490,16 +582,25 @@ class TestScanResult:
         movie2.touch()
 
         # Mock list_video_files to return files only for Films directory
-        def list_video_files_by_dir(directory: Path, min_file_size_bytes: int = 0) -> Iterator[Path]:
+        def list_video_files_by_dir(
+            directory: Path, min_file_size_bytes: int = 0
+        ) -> Iterator[Path]:
             if "Films" in str(directory):
                 yield movie1
                 yield movie2
             # Series/ retourne rien
 
-        mock_file_system.list_video_files = MagicMock(side_effect=list_video_files_by_dir)
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=list_video_files_by_dir
+        )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
         results = list(scanner.scan_downloads())
@@ -520,7 +621,12 @@ class TestScanResult:
         # Arrange: directories vides
         mock_file_system.list_video_files = MagicMock(return_value=iter([]))
 
-        scanner = ScannerService(mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings)
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+        )
 
         # Act
         results = list(scanner.scan_downloads())
@@ -549,7 +655,9 @@ class TestScannerDownloadGuard:
         done = films_dir / "Done.2020.mkv"
         partial = films_dir / "Partial.2021.mkv"
         mock_file_system.list_video_files = MagicMock(
-            side_effect=lambda d, m=0: iter([done, partial]) if "Films" in str(d) else iter([])
+            side_effect=lambda d, m=0: (
+                iter([done, partial]) if "Films" in str(d) else iter([])
+            )
         )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
         scanner = ScannerService(
@@ -601,7 +709,10 @@ class TestScannerDownloadGuard:
         )
         mock_file_system.get_size.return_value = 500 * 1024 * 1024
         scanner = ScannerService(
-            mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
         )
 
         assert len(list(scanner.scan_downloads())) == 1

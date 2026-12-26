@@ -6,7 +6,7 @@ auto-validation quand un seul candidat TVDB a un nombre d'épisodes compatible.
 """
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 

@@ -24,7 +24,6 @@ from .helpers import (
     _format_duration,
     _genre_json_escaped,
     _parse_genres,
-    _poster_url,
 )
 
 router = APIRouter()
@@ -53,7 +52,9 @@ def _build_item(m, item_type: str) -> dict:
         "rating": rating,
         "rating_source": "IMDb" if m.imdb_rating is not None else "TMDB",
         "overview": getattr(m, "overview_override", None) or m.overview or "",
-        "duration": _format_duration(m.duration_seconds) if item_type == "movie" else "",
+        "duration": _format_duration(m.duration_seconds)
+        if item_type == "movie"
+        else "",
         "watched": m.watched,
         "personal_rating": m.personal_rating,
     }
@@ -159,7 +160,9 @@ async def suggest(
                 )
             for m in session.exec(movie_stmt).all():
                 item = _build_item(m, "movie")
-                if min_rating_float and (item["rating"] is None or item["rating"] < min_rating_float):
+                if min_rating_float and (
+                    item["rating"] is None or item["rating"] < min_rating_float
+                ):
                     continue
                 candidates.append(item)
 
@@ -171,7 +174,9 @@ async def suggest(
                 )
             for s in session.exec(series_stmt).all():
                 item = _build_item(s, "series")
-                if min_rating_float and (item["rating"] is None or item["rating"] < min_rating_float):
+                if min_rating_float and (
+                    item["rating"] is None or item["rating"] < min_rating_float
+                ):
                     continue
                 candidates.append(item)
 
@@ -179,7 +184,8 @@ async def suggest(
         if not result:
             excluded_movie_ids, excluded_series_ids = _history_ids(history_items)
             filtered = [
-                c for c in candidates
+                c
+                for c in candidates
                 if not (
                     (c["type"] == "movie" and c["id"] in excluded_movie_ids)
                     or (c["type"] == "series" and c["id"] in excluded_series_ids)

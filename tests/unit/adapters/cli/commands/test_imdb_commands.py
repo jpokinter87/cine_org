@@ -11,7 +11,6 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from src.adapters.cli.commands.imdb_commands import _sync_imdb_for_model
 from src.infrastructure.persistence.models import (
-    IMDbRatingModel,
     MovieModel,
     SeriesModel,
 )
@@ -67,7 +66,11 @@ def test_sync_imdb_for_series_skips_already_rated():
     """Les series avec imdb_rating deja peuple ne sont pas re-traitees."""
     session = _make_session()
     s1 = SeriesModel(
-        tvdb_id=1, title="Already", year=2010, imdb_id="tt1", imdb_rating=7.0,
+        tvdb_id=1,
+        title="Already",
+        year=2010,
+        imdb_id="tt1",
+        imdb_rating=7.0,
     )
     s2 = SeriesModel(tvdb_id=2, title="Pending", year=2011, imdb_id="tt2")
     session.add(s1)
@@ -77,7 +80,10 @@ def test_sync_imdb_for_series_skips_already_rated():
     importer = _FakeImporter({"tt1": (8.0, 100), "tt2": (6.5, 200)})
 
     synced, _ = _sync_imdb_for_model(
-        session=session, model_class=SeriesModel, importer=importer, limit=10,
+        session=session,
+        model_class=SeriesModel,
+        importer=importer,
+        limit=10,
     )
 
     assert synced == 1
@@ -95,7 +101,10 @@ def test_sync_imdb_for_series_counts_not_found():
     """Quand le cache n'a pas l'imdb_id, on compte not_found et on n'ecrit pas."""
     session = _make_session()
     series = SeriesModel(
-        tvdb_id=1, title="Mystere", year=2020, imdb_id="tt9999999",
+        tvdb_id=1,
+        title="Mystere",
+        year=2020,
+        imdb_id="tt9999999",
     )
     session.add(series)
     session.commit()
@@ -103,7 +112,10 @@ def test_sync_imdb_for_series_counts_not_found():
     importer = _FakeImporter({})  # cache vide
 
     synced, not_found = _sync_imdb_for_model(
-        session=session, model_class=SeriesModel, importer=importer, limit=10,
+        session=session,
+        model_class=SeriesModel,
+        importer=importer,
+        limit=10,
     )
 
     assert synced == 0
@@ -116,7 +128,10 @@ def test_sync_imdb_for_movies_still_works():
     """Verifier que la sync films reste fonctionnelle apres la generalisation."""
     session = _make_session()
     movie = MovieModel(
-        tmdb_id=42, title="Inception", year=2010, imdb_id="tt1375666",
+        tmdb_id=42,
+        title="Inception",
+        year=2010,
+        imdb_id="tt1375666",
     )
     session.add(movie)
     session.commit()
@@ -124,7 +139,10 @@ def test_sync_imdb_for_movies_still_works():
     importer = _FakeImporter({"tt1375666": (8.8, 200000)})
 
     synced, _ = _sync_imdb_for_model(
-        session=session, model_class=MovieModel, importer=importer, limit=10,
+        session=session,
+        model_class=MovieModel,
+        importer=importer,
+        limit=10,
     )
 
     assert synced == 1

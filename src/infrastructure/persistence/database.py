@@ -24,6 +24,31 @@ from sqlmodel import Session, SQLModel, create_engine
 
 # Engine global - initialise lors du premier appel a get_engine()
 _engine: Optional[Engine] = None
+# Engine dédié au cache IMDb séparé (imdb_cache.db)
+_imdb_engine: Optional[Engine] = None
+
+
+def _attach_imdb_cache_if_present(cursor: sqlite3.Cursor) -> None:
+    """Attache imdb_cache.db sur les connexions fichier si présent sur disque."""
+    rows = cursor.execute("PRAGMA database_list").fetchall()
+    attached_names = {row[1] for row in rows}
+    if "imdb_cache" in attached_names:
+        return
+    main_file = next((row[2] for row in rows if row[1] == "main"), "")
+    if not main_file:
+        # Base :memory: ou temporaire : ne pas attacher un cache fichier
+        return
+    from src.config import Settings
+
+    cache_path = Settings().imdb_cache_path
+    if not cache_path.exists():
+        return
+    try:
+        if Path(main_file).resolve() == cache_path.resolve():
+            return
+    except OSError:
+        return
+    cursor.execute("ATTACH DATABASE ? AS imdb_cache", (str(cache_path),))
 
 
 @event.listens_for(Engine, "connect")
@@ -64,6 +89,7 @@ def _register_sqlite_udfs(dbapi_connection, connection_record) -> None:
         cursor.execute("PRAGMA busy_timeout=30000")
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA synchronous=NORMAL")
+        _attach_imdb_cache_if_present(cursor)
     except sqlite3.OperationalError:
         # Ex. base ouverte en lecture seule
         pass
@@ -129,6 +155,83 @@ def session_scope() -> Generator[Session, None, None]:
         yield session
 
 
+def get_imdb_engine(cache_path: Path | None = None) -> Engine:
+    """Retourne l'engine SQLite dédié au cache IMDb (imdb_cache.db)."""
+    global _imdb_engine
+    if cache_path is not None:
+        cache_path = Path(cache_path)
+        cache_path.parent.mkdir(exist_ok=True, parents=True)
+        return create_engine(
+            f"sqlite:///{cache_path}",
+            echo=False,
+            connect_args={"check_same_thread": False},
+            poolclass=NullPool,
+        )
+    if _imdb_engine is None:
+        from src.config import Settings
+
+        resolved = Settings().imdb_cache_path
+        resolved.parent.mkdir(exist_ok=True, parents=True)
+        _imdb_engine = create_engine(
+            f"sqlite:///{resolved}",
+            echo=False,
+            connect_args={"check_same_thread": False},
+            poolclass=NullPool,
+        )
+    return _imdb_engine
+
+
+def init_imdb_db(cache_path: Path | None = None) -> Path:
+    """Crée les tables et index du cache IMDb dédié (imdb_ratings + imdb_akas)."""
+    from sqlalchemy import text
+
+    from src.config import Settings
+
+    target = Path(cache_path) if cache_path is not None else Settings().imdb_cache_path
+    engine = get_imdb_engine(target)
+    with engine.connect() as conn:
+        conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS imdb_ratings ("
+                "tconst VARCHAR NOT NULL PRIMARY KEY, "
+                "average_rating FLOAT NOT NULL, "
+                "num_votes INTEGER NOT NULL, "
+                "last_updated DATE)"
+            )
+        )
+        conn.execute(
+            text(
+                "CREATE TABLE IF NOT EXISTS imdb_akas ("
+                "id INTEGER PRIMARY KEY, "
+                "tconst VARCHAR NOT NULL, "
+                "title VARCHAR NOT NULL, "
+                "title_normalized VARCHAR NOT NULL, "
+                "region VARCHAR, "
+                "language VARCHAR)"
+            )
+        )
+        conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_imdb_akas_tconst ON imdb_akas (tconst)")
+        )
+        conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_imdb_akas_title_normalized "
+                "ON imdb_akas (title_normalized)"
+            )
+        )
+        conn.commit()
+    return target
+
+
+@contextmanager
+def imdb_session_scope(
+    cache_path: Path | None = None,
+) -> Generator[Session, None, None]:
+    """Context manager ouvrant une session sur la base de cache IMDb."""
+    with Session(get_imdb_engine(cache_path)) as session:
+        yield session
+
+
 def init_db() -> None:
     """
     Initialise la base de donnees en creant toutes les tables.
@@ -141,10 +244,19 @@ def init_db() -> None:
     """
     # Import des modeles pour enregistrer leurs metadonnees
     # L'import est fait ici pour eviter les imports circulaires
+    from src.config import Settings
     from src.infrastructure.persistence import models  # noqa: F401
 
+    # Si imdb_cache.db existe déjà, ne pas recréer une table imdb_ratings vide
+    # dans cineorg.db (elle masquerait la table attachée imdb_cache.imdb_ratings).
+    tables = None
+    if Settings().imdb_cache_path.exists():
+        tables = [
+            t for t in SQLModel.metadata.sorted_tables if t.name != "imdb_ratings"
+        ]
+
     # Creation des tables
-    SQLModel.metadata.create_all(get_engine())
+    SQLModel.metadata.create_all(get_engine(), tables=tables)
 
     # Migrations automatiques
     _run_migrations()

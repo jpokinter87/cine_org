@@ -6,7 +6,7 @@ expiré ; reporté sinon ; bloqué s'il contient une copie unique.
 """
 
 import os
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -74,7 +74,9 @@ def _seed(dirs, rel: str) -> tuple[Path, Path]:
 
 
 def _entry(engine, link: Path, target: Path, expired: bool) -> None:
-    now = datetime.utcnow()
+    from src.utils.helpers import utcnow
+
+    now = utcnow()
     delta = timedelta(days=1)
     with Session(engine) as session:
         session.add(

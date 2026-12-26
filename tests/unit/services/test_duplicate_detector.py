@@ -9,13 +9,12 @@ Vérifie :
 """
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from src.services.duplicate_detector import (
     DuplicateDetector,
-    DuplicateMatch,
 )
 
 
@@ -149,9 +148,7 @@ class TestDetectDuplicateSeries:
         self, detector: DuplicateDetector, video_dir: Path
     ):
         """Série existe avec le même nom et des épisodes — conflit."""
-        series_dir = (
-            video_dir / "Series" / "TV" / "G-H" / "Ga-Ha" / "Gomorra (2014)"
-        )
+        series_dir = video_dir / "Series" / "TV" / "G-H" / "Ga-Ha" / "Gomorra (2014)"
         series_dir.mkdir(parents=True)
         saison = series_dir / "Saison 01"
         saison.mkdir()
@@ -197,9 +194,7 @@ class TestPartialSeasons:
         self, detector: DuplicateDetector, video_dir: Path
     ):
         """Les saisons existantes sont collectées dans le DuplicateMatch."""
-        series_dir = (
-            video_dir / "Series" / "TV" / "B-C" / "Bureau des Legendes (2015)"
-        )
+        series_dir = video_dir / "Series" / "TV" / "B-C" / "Bureau des Legendes (2015)"
         series_dir.mkdir(parents=True)
         for s in [1, 2, 3]:
             saison = series_dir / f"Saison {s:02d}"
@@ -222,9 +217,7 @@ class TestPartialSeasons:
         """Résolution et codecs extraits du nom de fichier standardisé."""
         films_dir = video_dir / "Films" / "Action" / "M-N" / "Matrix (1999)"
         films_dir.mkdir(parents=True)
-        (films_dir / "Matrix (1999) FR DTS x265 1080p.mkv").write_bytes(
-            b"\x00" * 2048
-        )
+        (films_dir / "Matrix (1999) FR DTS x265 1080p.mkv").write_bytes(b"\x00" * 2048)
 
         result = detector.detect_duplicate(
             title="Matrix",
@@ -366,11 +359,7 @@ class TestMissingEpisodeNotDuplicate:
     ):
         """Épisode S01E06 manquant dans une série qui a S01E01-E05."""
         series_dir = (
-            video_dir
-            / "Series"
-            / "Animation"
-            / "K-L"
-            / "Love, Death & Robots (2019)"
+            video_dir / "Series" / "Animation" / "K-L" / "Love, Death & Robots (2019)"
         )
         saison = series_dir / "Saison 01"
         saison.mkdir(parents=True)
@@ -396,11 +385,7 @@ class TestMissingEpisodeNotDuplicate:
     ):
         """Épisode S01E01 existe déjà → c'est un vrai doublon."""
         series_dir = (
-            video_dir
-            / "Series"
-            / "Animation"
-            / "K-L"
-            / "Love, Death & Robots (2019)"
+            video_dir / "Series" / "Animation" / "K-L" / "Love, Death & Robots (2019)"
         )
         saison = series_dir / "Saison 01"
         saison.mkdir(parents=True)

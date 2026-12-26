@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, SQLModel, create_engine
 
 from src.infrastructure.persistence.models import MovieModel, SeriesModel
 from src.services.metadata_overrides import (
@@ -80,9 +80,7 @@ class TestSavePosterUpload:
         assert path.name == "series-17.png"
 
     def test_save_webp_accepted(self, storage_dir: Path):
-        path = save_poster_upload(
-            storage_dir, "movie", 1, "p.webp", b"RIFF...WEBP"
-        )
+        path = save_poster_upload(storage_dir, "movie", 1, "p.webp", b"RIFF...WEBP")
         assert path.name == "movie-1.webp"
 
     def test_rejects_bad_extension(self, storage_dir: Path):
@@ -95,18 +93,14 @@ class TestSavePosterUpload:
 
     def test_replaces_existing_same_extension(self, storage_dir: Path):
         save_poster_upload(storage_dir, "movie", 42, "old.jpg", b"old")
-        path = save_poster_upload(
-            storage_dir, "movie", 42, "new.jpg", b"new-content"
-        )
+        path = save_poster_upload(storage_dir, "movie", 42, "new.jpg", b"new-content")
         assert path.read_bytes() == b"new-content"
 
     def test_replaces_existing_different_extension(self, storage_dir: Path):
         """Upload d'un .png remplace un .jpg existant pour la meme entite."""
         old = save_poster_upload(storage_dir, "movie", 42, "old.jpg", b"old")
         assert old.exists()
-        new = save_poster_upload(
-            storage_dir, "movie", 42, "new.png", b"new-content"
-        )
+        new = save_poster_upload(storage_dir, "movie", 42, "new.png", b"new-content")
         assert new.name == "movie-42.png"
         assert not old.exists()  # ancien supprime
 
@@ -157,9 +151,7 @@ class TestSavePosterFromUrl:
 
     def test_rejects_bad_url_scheme(self, storage_dir: Path):
         with pytest.raises(ValueError, match="URL invalide"):
-            save_poster_from_url(
-                storage_dir, "movie", 1, "ftp://example.com/p.jpg"
-            )
+            save_poster_from_url(storage_dir, "movie", 1, "ftp://example.com/p.jpg")
 
     @respx.mock
     def test_uses_content_type_for_extension(self, storage_dir: Path):

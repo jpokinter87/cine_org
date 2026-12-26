@@ -4,8 +4,6 @@ Tests pour les entites media (Movie, Series, Episode).
 Verifie les nouveaux champs de notes (vote_average, vote_count).
 """
 
-import pytest
-
 from src.core.entities.media import Episode, Movie, Series
 
 
@@ -152,4 +150,7 @@ class TestEpisodeEntity:
             title="Pilot",
         )
         # Les episodes n'ont pas de champs vote
-        assert not hasattr(episode, "vote_average") or episode.__dict__.get("vote_average") is None
+        assert (
+            not hasattr(episode, "vote_average")
+            or episode.__dict__.get("vote_average") is None
+        )

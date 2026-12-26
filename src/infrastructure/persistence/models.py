@@ -25,6 +25,8 @@ from typing import Any, Optional
 
 from sqlmodel import Field, Index, SQLModel
 
+from src.utils.helpers import utcnow
+
 
 def _read_json(raw: str, default: Any) -> Any:
     """Colonne JSON ; une valeur abîmée ne doit pas rendre la fiche illisible."""
@@ -78,8 +80,8 @@ class MovieModel(SQLModel, table=True):
     overview_override: str | None = None
     cast_override_json: str | None = None  # JSON [{"name": "...", "role": "..."}]
     preserve_overrides: bool = Field(default=False, index=True)
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
-    updated_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
+    updated_at: datetime | None = Field(default_factory=utcnow)
 
     @property
     def genres(self) -> list[str]:
@@ -172,8 +174,8 @@ class SeriesModel(SQLModel, table=True):
     # une saison entière manque. Indexées pour le filtrage bibliothèque.
     has_missing_episodes: bool = Field(default=False, index=True)
     has_missing_seasons: bool = Field(default=False, index=True)
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
-    updated_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
+    updated_at: datetime | None = Field(default_factory=utcnow)
 
     @property
     def genres(self) -> list[str]:
@@ -249,8 +251,8 @@ class EpisodeModel(SQLModel, table=True):
     languages_json: str | None = None
     file_size_bytes: int | None = None
     is_extra: bool = Field(default=False, index=True)
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
-    updated_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
+    updated_at: datetime | None = Field(default_factory=utcnow)
 
     @property
     def languages(self) -> list[str]:
@@ -281,7 +283,7 @@ class MoviePartModel(SQLModel, table=True):
     part_number: int
     file_path: str | None = Field(default=None, index=True)
     symlink_path: str | None = Field(default=None, index=True)
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
 
 
 class MovieVersionModel(SQLModel, table=True):
@@ -307,7 +309,7 @@ class MovieVersionModel(SQLModel, table=True):
     codec_audio: str | None = None
     languages_json: str | None = None  # JSON: ["fr", "en"]
     file_size_bytes: int | None = None
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
 
 
 class VideoFileModel(SQLModel, table=True):
@@ -334,8 +336,8 @@ class VideoFileModel(SQLModel, table=True):
     resolution_height: int | None = None
     duration_seconds: int | None = None
     languages_json: str | None = None
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
-    updated_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
+    updated_at: datetime | None = Field(default_factory=utcnow)
 
     @property
     def languages(self) -> list[str]:
@@ -366,7 +368,7 @@ class PendingValidationModel(SQLModel, table=True):
     auto_validated: bool = False
     validation_status: str = "pending"  # pending, validated, rejected
     selected_candidate_id: str | None = None  # tmdb_id ou tvdb_id selectionne
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
 
     @property
     def candidates(self) -> list[dict[str, Any]]:
@@ -411,7 +413,7 @@ class TrashModel(SQLModel, table=True):
     entity_type: str  # movie, series, episode, video_file
     original_id: int  # ID dans la table source avant suppression
     metadata_json: str  # Toutes les metadonnees pour restauration
-    deleted_at: datetime = Field(default_factory=datetime.utcnow)
+    deleted_at: datetime = Field(default_factory=utcnow)
     deletion_reason: str | None = None
 
     @property
@@ -440,7 +442,7 @@ class ConfirmedAssociationModel(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     entity_type: str  # "movie" | "series"
     entity_id: int = Field(index=True)
-    confirmed_at: datetime = Field(default_factory=datetime.utcnow)
+    confirmed_at: datetime = Field(default_factory=utcnow)
 
 
 class SeasonOverrideModel(SQLModel, table=True):
@@ -469,8 +471,8 @@ class SeasonOverrideModel(SQLModel, table=True):
     tvdb_id: int = Field(index=True)
     season_number: int
     episode_count: int  # Nombre declare par l'utilisateur (decoupage local)
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
-    updated_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
+    updated_at: datetime | None = Field(default_factory=utcnow)
 
 
 class EpisodeRemapModel(SQLModel, table=True):
@@ -495,7 +497,7 @@ class EpisodeRemapModel(SQLModel, table=True):
     merged_path: str | None = Field(default=None, index=True)
     # Chemin du fichier fusionné une fois rangé dans storage/
     storage_path: str | None = None
-    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+    created_at: datetime | None = Field(default_factory=utcnow)
 
 
 class HardlinkModel(SQLModel, table=True):
@@ -512,7 +514,7 @@ class HardlinkModel(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     download_path: str = Field(index=True)  # Chemin original dans downloads/
     storage_path: str = Field(index=True)  # Chemin renommé dans storage/
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)
     expires_at: datetime  # created_at + hardlink_retention_days
 
 
@@ -527,6 +529,6 @@ class ShareSessionModel(SQLModel, table=True):
     title: str
     folder_name: str  # nom du dossier créé sous Partage/Films ou Partage/Series
     is_active: bool = Field(default=True, index=True)
-    started_at: datetime = Field(default_factory=datetime.utcnow)
+    started_at: datetime = Field(default_factory=utcnow)
     last_played_at: datetime | None = Field(default=None)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utcnow)

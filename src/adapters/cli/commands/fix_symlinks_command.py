@@ -9,7 +9,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn
 
 from src.adapters.cli.validation import console
 from src.container import Container
-from src.services.organizer import _find_matching_subdir, _navigate_to_leaf
+from src.services.organizer import _navigate_to_leaf
 from src.utils.constants import VIDEO_EXTENSIONS
 
 
@@ -86,7 +86,9 @@ def _find_misplaced_symlinks(
                 for entry in dirpath.iterdir():
                     if entry.is_dir() and not entry.is_symlink():
                         subdirs.append(entry)
-                    elif entry.is_symlink() and entry.suffix.lower() in VIDEO_EXTENSIONS:
+                    elif (
+                        entry.is_symlink() and entry.suffix.lower() in VIDEO_EXTENSIONS
+                    ):
                         video_files.append(entry)
             except PermissionError:
                 continue
@@ -171,7 +173,9 @@ def fix_symlinks(
                 console.print(
                     f"  [cyan]À convertir[/cyan] : {symlink.relative_to(target_dir)}"
                 )
-                console.print(f"    [dim]{link_target}[/dim] → [green]{resolved}[/green]")
+                console.print(
+                    f"    [dim]{link_target}[/dim] → [green]{resolved}[/green]"
+                )
                 converted += 1
             else:
                 try:
@@ -228,7 +232,9 @@ def fix_symlinks(
                 correct_path.symlink_to(link_target)
                 relocated += 1
 
-                console.print(f"  [green]Déplacé[/green] : {rel_current} → {rel_correct}")
+                console.print(
+                    f"  [green]Déplacé[/green] : {rel_current} → {rel_correct}"
+                )
             except OSError as e:
                 reloc_errors += 1
                 console.print(f"  [red]Erreur[/red] : {rel_current} : {e}")
@@ -236,7 +242,7 @@ def fix_symlinks(
     # Résumé phase 2
     console.print()
     action = "à déplacer" if dry_run else "déplacés"
-    console.print(f"[bold]Résumé phase 2 :[/bold]")
+    console.print("[bold]Résumé phase 2 :[/bold]")
     console.print(f"  Symlinks {action} : [green]{relocated}[/green]")
     if reloc_errors:
         console.print(f"  Erreurs : [red]{reloc_errors}[/red]")

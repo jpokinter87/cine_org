@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from src.utils.helpers import utcnow
 
 from loguru import logger
 
@@ -15,7 +15,7 @@ async def run_one_cycle(container) -> None:
     service = None
     try:
         service = container.share_service()
-        result = await service.run_monitor_tick(datetime.utcnow())
+        result = await service.run_monitor_tick(utcnow())
         if result == "idle":
             logger.info("Partage démonté automatiquement (30 min sans lecture).")
         elif result == "hard_cap":

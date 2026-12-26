@@ -13,7 +13,7 @@ class TestRepositoryMethods:
 
     def test_get_by_symlink_path_found(self):
         """get_by_symlink_path retourne le VideoFile quand il existe."""
-        from sqlmodel import Session, SQLModel, create_engine, select
+        from sqlmodel import Session, SQLModel, create_engine
         from src.infrastructure.persistence.models import VideoFileModel
         from src.infrastructure.persistence.repositories.video_file_repository import (
             SQLModelVideoFileRepository,

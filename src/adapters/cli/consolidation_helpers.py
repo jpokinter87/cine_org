@@ -10,13 +10,12 @@ Responsabilites:
 - Affichage du résumé final de consolidation
 """
 
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from rich.table import Table
 
 if TYPE_CHECKING:
-    from src.services.consolidation import ConsolidationStatus, ExternalSymlink
+    from src.services.consolidation import ExternalSymlink
 
 
 def display_summary(symlinks: list["ExternalSymlink"], summary: dict) -> None:
@@ -61,7 +60,9 @@ def display_inaccessible_warning(inaccessible_count: int) -> None:
     from src.adapters.cli.helpers import console
 
     if inaccessible_count > 0:
-        console.print(f"\n[yellow]Attention:[/yellow] {inaccessible_count} fichiers inaccessibles")
+        console.print(
+            f"\n[yellow]Attention:[/yellow] {inaccessible_count} fichiers inaccessibles"
+        )
         console.print("[dim]Volumes non montes ou permissions insuffisantes[/dim]")
 
 
@@ -77,7 +78,11 @@ def display_examples(symlinks: list["ExternalSymlink"]) -> None:
 
     console.print("\n[dim]Exemples de symlinks externes:[/dim]")
     for s in symlinks[:5]:
-        status_icon = "[green]✓[/green]" if s.status == ConsolidationStatus.ACCESSIBLE else "[red]✗[/red]"
+        status_icon = (
+            "[green]✓[/green]"
+            if s.status == ConsolidationStatus.ACCESSIBLE
+            else "[red]✗[/red]"
+        )
         console.print(f"  {status_icon} {s.symlink_path.name}")
         console.print(f"    [dim]-> {s.target_path}[/dim]")
 
@@ -89,8 +94,8 @@ def display_consolidation_prompt() -> None:
     """Affiche le message d'instruction pour la consolidation."""
     from src.adapters.cli.helpers import console
 
-    console.print(f"\n[cyan]Pour rapatrier les fichiers accessibles:[/cyan]")
-    console.print(f"  cineorg consolidate --consolidate")
+    console.print("\n[cyan]Pour rapatrier les fichiers accessibles:[/cyan]")
+    console.print("  cineorg consolidate --consolidate")
 
 
 def display_final_summary(
@@ -110,7 +115,7 @@ def display_final_summary(
     """
     from src.adapters.cli.helpers import console
 
-    console.print(f"\n[bold]Resume:[/bold]")
+    console.print("\n[bold]Resume:[/bold]")
     console.print(f"  [green]{consolidated}[/green] fichier(s) rapatrie(s)")
     if errors:
         console.print(f"  [red]{errors}[/red] erreur(s)")
@@ -138,7 +143,9 @@ class ConsolidationProgress:
         from src.adapters.cli.helpers import console
 
         mode_label = "[dim](dry-run)[/dim] " if dry_run else ""
-        console.print(f"\n[bold cyan]{mode_label}Rapatriement de {count} fichiers...[/bold cyan]\n")
+        console.print(
+            f"\n[bold cyan]{mode_label}Rapatriement de {count} fichiers...[/bold cyan]\n"
+        )
 
     @staticmethod
     def display_error(symlink_name: str, error_message: str) -> None:

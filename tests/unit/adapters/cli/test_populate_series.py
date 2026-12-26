@@ -1,10 +1,8 @@
 """Tests unitaires pour la commande populate-series."""
 
 import os
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 
 from src.adapters.cli.commands.import_commands import (
     _EPISODE_RE,
@@ -143,7 +141,10 @@ class TestDiscoverSeriesDirs:
         root = tmp_path / "Séries"
         root.mkdir()
 
-        for cat_name, series_name in [("Animation", "Rick and Morty (2013)"), ("Séries TV", "The Wire (2002)")]:
+        for cat_name, series_name in [
+            ("Animation", "Rick and Morty (2013)"),
+            ("Séries TV", "The Wire (2002)"),
+        ]:
             cat = root / cat_name
             cat.mkdir()
             series = cat / series_name

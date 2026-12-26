@@ -4,8 +4,6 @@ Tests pour les dataclasses ports API (SearchResult, MediaDetails, EpisodeDetails
 Verifie les nouveaux champs de notes (vote_average, vote_count) dans MediaDetails.
 """
 
-import pytest
-
 from src.core.ports.api_clients import EpisodeDetails, MediaDetails, SearchResult
 
 

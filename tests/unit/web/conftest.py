@@ -77,6 +77,6 @@ def make_client(monkeypatch):
         app.include_router(import_mod.router)
         app.state.container = container
         app.state.transfer_batch = []
-        return TestClient(app), service, stale_marks
+        return TestClient(app, client=("127.0.0.1", 50000)), service, stale_marks
 
     return _make

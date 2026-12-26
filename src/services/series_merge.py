@@ -275,15 +275,15 @@ class SeriesMergeService:
 
     def _apply_metadata_completion(self, recipient, completed) -> None:
         """Applique sur le récipiendaire les champs complétés depuis l'absorbée."""
-        from datetime import datetime
+        from src.utils.helpers import utcnow
 
         for fieldname, value in completed.items():
             setattr(recipient, fieldname, value)
-        recipient.updated_at = datetime.utcnow()
+        recipient.updated_at = utcnow()
 
     def _regenerate_for_episode(self, recipient_entity, ep_model) -> int:
         """Régénère le symlink d'un épisode ; retourne 1 si créé, 0 sinon."""
-        from datetime import datetime
+        from src.utils.helpers import utcnow
 
         from sqlmodel import select
 
@@ -303,7 +303,7 @@ class SeriesMergeService:
             recipient_entity, ep_entity, media_info, storage_path
         )
         ep_model.symlink_path = str(new_link)
-        ep_model.updated_at = datetime.utcnow()
+        ep_model.updated_at = utcnow()
         # Synchroniser également VideoFileModel.symlink_path pour éviter les orphelins
         vf = self._session.exec(
             select(VideoFileModel).where(VideoFileModel.path == str(storage_path))

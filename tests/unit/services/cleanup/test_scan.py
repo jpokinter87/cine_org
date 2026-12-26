@@ -3,9 +3,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from src.core.entities.media import Movie
 from src.core.entities.video import VideoFile
-from src.services.cleanup import MisplacedSymlink
 
 
 # ============================================================================
@@ -16,7 +14,9 @@ from src.services.cleanup import MisplacedSymlink
 class TestScanBrokenSymlinks:
     """Tests pour _scan_broken_symlinks."""
 
-    def test_scan_broken_symlinks(self, cleanup_service, mock_repair_service, temp_dirs):
+    def test_scan_broken_symlinks(
+        self, cleanup_service, mock_repair_service, temp_dirs
+    ):
         """Detecte les symlinks casses via RepairService mocke."""
         video_dir = temp_dirs["video"]
         broken_link = video_dir / "Films" / "Action" / "broken.mkv"
@@ -118,7 +118,7 @@ class TestScanOversizedDirs:
         anime_dir.mkdir(parents=True)
 
         for i in range(200):
-            link = anime_dir / f"Naruto (2002) - S01E{i+1:03d} - Episode {i+1}.mkv"
+            link = anime_dir / f"Naruto (2002) - S01E{i + 1:03d} - Episode {i + 1}.mkv"
             link.symlink_to(f"/storage/naruto_ep{i}.mkv")
 
         result = cleanup_service._scan_oversized_dirs(video_dir, max_per_dir=50)
@@ -136,7 +136,7 @@ class TestScanOversizedDirs:
             link = genre_dir / f"Film {i:03d} (2020).mkv"
             link.symlink_to(f"/storage/film{i}.mkv")
         for i in range(25):
-            (genre_dir / f"Aa-{chr(65+i)}z").mkdir()
+            (genre_dir / f"Aa-{chr(65 + i)}z").mkdir()
 
         result = cleanup_service._scan_oversized_dirs(video_dir, max_per_dir=50)
 
@@ -147,8 +147,12 @@ class TestScanMisplacedSymlinks:
     """Tests pour _scan_misplaced_symlinks."""
 
     def test_scan_misplaced_symlink_wrong_genre(
-        self, cleanup_service, mock_video_file_repo, mock_movie_repo,
-        mock_organizer_service, temp_dirs,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        mock_movie_repo,
+        mock_organizer_service,
+        temp_dirs,
     ):
         """Film dans le mauvais genre -> MisplacedSymlink."""
         video_dir = temp_dirs["video"]
@@ -174,17 +178,21 @@ class TestScanMisplacedSymlinks:
         mock_video_file_repo.get_by_symlink_path.return_value = video_file
 
         # Mock: le movie est trouve par file_path
-        movie = Movie(
-            id="1",
+        mock_movie_repo._session.exec.return_value.first.return_value = MagicMock(
+            id=1,
             title="Film Action",
             year=2020,
-            genres=("Action",),
-        )
-        mock_movie_repo._session.exec.return_value.first.return_value = MagicMock(
-            id=1, title="Film Action", year=2020, genres_json='["Action"]',
-            tmdb_id=None, imdb_id=None, original_title=None,
-            duration_seconds=None, overview=None, poster_path=None,
-            vote_average=None, vote_count=None, imdb_rating=None, imdb_votes=None,
+            genres_json='["Action"]',
+            tmdb_id=None,
+            imdb_id=None,
+            original_title=None,
+            duration_seconds=None,
+            overview=None,
+            poster_path=None,
+            vote_average=None,
+            vote_count=None,
+            imdb_rating=None,
+            imdb_votes=None,
         )
 
         # Mock: le chemin attendu est dans Action
@@ -199,8 +207,12 @@ class TestScanMisplacedSymlinks:
         assert result[0].expected_dir == expected_dir
 
     def test_scan_misplaced_symlink_correct(
-        self, cleanup_service, mock_video_file_repo, mock_movie_repo,
-        mock_organizer_service, temp_dirs,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        mock_movie_repo,
+        mock_organizer_service,
+        temp_dirs,
     ):
         """Film dans le bon genre -> pas de MisplacedSymlink."""
         video_dir = temp_dirs["video"]
@@ -227,10 +239,20 @@ class TestScanMisplacedSymlinks:
 
         # Mock: le movie est trouve par file_path
         mock_movie_repo._session.exec.return_value.first.return_value = MagicMock(
-            id=1, title="Film Action", year=2020, genres_json='["Action"]',
-            tmdb_id=None, imdb_id=None, original_title=None,
-            duration_seconds=None, overview=None, poster_path=None,
-            vote_average=None, vote_count=None, imdb_rating=None, imdb_votes=None,
+            id=1,
+            title="Film Action",
+            year=2020,
+            genres_json='["Action"]',
+            tmdb_id=None,
+            imdb_id=None,
+            original_title=None,
+            duration_seconds=None,
+            overview=None,
+            poster_path=None,
+            vote_average=None,
+            vote_count=None,
+            imdb_rating=None,
+            imdb_votes=None,
         )
 
         # Mock: le chemin attendu est action_dir (le meme)
@@ -241,7 +263,10 @@ class TestScanMisplacedSymlinks:
         assert len(result) == 0
 
     def test_scan_misplaced_symlink_not_in_db(
-        self, cleanup_service, mock_video_file_repo, temp_dirs,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        temp_dirs,
     ):
         """Symlink non reference en BDD -> incremente not_in_db_count."""
         video_dir = temp_dirs["video"]

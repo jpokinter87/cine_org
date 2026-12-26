@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from src.utils.helpers import utcnow
 from enum import Enum
 from pathlib import Path
 from typing import Optional
@@ -36,7 +38,9 @@ class TransferStatus(str, Enum):
     VERIFIED = "verified"  # Hash verifie, source pas encore supprimee
     COMMITTED = "committed"  # Source supprimee, symlink swappe : termine
     FAILED_COPY = "failed_copy"
-    FAILED_VERIFY = "failed_verify"  # Hash mismatch : destination retiree, source intacte
+    FAILED_VERIFY = (
+        "failed_verify"  # Hash mismatch : destination retiree, source intacte
+    )
     FAILED_OTHER = "failed_other"
 
 
@@ -64,7 +68,9 @@ class MigrationCandidate:
     size_bytes: Optional[int] = None
     is_broken: bool = False
     already_on_destination: bool = False
-    is_symlink: bool = True  # False si le scanner a trouvé un fichier physique au lieu d'un lien
+    is_symlink: bool = (
+        True  # False si le scanner a trouvé un fichier physique au lieu d'un lien
+    )
 
 
 @dataclass
@@ -138,7 +144,7 @@ class MigrationPlan:
     """
 
     version: int = 1
-    generated_at: datetime = field(default_factory=datetime.utcnow)
+    generated_at: datetime = field(default_factory=utcnow)
     source_root: Path = Path(".")
     destination_root: Path = Path(".")
     threshold: float = 0.0

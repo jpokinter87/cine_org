@@ -11,7 +11,6 @@ Ces tests verifient:
 import pytest
 import httpx
 import respx
-from tenacity import RetryError
 
 from src.adapters.api.retry import RateLimitError, with_retry, request_with_retry
 
@@ -87,7 +86,9 @@ class TestRequestWithRetry:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_request_with_retry_raises_on_429(self, respx_mock: respx.Router) -> None:
+    async def test_request_with_retry_raises_on_429(
+        self, respx_mock: respx.Router
+    ) -> None:
         """request_with_retry convertit 429 en RateLimitError et relance."""
         # Mock 3 appels: 429, 429, 429 (epuisement)
         route = respx_mock.get("https://api.example.com/data").mock(
@@ -105,7 +106,9 @@ class TestRequestWithRetry:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_request_with_retry_retries_then_succeeds(self, respx_mock: respx.Router) -> None:
+    async def test_request_with_retry_retries_then_succeeds(
+        self, respx_mock: respx.Router
+    ) -> None:
         """request_with_retry reussit apres des 429 initiaux."""
         # Mock: 429 puis 200
         route = respx_mock.get("https://api.example.com/data").mock(
@@ -126,7 +129,9 @@ class TestRequestWithRetry:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_request_with_retry_passes_on_success(self, respx_mock: respx.Router) -> None:
+    async def test_request_with_retry_passes_on_success(
+        self, respx_mock: respx.Router
+    ) -> None:
         """request_with_retry retourne directement sur 200."""
         route = respx_mock.get("https://api.example.com/data").mock(
             return_value=httpx.Response(200, json={"data": "value"})
@@ -143,7 +148,9 @@ class TestRequestWithRetry:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_request_with_retry_raises_on_other_errors(self, respx_mock: respx.Router) -> None:
+    async def test_request_with_retry_raises_on_other_errors(
+        self, respx_mock: respx.Router
+    ) -> None:
         """request_with_retry leve HTTPStatusError sur autres erreurs."""
         route = respx_mock.get("https://api.example.com/data").mock(
             return_value=httpx.Response(500, text="Internal Server Error")
@@ -151,16 +158,16 @@ class TestRequestWithRetry:
 
         async with httpx.AsyncClient() as client:
             with pytest.raises(httpx.HTTPStatusError) as exc_info:
-                await request_with_retry(
-                    client, "GET", "https://api.example.com/data"
-                )
+                await request_with_retry(client, "GET", "https://api.example.com/data")
 
         assert exc_info.value.response.status_code == 500
         assert route.call_count == 1  # Pas de retry sur 500
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_request_with_retry_429_without_retry_after(self, respx_mock: respx.Router) -> None:
+    async def test_request_with_retry_429_without_retry_after(
+        self, respx_mock: respx.Router
+    ) -> None:
         """request_with_retry gere 429 sans header Retry-After."""
         route = respx_mock.get("https://api.example.com/data").mock(
             side_effect=[

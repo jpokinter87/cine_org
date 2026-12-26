@@ -116,6 +116,32 @@ class TSVParser:
                         "genres": parts[8].split(",") if parts[8] != "\\N" else [],
                     }
 
+    def parse_akas(self, file_path: Path) -> Generator[dict, None, None]:
+        """
+        Parse le fichier title.akas.tsv(.gz).
+
+        Format du fichier:
+        titleId  ordering  title  region  language  types  attributes  isOriginalTitle
+
+        Yields:
+            Dictionnaire avec tconst, title, region (str|None), language (str|None).
+        """
+        if not file_path.exists():
+            raise FileNotFoundError(f"Fichier non trouve: {file_path}")
+
+        open_fn = gzip.open if file_path.suffix == ".gz" else open
+        with open_fn(file_path, "rt", encoding="utf-8") as f:
+            next(f)
+            for line in f:
+                parts = line.rstrip("\r\n").split("\t")
+                if len(parts) >= 5:
+                    yield {
+                        "tconst": parts[0],
+                        "title": parts[2],
+                        "region": None if parts[3] == "\\N" else parts[3],
+                        "language": None if parts[4] == "\\N" else parts[4],
+                    }
+
     @staticmethod
     def _parse_int(value: str) -> int | None:
         """Parse une valeur entiere, retourne None pour \\N."""

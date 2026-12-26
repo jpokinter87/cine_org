@@ -30,12 +30,14 @@ async def collections_index(
     """Page des collections/sagas avec leurs films."""
     session = next(get_session())
     try:
-        # Récupérer toutes les collections distinctes (collection_id > 0)
+        # Récupérer toutes les collections distinctes (collection_id > 0) avec min/max année
         stmt = (
             select(
                 MovieModel.collection_id,
                 MovieModel.collection_name,
                 func.count(MovieModel.id).label("movie_count"),
+                func.min(MovieModel.year).label("min_year"),
+                func.max(MovieModel.year).label("max_year"),
             )
             .where(MovieModel.collection_id > 0)
             .group_by(MovieModel.collection_id, MovieModel.collection_name)
@@ -44,42 +46,21 @@ async def collections_index(
         rows = session.exec(stmt).all()
 
         collections = []
-        for collection_id, collection_name, movie_count in rows:
-            # Récupérer le premier film de la collection pour le poster
-            first_movie = session.exec(
-                select(MovieModel)
-                .where(MovieModel.collection_id == collection_id)
-                .order_by(MovieModel.year)
-                .limit(1)
-            ).first()
-
+        for collection_id, collection_name, movie_count, min_year, max_year in rows:
+            year_range = None
+            if min_year and max_year:
+                year_range = (
+                    str(min_year) if min_year == max_year else f"{min_year}–{max_year}"
+                )
             collections.append(
                 {
                     "id": collection_id,
                     "name": collection_name or "Collection inconnue",
                     "count": movie_count,
-                    "poster_url": _poster_url(first_movie.poster_path)
-                    if first_movie
-                    else None,
-                    "year_range": None,  # rempli ci-dessous
+                    "poster_url": None,
+                    "year_range": year_range,
                 }
             )
-
-            # Plage d'années
-            if first_movie:
-                last_movie = session.exec(
-                    select(MovieModel)
-                    .where(MovieModel.collection_id == collection_id)
-                    .order_by(MovieModel.year.desc())
-                    .limit(1)
-                ).first()
-                if first_movie.year and last_movie and last_movie.year:
-                    if first_movie.year == last_movie.year:
-                        collections[-1]["year_range"] = str(first_movie.year)
-                    else:
-                        collections[-1]["year_range"] = (
-                            f"{first_movie.year}–{last_movie.year}"
-                        )
 
         # Filtre recherche
         if q:
@@ -98,6 +79,25 @@ async def collections_index(
         page = max(1, min(page, total_pages))
         start = (page - 1) * COLLECTIONS_PER_PAGE
         page_collections = collections[start : start + COLLECTIONS_PER_PAGE]
+
+        # Charger le poster du premier film uniquement pour les collections de la page
+        page_ids = [c["id"] for c in page_collections]
+        if page_ids:
+            poster_rows = session.exec(
+                select(
+                    MovieModel.collection_id,
+                    MovieModel.poster_path,
+                    MovieModel.year,
+                )
+                .where(MovieModel.collection_id.in_(page_ids))
+                .order_by(MovieModel.collection_id, MovieModel.year)
+            ).all()
+            posters_by_col: dict[int, str | None] = {}
+            for cid, poster_path, _year in poster_rows:
+                if cid not in posters_by_col:
+                    posters_by_col[cid] = _poster_url(poster_path)
+            for col in page_collections:
+                col["poster_url"] = posters_by_col.get(col["id"])
 
     finally:
         session.close()

@@ -19,7 +19,7 @@ from ...player_profiles import (
     set_active_profile,
     update_profile,
 )
-from ..deps import templates
+from ..deps import master_only, templates
 
 router = APIRouter()
 
@@ -233,7 +233,11 @@ def _write_env(updates: dict[str, str]) -> None:
             # Ligne de type KEY=VALUE
             if "=" in stripped:
                 key = stripped.split("=", 1)[0].strip()
-                env_key = key.replace(_ENV_PREFIX, "").lower() if key.startswith(_ENV_PREFIX) else None
+                env_key = (
+                    key.replace(_ENV_PREFIX, "").lower()
+                    if key.startswith(_ENV_PREFIX)
+                    else None
+                )
                 if env_key and env_key in updates:
                     new_lines.append(f"{key}={updates[env_key]}")
                     updated_keys.add(env_key)
@@ -271,7 +275,12 @@ def _validate_form(form_data: dict) -> dict[str, str]:
     errors = {}
 
     # Valider les champs numériques
-    for key in ("min_file_size_mb", "max_files_per_subdir", "match_score_threshold", "log_retention_count"):
+    for key in (
+        "min_file_size_mb",
+        "max_files_per_subdir",
+        "match_score_threshold",
+        "log_retention_count",
+    ):
         if key in form_data and form_data[key].strip():
             try:
                 val = int(form_data[key])
@@ -297,6 +306,8 @@ def _validate_form(form_data: dict) -> dict[str, str]:
 @router.get("/config")
 async def config_page(request: Request, saved: int = 0):
     """Affiche la page de configuration."""
+    if (denied := master_only(request)) is not None:
+        return denied
     settings = Settings()
     sections = _build_field_data(settings)
     profiles_data = load_profiles()
@@ -316,6 +327,8 @@ async def config_page(request: Request, saved: int = 0):
 @router.post("/config")
 async def config_save(request: Request):
     """Sauvegarde les paramètres modifiés dans le fichier .env."""
+    if (denied := master_only(request)) is not None:
+        return denied
     form = await request.form()
     form_data = dict(form)
 
@@ -473,6 +486,8 @@ def _validate_profile_form(form_data: dict) -> tuple[dict | None, str | None]:
 @router.post("/config/player-profiles/active")
 async def profile_set_active(request: Request):
     """Change le profil actif."""
+    if (denied := master_only(request)) is not None:
+        return denied
     form = await request.form()
     name = form.get("name", "")
     if name:
@@ -483,6 +498,8 @@ async def profile_set_active(request: Request):
 @router.post("/config/player-profiles/add")
 async def profile_add(request: Request):
     """Ajoute un nouveau profil."""
+    if (denied := master_only(request)) is not None:
+        return denied
     form = await request.form()
     profile, error = _validate_profile_form(dict(form))
     if error:
@@ -494,6 +511,8 @@ async def profile_add(request: Request):
 @router.post("/config/player-profiles/{name}/edit")
 async def profile_edit(request: Request, name: str):
     """Modifie un profil existant."""
+    if (denied := master_only(request)) is not None:
+        return denied
     form = await request.form()
     form_data = dict(form)
     form_data.setdefault("name", name)
@@ -507,5 +526,7 @@ async def profile_edit(request: Request, name: str):
 @router.post("/config/player-profiles/{name}/delete")
 async def profile_delete(request: Request, name: str):
     """Supprime un profil (sauf 'Local')."""
+    if (denied := master_only(request)) is not None:
+        return denied
     delete_profile(name)
     return _profiles_fragment(request)

@@ -11,13 +11,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from src.adapters.parsing.mediainfo_extractor import MediaInfoExtractor
-from src.core.value_objects.media_info import (
-    AudioCodec,
-    Language,
-    MediaInfo,
-    Resolution,
-    VideoCodec,
-)
 
 
 @pytest.fixture

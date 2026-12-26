@@ -7,10 +7,10 @@ des imports existants (from src.adapters.cli.validation import ...).
 
 from rich.console import Console
 
-# Console globale pour tous les affichages
+# Console globale pour tous les affichages (doit exister avant les imports de sous-modules)
 console = Console()
 
-from .batch_display import (
+from .batch_display import (  # noqa: E402
     ConflictResolution,
     display_batch_summary,
     display_similar_content_conflict,
@@ -18,7 +18,7 @@ from .batch_display import (
     format_file_size,
     prompt_conflict_resolution,
 )
-from .candidate_display import (
+from .candidate_display import (  # noqa: E402
     CandidatePaginator,
     display_candidates,
     display_enriched_candidates,
@@ -27,7 +27,7 @@ from .candidate_display import (
     render_candidate_card,
     render_enriched_candidate_card,
 )
-from .interactive_loop import (
+from .interactive_loop import (  # noqa: E402
     IMDB_PATTERN,
     SERIES_PATTERNS,
     detect_external_id,

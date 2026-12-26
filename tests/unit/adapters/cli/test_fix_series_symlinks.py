@@ -1,13 +1,10 @@
 """Tests unitaires pour la commande fix-series-symlinks."""
 
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 
 from src.adapters.cli.commands.fix_series_symlinks_command import (
     _build_media_info_from_guessit,
-    _check_episode_title,
     _check_saison_dir,
     _check_tech_specs,
     _compute_expected_dir,
@@ -80,7 +77,7 @@ class TestExtractTechFromStorage:
 
     def test_mediainfo_primary(self, tmp_path):
         """mediainfo est toujours appele en premier (pipeline standard)."""
-        from src.core.value_objects.media_info import AudioCodec, Language
+        from src.core.value_objects.media_info import Language
 
         storage = tmp_path / "Breaking.Bad.S01E01.720p.BluRay.x264-DEMAND.mkv"
         storage.write_text("data")
@@ -93,9 +90,7 @@ class TestExtractTechFromStorage:
             audio_languages=(Language(code="fr", name="Francais"),),
         )
 
-        mi, lang, sub_lang = _extract_tech_from_storage(
-            storage, parser, mock_extractor
-        )
+        mi, lang, sub_lang = _extract_tech_from_storage(storage, parser, mock_extractor)
 
         # mediainfo a ete appele sur le fichier
         mock_extractor.extract.assert_called_once_with(storage)
@@ -116,9 +111,7 @@ class TestExtractTechFromStorage:
             video_codec=VideoCodec(name="x265"),
         )
 
-        mi, lang, sub_lang = _extract_tech_from_storage(
-            storage, parser, mock_extractor
-        )
+        mi, lang, sub_lang = _extract_tech_from_storage(storage, parser, mock_extractor)
 
         # MediaInfo vient de mediainfo, langue vient de guessit
         assert mi.video_codec.name == "x265"
@@ -135,9 +128,7 @@ class TestExtractTechFromStorage:
             video_codec=VideoCodec(name="x264"),
         )
 
-        mi, lang, sub_lang = _extract_tech_from_storage(
-            storage, parser, mock_extractor
-        )
+        mi, lang, sub_lang = _extract_tech_from_storage(storage, parser, mock_extractor)
 
         assert sub_lang == "FR"
 
@@ -150,9 +141,7 @@ class TestExtractTechFromStorage:
         mock_extractor = MagicMock()
         mock_extractor.extract.return_value = None  # mediainfo echoue
 
-        mi, lang, sub_lang = _extract_tech_from_storage(
-            storage, parser, mock_extractor
-        )
+        mi, lang, sub_lang = _extract_tech_from_storage(storage, parser, mock_extractor)
 
         # Fallback guessit : codec et resolution extraits du nom
         assert mi is not None
@@ -168,9 +157,7 @@ class TestExtractTechFromStorage:
         mock_extractor = MagicMock()
         mock_extractor.extract.return_value = None
 
-        mi, lang, sub_lang = _extract_tech_from_storage(
-            storage, parser, mock_extractor
-        )
+        mi, lang, sub_lang = _extract_tech_from_storage(storage, parser, mock_extractor)
 
         # Ni mediainfo ni guessit n'ont pu extraire
         assert mi is None

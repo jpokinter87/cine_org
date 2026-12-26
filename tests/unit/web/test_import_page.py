@@ -66,7 +66,7 @@ def _client(pendings=(), validated=(), batch=None, incomplete=()):
     app.state.workflow_progress = SimpleNamespace(
         complete=True, scanned=7, incomplete_files=list(incomplete)
     )
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 def _scenario():

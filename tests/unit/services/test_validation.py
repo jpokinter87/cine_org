@@ -184,7 +184,9 @@ class TestShouldAutoValidate:
         from src.services.matcher import MatcherService
 
         raw = [
-            SearchResult(id="387541", title="Paris Police 1900", year=2021, source="tvdb")
+            SearchResult(
+                id="387541", title="Paris Police 1900", year=2021, source="tvdb"
+            )
         ]
         scored = MatcherService().score_results(
             raw, query_title="Paris Police 1905", is_series=True
@@ -1043,7 +1045,6 @@ class TestListValidated:
         mock_pending_repo._session = mock_session
 
         # Setup mock to return validated items when queried
-        from src.infrastructure.persistence.models import PendingValidationModel
 
         validated_model = MagicMock()
         validated_model.id = 1

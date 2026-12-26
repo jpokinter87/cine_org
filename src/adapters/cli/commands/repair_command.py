@@ -62,7 +62,10 @@ def repair_links(
 
 
 async def _repair_links_async(
-    scan_dir: Optional[Path], auto_repair: bool, min_score: float, dry_run: bool,
+    scan_dir: Optional[Path],
+    auto_repair: bool,
+    min_score: float,
+    dry_run: bool,
     scan_all: bool = False,
 ) -> None:
     """Implementation async de la commande repair-links."""
@@ -75,7 +78,6 @@ async def _repair_links_async(
         RepairSummary,
         TitleResolver,
     )
-    from src.services.integrity import RepairAction, RepairActionType
 
     container = Container()
     config = container.config()
@@ -108,7 +110,9 @@ async def _repair_links_async(
 
     try:
         # Trouver les symlinks casses avec indicateur de progression
-        with Status(f"[cyan]Recherche des symlinks casses dans {video_dir}...", console=console) as status:
+        with Status(
+            f"[cyan]Recherche des symlinks casses dans {video_dir}...", console=console
+        ) as status:
             broken = repair.find_broken_symlinks()
             status.update(f"[cyan]{len(broken)} symlinks casses trouves")
 
@@ -116,12 +120,18 @@ async def _repair_links_async(
             console.print("[green]Aucun symlink casse detecte.[/green]")
             return
 
-        console.print(f"[bold cyan]Symlinks casses:[/bold cyan] {len(broken)} detecte(s) dans {video_dir}")
+        console.print(
+            f"[bold cyan]Symlinks casses:[/bold cyan] {len(broken)} detecte(s) dans {video_dir}"
+        )
 
         # Construire l'index des fichiers pour optimiser les recherches
         storage_dir = Path(config.storage_dir)
         scope_label = "complet" if scan_all else "Films/Séries"
-        with Status(f"[cyan]Indexation du stockage ({storage_dir}, {scope_label})...", console=console) as status:
+        with Status(
+            f"[cyan]Indexation du stockage ({storage_dir}, {scope_label})...",
+            console=console,
+        ) as status:
+
             def update_status(count: int, msg: str) -> None:
                 status.update(f"[cyan]Indexation du stockage: {count} fichiers...")
 
@@ -130,11 +140,15 @@ async def _repair_links_async(
                 scan_all=scan_all,
             )
 
-        console.print(f"[bold cyan]Index:[/bold cyan] {file_count} fichiers dans {storage_dir} ({scope_label})")
+        console.print(
+            f"[bold cyan]Index:[/bold cyan] {file_count} fichiers dans {storage_dir} ({scope_label})"
+        )
 
         mode_label = "[dim](dry-run)[/dim] " if dry_run else ""
         tmdb_label = " + TMDB" if title_resolver else ""
-        console.print(f"\n{mode_label}[dim]Recherche: regroup cible -> index{tmdb_label}[/dim]\n")
+        console.print(
+            f"\n{mode_label}[dim]Recherche: regroup cible -> index{tmdb_label}[/dim]\n"
+        )
 
         # Mode automatique avec AutoRepair
         if auto_repair:
@@ -146,7 +160,9 @@ async def _repair_links_async(
         # Mode interactif avec InteractiveRepair
         else:
             interactive = InteractiveRepair()
-            actions = await interactive.run(repair, broken, min_score, dry_run, title_resolver)
+            actions = await interactive.run(
+                repair, broken, min_score, dry_run, title_resolver
+            )
 
         # Sauvegarder le log
         if actions:

@@ -3,13 +3,11 @@
 from pathlib import Path
 from unittest.mock import MagicMock
 
-import pytest
 
 from src.services.cleanup.analyzers import (
     scan_cross_genre_duplicates,
     _scan_cross_genre_via_db,
 )
-from src.services.cleanup.dataclasses import CrossGenreDuplicate
 
 
 class TestScanCrossGenreViaDB:

@@ -8,9 +8,7 @@ TDD tests couvrant:
 """
 
 from pathlib import Path
-from unittest.mock import MagicMock
 
-import pytest
 
 from src.adapters.cli.repair import InteractiveRepair, extract_series_name
 
@@ -77,8 +75,7 @@ class TestSeriesAutoRepair:
         )
         result = self.ir._get_nas_series_dir(target)
         assert result == Path(
-            "/media/NAS64/Series/Animation/M/"
-            "Le monde incroyable de Gumball"
+            "/media/NAS64/Series/Animation/M/Le monde incroyable de Gumball"
         )
 
     def test_get_nas_series_dir_without_saison_fallback_parent(self):
@@ -97,8 +94,7 @@ class TestSeriesAutoRepair:
     def test_get_nas_series_dir_saison_at_different_depth(self):
         """Fonctionne meme si Saison est a une profondeur differente."""
         target = Path(
-            "/media/NAS64/Series/Mangas/N/"
-            "Naruto/Saison 01/Naruto - S01E01.mkv"
+            "/media/NAS64/Series/Mangas/N/Naruto/Saison 01/Naruto - S01E01.mkv"
         )
         result = self.ir._get_nas_series_dir(target)
         assert result == Path("/media/NAS64/Series/Mangas/N/Naruto")
@@ -199,10 +195,7 @@ class TestSeriesAutoRepair:
             "/media/NAS64/Series/Animation/M/Le monde incroyable de Gumball"
         )
 
-        candidate = Path(
-            "/media/NAS64/Series/TV/A-M/"
-            "Autre Serie/Saison 1/ep.mkv"
-        )
+        candidate = Path("/media/NAS64/Series/TV/A-M/Autre Serie/Saison 1/ep.mkv")
         targets = [(candidate, 60.0)]
 
         result = self.ir._check_series_auto_repair(
@@ -270,9 +263,7 @@ class TestSeriesAutoRepair:
             "/media/NAS64/Series/Animation/M/Le monde incroyable de Gumball"
         )
 
-        candidate_wrong = Path(
-            "/media/NAS64/Series/Autre/Autre Serie - S05E03.mkv"
-        )
+        candidate_wrong = Path("/media/NAS64/Series/Autre/Autre Serie - S05E03.mkv")
         candidate_good = Path(
             "/media/NAS64/Series/Animation/M/"
             "Le monde incroyable de Gumball/Saison 5/"
@@ -324,14 +315,22 @@ class TestSeriesAutoRepair:
         """Trouve un episode par SxxExx dans un repertoire NAS sans sous-dossiers Saison."""
         nas_dir = tmp_path / "HPI, Haut Potentiel Intellectuel (2021)"
         nas_dir.mkdir()
-        ep1 = nas_dir / "HPI, Haut Potentiel Intellectuel (2021) - S03E01 - FR HEVC 1080p.mkv"
-        ep7 = nas_dir / "HPI, Haut Potentiel Intellectuel (2021) - S03E07 - FR HEVC 1080p.mkv"
+        ep1 = (
+            nas_dir
+            / "HPI, Haut Potentiel Intellectuel (2021) - S03E01 - FR HEVC 1080p.mkv"
+        )
+        ep7 = (
+            nas_dir
+            / "HPI, Haut Potentiel Intellectuel (2021) - S03E07 - FR HEVC 1080p.mkv"
+        )
         ep1.touch()
         ep7.touch()
 
-        link = Path("/media/Serveur/test/Series/TV/G-H/He-Hz/"
-                     "HPI, Haut Potentiel Intellectuel (2021)/Saison 03/HPI/"
-                     "HPI - S03E07 - Tonnerre ! - FR HEVC 1080p.mkv")
+        link = Path(
+            "/media/Serveur/test/Series/TV/G-H/He-Hz/"
+            "HPI, Haut Potentiel Intellectuel (2021)/Saison 03/HPI/"
+            "HPI - S03E07 - Tonnerre ! - FR HEVC 1080p.mkv"
+        )
 
         result = self.ir._find_episode_in_nas_dir(link, nas_dir)
         assert result == ep7
@@ -343,8 +342,10 @@ class TestSeriesAutoRepair:
         ep = nas_dir / "Saison 3" / "Breaking.Bad.S03E05.720p.mkv"
         ep.touch()
 
-        link = Path("/media/Serveur/test/Series/TV/A-M/"
-                     "Breaking Bad/Saison 03/ep/Breaking Bad - S03E05 - Mas.mkv")
+        link = Path(
+            "/media/Serveur/test/Series/TV/A-M/"
+            "Breaking Bad/Saison 03/ep/Breaking Bad - S03E05 - Mas.mkv"
+        )
 
         result = self.ir._find_episode_in_nas_dir(link, nas_dir)
         assert result == ep
@@ -382,9 +383,11 @@ class TestSeriesAutoRepair:
         expected = nas_dir / "HPI - S03E07 - FR HEVC 1080p.mkv"
         expected.touch()
 
-        link = Path("/media/Serveur/test/Series/TV/G-H/"
-                     "HPI (2021)/Saison 03/HPI/"
-                     "HPI - S03E07 - Tonnerre.mkv")
+        link = Path(
+            "/media/Serveur/test/Series/TV/G-H/"
+            "HPI (2021)/Saison 03/HPI/"
+            "HPI - S03E07 - Tonnerre.mkv"
+        )
         self.ir.confirmed_series[str(link.parent)] = nas_dir
 
         # Candidats de la recherche standard : aucun dans le bon repertoire
@@ -403,8 +406,9 @@ class TestSeriesAutoRepair:
         expected = nas_dir / "Serie - S01E03.mkv"
         expected.touch()
 
-        link = Path("/media/Serveur/test/Series/Serie/Saison 01/ep/"
-                     "Serie - S01E03 - Titre.mkv")
+        link = Path(
+            "/media/Serveur/test/Series/Serie/Saison 01/ep/Serie - S01E03 - Titre.mkv"
+        )
         self.ir.confirmed_series[str(link.parent)] = nas_dir
 
         result = self.ir._check_series_auto_repair("Serie", link, [])

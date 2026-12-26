@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -151,7 +151,9 @@ class TestHardlinkAndDelugeSafety:
         settings.downloads_dir = tmp_path / "downloads"
         settings.hardlink_retention_days = 30
 
-        now = datetime.utcnow()
+        from src.utils.helpers import utcnow
+
+        now = utcnow()
         with Session(engine) as session:
             session.add(
                 HardlinkModel(
@@ -194,7 +196,9 @@ class TestHardlinkAndDelugeSafety:
         settings.downloads_dir = downloads
         settings.hardlink_retention_days = 30
 
-        now = datetime.utcnow()
+        from src.utils.helpers import utcnow
+
+        now = utcnow()
         with Session(engine) as session:
             session.add(
                 HardlinkModel(

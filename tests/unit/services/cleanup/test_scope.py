@@ -1,7 +1,5 @@
 """Tests verifiant que le scan se limite aux sous-repertoires Films/ et Series/."""
 
-from pathlib import Path
-
 
 # ============================================================================
 # Phase 7 : Scope restreint Films/Series
@@ -12,7 +10,10 @@ class TestScopeFilmsSeries:
     """Tests verifiant que le scan se limite aux sous-repertoires Films/ et Series/."""
 
     def test_scan_misplaced_ignores_outside_films_series(
-        self, cleanup_service, mock_video_file_repo, temp_dirs,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        temp_dirs,
     ):
         """Les symlinks hors Films/ et Series/ sont ignores par _scan_misplaced_symlinks."""
         video_dir = temp_dirs["video"]
@@ -47,7 +48,9 @@ class TestScopeFilmsSeries:
         assert not_in_db == 1
 
     def test_scan_oversized_ignores_outside_films_series(
-        self, cleanup_service, temp_dirs,
+        self,
+        cleanup_service,
+        temp_dirs,
     ):
         """Les repertoires hors Films/ et Series/ sont ignores par _scan_oversized_dirs."""
         video_dir = temp_dirs["video"]
@@ -71,7 +74,9 @@ class TestScopeFilmsSeries:
         assert result[0].parent_dir == genre_dir
 
     def test_scan_empty_dirs_ignores_outside_films_series(
-        self, cleanup_service, temp_dirs,
+        self,
+        cleanup_service,
+        temp_dirs,
     ):
         """Les repertoires vides hors Films/ et Series/ sont ignores."""
         video_dir = temp_dirs["video"]
@@ -89,7 +94,10 @@ class TestScopeFilmsSeries:
         assert video_dir / "Autre" / "Nature" not in result_paths
 
     def test_scan_broken_symlinks_ignores_outside_films_series(
-        self, cleanup_service, mock_repair_service, temp_dirs,
+        self,
+        cleanup_service,
+        mock_repair_service,
+        temp_dirs,
     ):
         """Les symlinks casses hors Films/ et Series/ sont filtres."""
         video_dir = temp_dirs["video"]
@@ -100,7 +108,8 @@ class TestScopeFilmsSeries:
         broken_out = video_dir / "Autre" / "broken_doc.mkv"
 
         mock_repair_service.find_broken_symlinks.return_value = [
-            broken_in, broken_out,
+            broken_in,
+            broken_out,
         ]
         mock_repair_service.find_possible_targets.return_value = []
 
@@ -111,15 +120,22 @@ class TestScopeFilmsSeries:
         assert result[0].symlink_path == broken_in
 
     def test_scan_includes_series_subdir(
-        self, cleanup_service, temp_dirs,
+        self,
+        cleanup_service,
+        temp_dirs,
     ):
         """Les repertoires dans Series/ sont dans le scope."""
         video_dir = temp_dirs["video"]
 
         # Repertoire vide dans Series/
-        (video_dir / "Series" / "B" / "Breaking Bad (2008)" / "Saison 01").mkdir(parents=True)
+        (video_dir / "Series" / "B" / "Breaking Bad (2008)" / "Saison 01").mkdir(
+            parents=True
+        )
 
         result = cleanup_service._scan_empty_dirs(video_dir)
 
         result_paths = {p for p in result}
-        assert video_dir / "Series" / "B" / "Breaking Bad (2008)" / "Saison 01" in result_paths
+        assert (
+            video_dir / "Series" / "B" / "Breaking Bad (2008)" / "Saison 01"
+            in result_paths
+        )

@@ -12,7 +12,6 @@ TDD tests couvrant:
 """
 
 import json
-from datetime import datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -577,6 +576,7 @@ class TestIntegrityEdgeCases:
 
         assert result is None
 
+
 # ============================================================================
 # Tests: RepairService - _find_regroup_candidates (recherche ciblée)
 # ============================================================================
@@ -598,7 +598,9 @@ class TestFindRegroupCandidates:
         nas_dir = storage / "Films" / "Comédie" / "A-H" / "F" / "Fantomas"
         nas_dir.mkdir(parents=True)
         (nas_dir / "Fantomas.1964.FRENCH.1080p.HEVC.mkv").write_text("video1")
-        (nas_dir / "Fantomas.contre.Scotland.Yard.1967.FRENCH.1080p.mkv").write_text("video2")
+        (nas_dir / "Fantomas.contre.Scotland.Yard.1967.FRENCH.1080p.mkv").write_text(
+            "video2"
+        )
         (nas_dir / "Fantomas.se.dechaine.1965.FRENCH.1080p.mkv").write_text("video3")
 
         # Symlink brisé : pointe vers .../Fantomas/Fantômas/filename (n'existe pas)
@@ -761,14 +763,18 @@ class TestFindRegroupCandidates:
         # Le répertoire préfixe NAS EXISTE et contient des fichiers
         nas_prefix_dir = storage / "Documentaire" / "DCDL"
         nas_prefix_dir.mkdir(parents=True)
-        (nas_prefix_dir / "DCDL.Ils.Etaient.La.France.Libre.FRENCH.720p.avi").write_text("v1")
+        (
+            nas_prefix_dir / "DCDL.Ils.Etaient.La.France.Libre.FRENCH.720p.avi"
+        ).write_text("v1")
         (nas_prefix_dir / "DCDL.Le.Jour.J.FRENCH.720p.avi").write_text("v2")
 
         # Symlink brisé : pointe vers un fichier avec nom différent dans le même répertoire
         video_dir = video / "Documentaire" / "DCDL"
         video_dir.mkdir(parents=True)
         broken_link = video_dir / "DCDL - Ils étaient la France libre.avi"
-        broken_link.symlink_to(nas_prefix_dir / "DCDL - Ils étaient la France libre.avi")
+        broken_link.symlink_to(
+            nas_prefix_dir / "DCDL - Ils étaient la France libre.avi"
+        )
 
         service = RepairService(
             file_system=mock_file_system,
@@ -871,7 +877,9 @@ class TestFindRegroupCandidates:
         video_dir = video / "Films" / "A" / "Ange"
         video_dir.mkdir(parents=True)
         broken_link = video_dir / "Les Anges déchus (1995) MULTi HEVC 1080p.mkv"
-        broken_link.symlink_to(nas_dir / "Ange" / "Les Anges déchus (1995) MULTi HEVC 1080p.mkv")
+        broken_link.symlink_to(
+            nas_dir / "Ange" / "Les Anges déchus (1995) MULTi HEVC 1080p.mkv"
+        )
 
         service = RepairService(
             file_system=mock_file_system,
@@ -1099,7 +1107,6 @@ class TestBuildFileIndex:
 
         # Fallback: scanne tout storage_dir
         assert count == 1
-
 
     def test_issue_to_dict(self):
         """IntegrityIssue.to_dict() retourne un dict serialisable."""

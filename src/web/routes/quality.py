@@ -25,7 +25,7 @@ from ...infrastructure.persistence.models import (
     SeriesModel,
 )
 from ...services.association_checker import AssociationChecker, SuspiciousAssociation
-from ..deps import templates
+from ..deps import master_only, templates
 
 router = APIRouter(prefix="/quality", tags=["quality"])
 
@@ -45,7 +45,8 @@ def _remove_from_cache(entity_type: str, entity_id: int) -> None:
     results = _get_cache()
     if results is not None:
         results = [
-            r for r in results
+            r
+            for r in results
             if not (r.entity_type == entity_type and r.entity_id == entity_id)
         ]
         _set_cache(results)
@@ -85,9 +86,7 @@ def _get_cache() -> list[SuspiciousAssociation] | None:
     if time.time() - data.get("time", 0) > _CACHE_MAX_AGE:
         _invalidate_cache()
         return None
-    return [
-        SuspiciousAssociation(**item) for item in data.get("results", [])
-    ]
+    return [SuspiciousAssociation(**item) for item in data.get("results", [])]
 
 
 def _sse_event(event: str, data: dict) -> str:
@@ -143,32 +142,44 @@ async def dashboard(request: Request):
     session = next(get_session())
     try:
         # Couverture films
-        movie_coverage = _count_coverage(session, MovieModel, [
-            ("Poster", "poster_path"),
-            ("IMDb ID", "imdb_id"),
-            ("Réalisateur", "director"),
-            ("Casting", "cast_json"),
-            ("Fichier", "file_path"),
-            ("Résolution", "resolution"),
-            ("Synopsis", "overview"),
-            ("Note TMDB", "vote_average"),
-        ])
+        movie_coverage = _count_coverage(
+            session,
+            MovieModel,
+            [
+                ("Poster", "poster_path"),
+                ("IMDb ID", "imdb_id"),
+                ("Réalisateur", "director"),
+                ("Casting", "cast_json"),
+                ("Fichier", "file_path"),
+                ("Résolution", "resolution"),
+                ("Synopsis", "overview"),
+                ("Note TMDB", "vote_average"),
+            ],
+        )
 
         # Couverture séries
-        series_coverage = _count_coverage(session, SeriesModel, [
-            ("Poster", "poster_path"),
-            ("TMDB ID", "tmdb_id"),
-            ("TVDB ID", "tvdb_id"),
-            ("Synopsis", "overview"),
-            ("Créateur", "director"),
-            ("Casting", "cast_json"),
-        ])
+        series_coverage = _count_coverage(
+            session,
+            SeriesModel,
+            [
+                ("Poster", "poster_path"),
+                ("TMDB ID", "tmdb_id"),
+                ("TVDB ID", "tvdb_id"),
+                ("Synopsis", "overview"),
+                ("Créateur", "director"),
+                ("Casting", "cast_json"),
+            ],
+        )
 
         # Couverture épisodes
-        episode_coverage = _count_coverage(session, EpisodeModel, [
-            ("Fichier", "file_path"),
-            ("Résolution", "resolution"),
-        ])
+        episode_coverage = _count_coverage(
+            session,
+            EpisodeModel,
+            [
+                ("Fichier", "file_path"),
+                ("Résolution", "resolution"),
+            ],
+        )
 
         # Résumé associations suspectes (depuis le cache)
         cached = _get_cache()
@@ -205,13 +216,17 @@ async def dashboard(request: Request):
                     entry["title"] = series.title
             correction_history.append(entry)
 
-        return templates.TemplateResponse(request, "quality/dashboard.html", {
-            "movie_coverage": movie_coverage,
-            "series_coverage": series_coverage,
-            "episode_coverage": episode_coverage,
-            "suspect_summary": suspect_summary,
-            "correction_history": correction_history,
-        })
+        return templates.TemplateResponse(
+            request,
+            "quality/dashboard.html",
+            {
+                "movie_coverage": movie_coverage,
+                "series_coverage": series_coverage,
+                "episode_coverage": episode_coverage,
+                "suspect_summary": suspect_summary,
+                "correction_history": correction_history,
+            },
+        )
     finally:
         session.close()
 
@@ -247,7 +262,9 @@ async def suspicious_scan_sse(
         loop = asyncio.get_running_loop()
 
         def on_progress(current: int, total: int, label: str) -> None:
-            loop.call_soon_threadsafe(progress_queue.put_nowait, (current, total, label))
+            loop.call_soon_threadsafe(
+                progress_queue.put_nowait, (current, total, label)
+            )
 
         def _run_scan() -> list[SuspiciousAssociation]:
             # Ouvrir et fermer la session dans le thread worker (thread-safe même si le client déconnecte)
@@ -300,10 +317,13 @@ async def suspicious_scan_sse(
 
 @router.post("/suspicious/confirm")
 async def confirm_association(
+    request: Request,
     entity_type: str = Form(...),
     entity_id: int = Form(...),
 ):
     """Confirme une association TMDB comme correcte (exclue des futurs scans)."""
+    if (denied := master_only(request)) is not None:
+        return denied
     session = next(get_session())
     try:
         confirmed = ConfirmedAssociationModel(

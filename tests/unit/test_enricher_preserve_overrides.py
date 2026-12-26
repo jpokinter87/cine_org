@@ -16,7 +16,6 @@ import pytest
 from src.core.entities.media import Movie, Series
 from src.core.ports.api_clients import MediaDetails
 from src.services.movies_enricher import (
-    EnrichmentResult,
     MoviesEnricherService,
 )
 from src.services.series_enricher import SeriesEnricherService
@@ -71,9 +70,7 @@ async def test_enricher_skips_protected_fields_when_preserve_true(
         poster_path="https://old/poster.jpg",
         preserve_overrides=True,
     )
-    service = MoviesEnricherService(
-        movie_repo=movie_repo, tmdb_client=tmdb_client
-    )
+    service = MoviesEnricherService(movie_repo=movie_repo, tmdb_client=tmdb_client)
     stats = await service.enrich_credits([movie], rate_limit_seconds=0)
 
     assert stats.enriched == 1
@@ -94,9 +91,7 @@ async def test_enricher_writes_when_preserve_false(movie_repo, tmdb_client):
         poster_path=None,  # vide → l'enricher doit le remplir
         preserve_overrides=False,
     )
-    service = MoviesEnricherService(
-        movie_repo=movie_repo, tmdb_client=tmdb_client
-    )
+    service = MoviesEnricherService(movie_repo=movie_repo, tmdb_client=tmdb_client)
     stats = await service.enrich_credits([movie], rate_limit_seconds=0)
 
     assert stats.enriched == 1
@@ -106,9 +101,7 @@ async def test_enricher_writes_when_preserve_false(movie_repo, tmdb_client):
 
 
 @pytest.mark.asyncio
-async def test_enricher_preserve_does_not_skip_enrichment_flow(
-    movie_repo, tmdb_client
-):
+async def test_enricher_preserve_does_not_skip_enrichment_flow(movie_repo, tmdb_client):
     """preserve_overrides=True : l'enrichment status reste SUCCESS
     (pas SKIPPED) — les champs non-override peuvent etre mis a jour
     par d'autres enrichers."""
@@ -118,9 +111,7 @@ async def test_enricher_preserve_does_not_skip_enrichment_flow(
         title="Movie",
         preserve_overrides=True,
     )
-    service = MoviesEnricherService(
-        movie_repo=movie_repo, tmdb_client=tmdb_client
-    )
+    service = MoviesEnricherService(movie_repo=movie_repo, tmdb_client=tmdb_client)
     stats = await service.enrich_credits([movie], rate_limit_seconds=0)
 
     assert stats.enriched == 1
@@ -173,9 +164,7 @@ def tmdb_tv_client():
 
 
 @pytest.mark.asyncio
-async def test_series_enricher_preserves_protected_fields(
-    series_repo, tmdb_tv_client
-):
+async def test_series_enricher_preserves_protected_fields(series_repo, tmdb_tv_client):
     series = Series(
         id="1",
         title="Série",
@@ -186,9 +175,7 @@ async def test_series_enricher_preserves_protected_fields(
         cast=("Old Actor",),
         preserve_overrides=True,
     )
-    service = SeriesEnricherService(
-        series_repo=series_repo, tmdb_client=tmdb_tv_client
-    )
+    service = SeriesEnricherService(series_repo=series_repo, tmdb_client=tmdb_tv_client)
     await service.enrich_series([series], rate_limit_seconds=0)
 
     # Champs proteges : inchanges
@@ -203,18 +190,14 @@ async def test_series_enricher_preserves_protected_fields(
 
 
 @pytest.mark.asyncio
-async def test_series_enricher_writes_when_preserve_false(
-    series_repo, tmdb_tv_client
-):
+async def test_series_enricher_writes_when_preserve_false(series_repo, tmdb_tv_client):
     series = Series(
         id="1",
         title="Série",
         year=2020,
         preserve_overrides=False,
     )
-    service = SeriesEnricherService(
-        series_repo=series_repo, tmdb_client=tmdb_tv_client
-    )
+    service = SeriesEnricherService(series_repo=series_repo, tmdb_client=tmdb_tv_client)
     await service.enrich_series([series], rate_limit_seconds=0)
 
     assert series.overview == "New series overview"
