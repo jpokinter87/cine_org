@@ -1,3 +1,9 @@
+## v2.36.1 (2026-12-26)
+
+### Fix
+
+- **import**: ne ranger des épisodes qu'après vérification du découpage de saison
+
 ## v2.36.0 (2026-12-26)
 
 ### Feat
