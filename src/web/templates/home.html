@@ -43,43 +43,12 @@
     {% endif %}
 </section>
 
-{% if in_progress %}
-<section class="salon-section">
-    <div class="salon-section-header">
-        <h2 class="section-title">Reprendre la lecture</h2>
-    </div>
-    <div class="salon-row">
-        {% for item in in_progress %}
-        <div class="salon-resume-card">
-            <a href="{{ item.href }}" class="salon-poster-link">
-                {% if item.poster_url %}
-                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
-                {% else %}
-                <div class="lib-card-no-poster">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
-                </div>
-                {% endif %}
-                <span class="salon-resume-time">{{ item.pos_label }}</span>
-                {% if item.progress_percent > 0 %}
-                <div class="salon-resume-track">
-                    <div class="salon-resume-fill" style="width: {{ item.progress_percent }}%"></div>
-                </div>
-                {% endif %}
-            </a>
-            <div class="salon-resume-body">
-                <a href="{{ item.href }}" class="salon-card-title">{{ item.title }}</a>
-                <span class="salon-card-sub">{{ item.subtitle }}</span>
-                <button type="button" class="salon-resume-play"
-                        hx-post="{{ item.play_url }}"
-                        hx-swap="outerHTML">
-                    Reprendre
-                </button>
-            </div>
-        </div>
-        {% endfor %}
-    </div>
-</section>
-{% endif %}
+<div id="salon-resume-container"
+     hx-get="/resume-section"
+     hx-trigger="playbackEnded from:body"
+     hx-swap="innerHTML">
+    {% include "_resume_section.html" %}
+</div>
 
 {% if watchlist_items %}
 <section class="salon-section">

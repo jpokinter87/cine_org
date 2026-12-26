@@ -10927,6 +10927,36 @@ details[open] > .maint-issue-toggle::before {
     flex-direction: column;
 }
 
+.salon-resume-poster-wrap {
+    position: relative;
+}
+
+.salon-resume-dismiss {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.4rem;
+    z-index: 3;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+    background: color-mix(in srgb, var(--bg-deep) 82%, transparent);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.78;
+    transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.salon-resume-dismiss:hover {
+    opacity: 1;
+    color: var(--accent-rose);
+    border-color: var(--accent-rose);
+    background: var(--bg-deep);
+}
+
 .salon-poster-link {
     position: relative;
     display: block;
