@@ -7,7 +7,10 @@ conflits. L'ancienne page Transfert redirige vers /import.
 """
 
 import asyncio
+import itertools
 import json
+import os
+import re
 import shutil
 from pathlib import Path
 from typing import Optional
@@ -17,6 +20,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from starlette.responses import StreamingResponse
 
 from loguru import logger
+
+from src.services.transferer import ConflictType
 
 
 router = APIRouter(prefix="/transfer")
@@ -163,6 +168,20 @@ def _clear_settled_pendings(container, settled: list[dict]) -> None:
                 video_file_repo.delete(video_file.id)
         except Exception as e:
             logger.warning("Retrait de la file échoué pour %s : %s", pending.id, e)
+
+
+def _free_names(
+    destination: Path, symlink_dest: Optional[Path]
+) -> tuple[Path, Optional[Path]]:
+    """Premier suffixe « (2) », « (3) »… libre à la fois dans storage/ et video/."""
+    for n in itertools.count(2):
+        names = [
+            p.with_name(f"{p.stem} ({n}){p.suffix}") if p else None
+            for p in (destination, symlink_dest)
+        ]
+        if not any(p and os.path.lexists(p) for p in names):
+            return names[0], names[1]
+    raise AssertionError("inatteignable")
 
 
 def _maybe_trash_source(transfer: dict, choice: str, settings, dry_run: bool) -> None:
@@ -348,9 +367,7 @@ def _sandbox_existing(
             return False
 
         if episode_key:
-            import re
-
-            pattern = re.compile(re.escape(episode_key), re.IGNORECASE)
+            pattern = re.compile(re.escape(episode_key) + r"(?!\d)", re.IGNORECASE)
             for item in entries:
                 if item.is_symlink() and pattern.search(item.name):
                     item.unlink()
@@ -397,14 +414,16 @@ def _sandbox_existing(
 
     if episode_key:
         # Séries : ne sandboxer que les fichiers de l'épisode spécifique
-        import re
-
-        pattern = re.compile(re.escape(episode_key), re.IGNORECASE)
+        # « S01E10 » ne doit pas emporter « S01E100 »
+        pattern = re.compile(re.escape(episode_key) + r"(?!\d)", re.IGNORECASE)
         moved = 0
         for item in storage_path.rglob("*"):
             if item.is_file() and pattern.search(item.name):
                 item_rel = item.relative_to(storage_dir)
                 dest = sandbox_dir / item_rel
+                if os.path.lexists(dest):
+                    # Une ancienne version y est déjà : ne pas l'écraser
+                    dest, _ = _free_names(dest, None)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(item), str(dest))
                 moved += 1
@@ -686,6 +705,9 @@ async def _run_web_transfer(
             progress.current = i + 1
             progress.filename = source_name
             progress.message = f"{mode_label} : {source_name}"
+
+            # Posé plus bas selon le choix fait : ne rien garder d'un essai précédent
+            transfer.pop("movie_version", None)
 
             # Vérifier les doublons pré-transfert (titres similaires existants)
             duplicate_match = transfer.get("duplicate_match")
@@ -1061,9 +1083,18 @@ async def _run_web_transfer(
                 transferer.check_conflict, source, destination
             )
 
-            if conflict:
-                from src.services.transferer import ConflictType
+            if (
+                conflict
+                and transfer.get("movie_version")
+                and conflict.conflict_type != ConflictType.DUPLICATE
+            ):
+                # « Garder les deux » déjà choisi : un nom libre, sans redemander
+                destination, symlink_dest = _free_names(destination, symlink_dest)
+                transfer["destination"] = destination
+                transfer["symlink_destination"] = symlink_dest
+                conflict = None
 
+            if conflict:
                 if conflict.conflict_type == ConflictType.DUPLICATE:
                     progress.duplicates_ignored += 1
                     progress.duplicate_files.append(display_name)
@@ -1137,6 +1168,7 @@ async def _run_web_transfer(
 
                     if choice in ("keep_old", "keep_old_trash"):
                         progress.conflicts_resolved += 1
+                        settled.append(transfer)
                         await asyncio.to_thread(
                             _maybe_trash_source, transfer, choice, settings, dry_run
                         )
@@ -1204,15 +1236,9 @@ async def _run_web_transfer(
                         continue
 
                     elif choice == "keep_both":
-                        stem = destination.stem
-                        suffix = destination.suffix
-                        destination = destination.with_name(f"{stem} (2){suffix}")
-                        if symlink_dest:
-                            sym_stem = symlink_dest.stem
-                            sym_suffix = symlink_dest.suffix
-                            symlink_dest = symlink_dest.with_name(
-                                f"{sym_stem} (2){sym_suffix}"
-                            )
+                        destination, symlink_dest = _free_names(
+                            destination, symlink_dest
+                        )
                         # La fiche est enregistrée d'après le dict du transfert :
                         # sans ces chemins, elle pointerait sur l'ancien fichier.
                         transfer["destination"] = destination

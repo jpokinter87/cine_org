@@ -347,7 +347,16 @@ class DuplicateDetector:
                         root, normalized_new, new_name, title, year, is_series
                     )
                 )
-        matches.sort(key=lambda m: m.existing_year != year)
+        # À année égale, la meilleure version d'un film d'abord : c'est à elle
+        # qu'un nouveau fichier doit être comparé
+        matches.sort(
+            key=lambda m: (
+                m.existing_year != year,
+                -max((_score_file_info(f) for f in m.existing_files), default=0.0)
+                if not is_series
+                else 0.0,
+            )
+        )
         return matches
 
     def _scan_directory_recursive(

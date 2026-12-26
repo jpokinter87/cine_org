@@ -1351,7 +1351,12 @@ def _run_reconcile_db(dry_run: bool = True):
     from sqlmodel import Session, select
 
     from ...infrastructure.persistence.database import get_engine
-    from ...infrastructure.persistence.models import EpisodeModel, MovieModel
+    from ...infrastructure.persistence.models import (
+        EpisodeModel,
+        MovieModel,
+        MoviePartModel,
+        MovieVersionModel,
+    )
 
     cached_index = _analysis_cache.get("check_symlink_index")
     if not cached_index:
@@ -1372,13 +1377,15 @@ def _run_reconcile_db(dry_run: bool = True):
 
     try:
         # Charger tous les file_path → model_id pour movies et episodes
-        movie_paths: dict[str, int] = {}
-        for row in session.exec(
-            select(MovieModel.id, MovieModel.file_path).where(
-                MovieModel.file_path.is_not(None)  # type: ignore[union-attr]
-            )
-        ):
-            movie_paths[row.file_path] = row.id
+        # (un film peut avoir des parties et des versions, chacune son symlink)
+        movie_paths: dict[str, tuple[type, int]] = {}
+        for model_class in (MovieVersionModel, MoviePartModel, MovieModel):
+            for row in session.exec(
+                select(model_class.id, model_class.file_path).where(
+                    model_class.file_path.is_not(None)  # type: ignore[union-attr]
+                )
+            ):
+                movie_paths[row.file_path] = (model_class, row.id)
 
         episode_paths: dict[str, int] = {}
         for row in session.exec(
@@ -1402,7 +1409,7 @@ def _run_reconcile_db(dry_run: bool = True):
                     )
                     movies_updated += 1
                 else:
-                    model = session.get(MovieModel, movie_paths[target_str])
+                    model = session.get(*movie_paths[target_str])
                     if model and model.symlink_path != symlink_str:
                         model.symlink_path = symlink_str
                         session.add(model)

@@ -21,6 +21,7 @@ from ....infrastructure.persistence.models import (
     MovieModel,
     MoviePartModel,
     MovieVersionModel,
+    PendingValidationModel,
     SeriesModel,
     TrashModel,
     VideoFileModel,
@@ -56,38 +57,38 @@ def _serialize_model(model) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
-def _remove_symlink_for_file_path(session, file_path: str | None, file_system) -> None:
-    """Supprime le symlink vidéo associé à un file_path."""
+def forget_video_file(
+    session, file_path: str | None, symlink_path: str | None, file_system
+) -> None:
+    """
+    Retire les symlinks d'un fichier (celui de la fiche et celui du scan), son
+    entrée ``video_files`` et ses validations. Le storage n'est pas touché.
+    """
+    if symlink_path:
+        file_system.remove_symlink(Path(symlink_path))
     if not file_path:
         return
     vf = session.exec(
         select(VideoFileModel).where(VideoFileModel.path == file_path)
     ).first()
-    if vf and vf.symlink_path:
+    if vf is None:
+        return
+    if vf.symlink_path:
         file_system.remove_symlink(Path(vf.symlink_path))
+    for pv in session.exec(
+        select(PendingValidationModel).where(
+            PendingValidationModel.video_file_id == vf.id
+        )
+    ).all():
+        session.delete(pv)
+    session.flush()
+    session.delete(vf)
 
 
 def _delete_movie_record(session, movie, file_system, reason: str) -> None:
     """Supprime un film vers la corbeille (symlink retiré, storage conservé)."""
     meta_dict = json.loads(_serialize_model(movie))
-    _remove_symlink_for_file_path(session, movie.file_path, file_system)
-    if movie.file_path:
-        from ....infrastructure.persistence.models import PendingValidationModel
-
-        vf = session.exec(
-            select(VideoFileModel).where(VideoFileModel.path == movie.file_path)
-        ).first()
-        if vf:
-            pvs = session.exec(
-                select(PendingValidationModel).where(
-                    PendingValidationModel.video_file_id == vf.id
-                )
-            ).all()
-            for pv in pvs:
-                session.delete(pv)
-            if pvs:
-                session.flush()
-            session.delete(vf)
+    forget_video_file(session, movie.file_path, movie.symlink_path, file_system)
     # Cascade : archiver puis retirer les parties supplémentaires (storage conservé)
     parts = session.exec(
         select(MoviePartModel).where(MoviePartModel.movie_id == movie.id)
@@ -95,8 +96,7 @@ def _delete_movie_record(session, movie, file_system, reason: str) -> None:
     if parts:
         meta_dict["_movie_parts"] = [json.loads(_serialize_model(p)) for p in parts]
     for part in parts:
-        if part.symlink_path:
-            file_system.remove_symlink(Path(part.symlink_path))
+        forget_video_file(session, part.file_path, part.symlink_path, file_system)
         session.delete(part)
     if parts:
         session.flush()
@@ -109,8 +109,7 @@ def _delete_movie_record(session, movie, file_system, reason: str) -> None:
             json.loads(_serialize_model(v)) for v in versions
         ]
     for version in versions:
-        if version.symlink_path:
-            file_system.remove_symlink(Path(version.symlink_path))
+        forget_video_file(session, version.file_path, version.symlink_path, file_system)
         session.delete(version)
     if versions:
         session.flush()
@@ -145,25 +144,7 @@ def _delete_series_record(session, series, file_system, reason: str) -> None:
         ep_metadata_dict["_series_trash_id"] = trash_series.id
         ep_metadata = json.dumps(ep_metadata_dict, ensure_ascii=False)
 
-        _remove_symlink_for_file_path(session, ep.file_path, file_system)
-        if ep.file_path:
-            from ....infrastructure.persistence.models import PendingValidationModel
-
-            vf = session.exec(
-                select(VideoFileModel).where(VideoFileModel.path == ep.file_path)
-            ).first()
-            if vf:
-                pvs = session.exec(
-                    select(PendingValidationModel).where(
-                        PendingValidationModel.video_file_id == vf.id
-                    )
-                ).all()
-                for pv in pvs:
-                    session.delete(pv)
-                if pvs:
-                    session.flush()
-                session.delete(vf)
-
+        forget_video_file(session, ep.file_path, ep.symlink_path, file_system)
         session.add(
             TrashModel(
                 entity_type="episode",
@@ -187,9 +168,16 @@ def _series_is_phantom(session, series_id: int) -> bool:
     return not any(ep.file_path for ep in episodes)
 
 
-def _movie_is_phantom(movie) -> bool:
-    """Vrai si le film n'a pas de ``file_path`` en base."""
-    return not movie.file_path
+def _movie_is_phantom(session, movie) -> bool:
+    """Vrai si ni le film, ni ses parties, ni ses versions n'ont de fichier."""
+    return not movie.file_path and not any(
+        session.exec(
+            select(model.id).where(
+                model.movie_id == movie.id, model.file_path.is_not(None)
+            )
+        ).first()
+        for model in (MoviePartModel, MovieVersionModel)
+    )
 
 
 @router.post("/delete-batch")
@@ -296,7 +284,7 @@ async def delete_phantom_movie(request: Request, movie_id: int):
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return JSONResponse({"error": "Film non trouvé"}, status_code=404)
-        if not _movie_is_phantom(movie):
+        if not _movie_is_phantom(session, movie):
             return JSONResponse(
                 {"error": "La fiche possède un fichier — suppression refusée."},
                 status_code=400,

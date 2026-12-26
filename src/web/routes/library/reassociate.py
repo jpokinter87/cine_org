@@ -21,6 +21,8 @@ from ....infrastructure.persistence.models import (
     ConfirmedAssociationModel,
     EpisodeModel,
     MovieModel,
+    MoviePartModel,
+    MovieVersionModel,
     SeriesModel,
 )
 from ...deps import templates
@@ -69,13 +71,21 @@ def _populate_tech_from_filename(movie: MovieModel) -> None:
         langs = [best_parsed.language] if isinstance(best_parsed.language, str) else list(best_parsed.language)
         movie.languages_json = json.dumps(langs)
 
-def _rename_symlink_if_needed(movie: MovieModel) -> None:
-    """Renomme le symlink vidéo si le titre ou l'année a changé."""
+def _rename_symlink_if_needed(
+    movie: MovieModel, owner: MoviePartModel | MovieVersionModel | None = None
+) -> None:
+    """
+    Renomme le symlink vidéo si le titre ou l'année a changé.
+
+    ``owner`` désigne la partie ou la version qui porte le symlink ; à défaut,
+    celui de la fiche.
+    """
+    owner = owner or movie
     import re
 
-    if not movie.symlink_path:
+    if not owner.symlink_path:
         return
-    old_symlink = Path(movie.symlink_path)
+    old_symlink = Path(owner.symlink_path)
     if not old_symlink.is_symlink():
         return
 
@@ -111,7 +121,7 @@ def _rename_symlink_if_needed(movie: MovieModel) -> None:
 
     try:
         old_symlink.rename(new_symlink)
-        movie.symlink_path = str(new_symlink)
+        owner.symlink_path = str(new_symlink)
         logger.info("Symlink renommé : {} → {}", old_symlink.name, new_name)
     except OSError as e:
         logger.error("Erreur renommage symlink : {}", e)
@@ -548,6 +558,12 @@ async def movie_reassociate_apply(
 
         # Renommer le symlink si titre/année a changé
         _rename_symlink_if_needed(movie)
+        for model in (MoviePartModel, MovieVersionModel):
+            for owner in session.exec(
+                select(model).where(model.movie_id == movie.id)
+            ).all():
+                _rename_symlink_if_needed(movie, owner)
+                session.add(owner)
 
         # Marquer comme confirmé (exclure des futurs scans qualité)
         existing = session.exec(

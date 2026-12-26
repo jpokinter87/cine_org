@@ -4,9 +4,11 @@ Corbeille : restauration d'un élément et vidage définitif.
 Seule implémentation, commune aux pages Corbeille et Maintenance.
 """
 
+import os
 from datetime import date, datetime
 from pathlib import Path
 
+from loguru import logger
 from sqlmodel import Session, select
 
 from src.infrastructure.persistence.models import (
@@ -23,8 +25,8 @@ def restore_trash_item(session: Session, trash: TrashModel) -> None:
     """
     Recrée les fiches d'un élément et le retire de la corbeille.
 
-    Un film retrouve ses parties et ses versions, une série ses épisodes. Les
-    symlinks vidéo ne sont pas recréés (voir repair-links et cleanup).
+    Un film retrouve ses parties et ses versions, une série ses épisodes, et
+    chaque fichier encore présent son symlink vidéo.
     """
     meta = trash.entity_metadata
 
@@ -32,6 +34,7 @@ def restore_trash_item(session: Session, trash: TrashModel) -> None:
         movie = MovieModel()
         _apply_metadata(movie, meta, exclude={"id", "_movie_parts", "_movie_versions"})
         session.add(movie)
+        _restore_symlink(movie)
         session.flush()
         for key, model_class in (
             ("_movie_parts", MoviePartModel),
@@ -42,6 +45,7 @@ def restore_trash_item(session: Session, trash: TrashModel) -> None:
                 _apply_metadata(child, child_meta, exclude={"id", "movie_id"})
                 child.movie_id = movie.id
                 session.add(child)
+                _restore_symlink(child)
 
     elif trash.entity_type == "series":
         series = SeriesModel()
@@ -58,10 +62,25 @@ def restore_trash_item(session: Session, trash: TrashModel) -> None:
                 _apply_metadata(episode, ep_meta, exclude={"id", "_series_trash_id"})
                 episode.series_id = series.id
                 session.add(episode)
+                _restore_symlink(episode)
                 session.delete(ep_trash)
 
     session.delete(trash)
     session.commit()
+
+
+def _restore_symlink(model) -> None:
+    """Recrée le symlink vidéo d'une fiche, sans rien écraser."""
+    if not model.file_path or not model.symlink_path:
+        return
+    target, link = Path(model.file_path), Path(model.symlink_path)
+    if not target.exists() or os.path.lexists(link):
+        return
+    try:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+    except OSError as exc:
+        logger.warning("Symlink non recréé {} : {}", link, exc)
 
 
 def empty_trash_items(session: Session, file_system) -> int:

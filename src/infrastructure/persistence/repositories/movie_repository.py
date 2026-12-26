@@ -191,8 +191,11 @@ class SQLModelMovieRepository(IMovieRepository):
             if len({sp for _, sp in entries}) >= 2
         }
 
-    def save(self, movie: Movie) -> Movie:
-        """Sauvegarde un film (insertion ou mise a jour)."""
+    def save(self, movie: Movie, commit: bool = True) -> Movie:
+        """Sauvegarde un film (insertion ou mise a jour).
+
+        Avec ``commit=False``, l'appelant valide lui-meme la transaction.
+        """
         # Nettoyage preventif des titres (caractères invisibles)
         from src.utils.helpers import clean_title
 
@@ -252,13 +255,13 @@ class SQLModelMovieRepository(IMovieRepository):
                 existing.file_size_bytes = movie.file_size_bytes
             existing.updated_at = datetime.utcnow()
             self._session.add(existing)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(existing)
             return self._to_entity(existing)
         else:
             # Insertion
             model = self._to_model(movie)
             self._session.add(model)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(model)
             return self._to_entity(model)

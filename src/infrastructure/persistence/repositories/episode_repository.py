@@ -130,8 +130,11 @@ class SQLModelEpisodeRepository(IEpisodeRepository):
         models = self._session.exec(statement).all()
         return [self._to_entity(model) for model in models]
 
-    def save(self, episode: Episode) -> Episode:
-        """Sauvegarde un episode (insertion ou mise a jour)."""
+    def save(self, episode: Episode, commit: bool = True) -> Episode:
+        """Sauvegarde un episode (insertion ou mise a jour).
+
+        Avec ``commit=False``, l'appelant valide lui-meme la transaction.
+        """
         # Nettoyage preventif des titres (caractères invisibles)
         from src.utils.helpers import clean_title
 
@@ -171,13 +174,13 @@ class SQLModelEpisodeRepository(IEpisodeRepository):
                 existing.file_size_bytes = episode.file_size_bytes
             existing.updated_at = datetime.utcnow()
             self._session.add(existing)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(existing)
             return self._to_entity(existing)
         else:
             # Insertion
             model = self._to_model(episode)
             self._session.add(model)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(model)
             return self._to_entity(model)

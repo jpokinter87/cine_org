@@ -120,8 +120,11 @@ class SQLModelSeriesRepository(ISeriesRepository):
         models = self._session.exec(statement).all()
         return [self._to_entity(model) for model in models]
 
-    def save(self, series: Series) -> Series:
-        """Sauvegarde une serie (insertion ou mise a jour)."""
+    def save(self, series: Series, commit: bool = True) -> Series:
+        """Sauvegarde une serie (insertion ou mise a jour).
+
+        Avec ``commit=False``, l'appelant valide lui-meme la transaction.
+        """
         # Nettoyage preventif des titres (caractères invisibles)
         from src.utils.helpers import clean_title
 
@@ -185,13 +188,13 @@ class SQLModelSeriesRepository(ISeriesRepository):
                 existing.director = series.director
             existing.updated_at = datetime.utcnow()
             self._session.add(existing)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(existing)
             return self._to_entity(existing)
         else:
             # Insertion
             model = self._to_model(series)
             self._session.add(model)
-            self._session.commit()
+            self._session.commit() if commit else self._session.flush()
             self._session.refresh(model)
             return self._to_entity(model)
