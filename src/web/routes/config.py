@@ -5,11 +5,13 @@ Affiche et permet de modifier les paramètres de l'application (répertoires, cl
 seuils de traitement, logging) via le fichier .env.
 """
 
+import asyncio
+import html
 import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ...config import Settings, _ENV_FILE
 from ...player_profiles import (
@@ -51,6 +53,14 @@ _SECTIONS = [
                 "type": "path",
                 "hint": "Dossier de symlinks pointant vers le stockage, consommé par les médiacenters (Jellyfin, Plex…) et le lecteur web. Peut être réorganisé sans risque par Maintenance > Nettoyage : seuls les liens symboliques sont affectés, les fichiers physiques restent intacts.",
             },
+            {
+                "key": "sandbox_dir",
+                "label": "Sandbox orphelins",
+                "desc": "Optionnel — par défaut {storage_dir}/.sandbox",
+                "type": "path",
+                "optional": True,
+                "hint": "Dossier d'isolation des fichiers orphelins ou remplacés (doit être sur le même volume que le stockage pour éviter les copies réseau). Laisser vide pour utiliser {storage_dir}/.sandbox.",
+            },
         ],
     },
     {
@@ -65,6 +75,13 @@ _SECTIONS = [
                 "type": "readonly",
                 "hint": "Chemin de la base SQLite (ex. sqlite:///cineorg.db). Défini par la variable d'environnement CINEORG_DATABASE_URL — non modifiable via cette interface pour éviter les erreurs de connexion.",
             },
+            {
+                "key": "imdb_cache_path",
+                "label": "Cache IMDb dédié",
+                "desc": "Base SQLite imdb_ratings + imdb_akas (lecture seule)",
+                "type": "readonly",
+                "hint": "Chemin du fichier imdb_cache.db attaché automatiquement en lecture (CINEORG_IMDB_CACHE_PATH). Maintenu via cineorg imdb import / migrate-cache.",
+            },
         ],
     },
     {
@@ -77,6 +94,7 @@ _SECTIONS = [
                 "label": "TMDB",
                 "desc": "The Movie Database — films et séries",
                 "type": "secret",
+                "test_service": "tmdb",
                 "hint": "Clé API de The Movie Database. Utilisée pour enrichir les films (titre, année, genres, synopsis, affiche, durée) et, en fallback, les séries. Gratuite sur themoviedb.org — créer un compte puis demander une clé API de type « Developer ».",
             },
             {
@@ -84,7 +102,82 @@ _SECTIONS = [
                 "label": "TVDB",
                 "desc": "TheTVDB — séries TV",
                 "type": "secret",
+                "test_service": "tvdb",
                 "hint": "Clé API de TheTVDB, source principale pour les séries (épisodes, saisons, titres d'épisodes). Obtenir une clé v4 sur thetvdb.com (abonnement gratuit ou payant selon l'usage).",
+            },
+        ],
+    },
+    {
+        "id": "jellyfin",
+        "title": "Jellyfin",
+        "icon": "tv",
+        "test_service": "jellyfin",
+        "fields": [
+            {
+                "key": "jellyfin_url",
+                "label": "URL du serveur",
+                "desc": "Adresse locale de Jellyfin (ex. http://localhost:8096)",
+                "type": "text",
+                "hint": "URL de base de l'instance Jellyfin locale utilisée pour le partage éphémère et la détection de sessions actives.",
+            },
+            {
+                "key": "jellyfin_api_key",
+                "label": "Clé API Jellyfin",
+                "desc": "Jeton d'API généré dans Tableau de bord → Clés API",
+                "type": "secret",
+                "hint": "Clé d'API Jellyfin nécessaire pour déclencher le scan de la bibliothèque de partage et suivre les sessions de lecture.",
+            },
+            {
+                "key": "jellyfin_dir",
+                "label": "Arborescence Jellyfin",
+                "desc": "Dossier cible généré par cineorg jellyfin-sync",
+                "type": "path",
+                "hint": "Répertoire racine dans lequel cineorg jellyfin-sync crée les symlinks et fichiers .nfo pour Jellyfin.",
+            },
+            {
+                "key": "jellyfin_partage_dir",
+                "label": "Dossier de partage",
+                "desc": "Bibliothèque Jellyfin dédiée au partage éphémère",
+                "type": "path",
+                "hint": "Dossier exposé temporairement via Jellyfin + Tailscale Funnel lors d'un partage depuis une fiche film ou série.",
+            },
+        ],
+    },
+    {
+        "id": "deluge",
+        "title": "Deluge (seeding)",
+        "icon": "download",
+        "test_service": "deluge",
+        "fields": [
+            {
+                "key": "deluge_host",
+                "label": "Hôte deluged",
+                "desc": "Adresse du démon Deluge (défaut : 127.0.0.1)",
+                "type": "text",
+                "hint": "Adresse IP ou nom d'hôte du démon deluged utilisé pour détecter les téléchargements en cours et retirer les torrents expirés.",
+            },
+            {
+                "key": "deluge_port",
+                "label": "Port RPC",
+                "desc": "Port du démon deluged (défaut : 58846)",
+                "type": "number",
+                "min": 1,
+                "max": 65535,
+                "hint": "Port RPC du démon deluged (généralement 58846).",
+            },
+            {
+                "key": "deluge_username",
+                "label": "Utilisateur RPC",
+                "desc": "Identifiant présent dans ~/.config/deluge/auth",
+                "type": "text",
+                "hint": "Nom d'utilisateur RPC Deluge (ex. localclient). Laisser vide pour désactiver l'intégration Deluge.",
+            },
+            {
+                "key": "deluge_password",
+                "label": "Mot de passe RPC",
+                "desc": "Mot de passe associé à l'utilisateur RPC",
+                "type": "secret",
+                "hint": "Mot de passe RPC du démon Deluge (stocké dans .env en mode 0600).",
             },
         ],
     },
@@ -119,6 +212,15 @@ _SECTIONS = [
                 "min": 0,
                 "max": 100,
                 "hint": "Score minimum (0-100) pour qu'un fichier soit validé automatiquement sans intervention. Score = 50% similarité titre + 25% année + 25% durée pour les films. En dessous du seuil, le fichier passe en validation manuelle. Valeur recommandée : 85.",
+            },
+            {
+                "key": "hardlink_retention_days",
+                "label": "Rétention hardlinks (jours)",
+                "desc": "Durée avant purge des hardlinks de seeding",
+                "type": "number",
+                "min": 1,
+                "max": 3650,
+                "hint": "Nombre de jours pendant lesquels le hardlink est conservé dans downloads/ pour permettre le seeding avant d'être purgé par cineorg purge-hardlinks.",
             },
         ],
     },
@@ -164,6 +266,10 @@ _SECTIONS = [
 
 # Mapping des clés .env vers les clés Settings
 _ENV_PREFIX = "CINEORG_"
+_SECRET_KEYS = frozenset(
+    {"tmdb_api_key", "tvdb_api_key", "jellyfin_api_key", "deluge_password"}
+)
+_TESTABLE_SERVICES = frozenset({"tmdb", "tvdb", "jellyfin", "deluge"})
 
 
 def _mask_secret(value: str | None) -> str:
@@ -192,8 +298,12 @@ def _build_field_data(settings: Settings) -> list[dict]:
             field_data = {**field, "value": str(value) if value is not None else ""}
 
             if field["type"] == "path":
-                path = Path(str(value)) if value else Path()
-                field_data["status"] = _get_path_status(path)
+                if value:
+                    field_data["status"] = _get_path_status(Path(str(value)))
+                elif field.get("optional"):
+                    field_data["status"] = None
+                else:
+                    field_data["status"] = _get_path_status(Path())
 
             if field["type"] == "secret":
                 field_data["masked"] = _mask_secret(str(value) if value else None)
@@ -279,19 +389,28 @@ def _validate_form(form_data: dict) -> dict[str, str]:
         "min_file_size_mb",
         "max_files_per_subdir",
         "match_score_threshold",
+        "hardlink_retention_days",
+        "deluge_port",
         "log_retention_count",
     ):
         if key in form_data and form_data[key].strip():
             try:
                 val = int(form_data[key])
-                if key == "min_file_size_mb" and val < 1:
-                    errors[key] = "Doit être supérieur à 0"
-                elif key == "max_files_per_subdir" and val < 1:
+                if (
+                    key
+                    in (
+                        "min_file_size_mb",
+                        "max_files_per_subdir",
+                        "hardlink_retention_days",
+                        "log_retention_count",
+                    )
+                    and val < 1
+                ):
                     errors[key] = "Doit être supérieur à 0"
                 elif key == "match_score_threshold" and (val < 0 or val > 100):
                     errors[key] = "Doit être entre 0 et 100"
-                elif key == "log_retention_count" and val < 1:
-                    errors[key] = "Doit être supérieur à 0"
+                elif key == "deluge_port" and (val < 1 or val > 65535):
+                    errors[key] = "Doit être entre 1 et 65535"
             except ValueError:
                 errors[key] = "Valeur numérique attendue"
 
@@ -367,10 +486,14 @@ async def config_save(request: Request):
             continue
         value = form_data[key].strip()
 
-        # Pour les secrets : si la valeur commence par "••••", l'utilisateur n'a pas modifié
-        if key in ("tmdb_api_key", "tvdb_api_key"):
+        # Pour les secrets : si la valeur commence par "••••" ou est vide, inchangé
+        if key in _SECRET_KEYS:
             if value.startswith("••••") or value == "":
                 continue
+
+        # Champ chemin optionnel vide (ex. sandbox_dir) : ne pas écrire une valeur vide
+        if key == "sandbox_dir" and value == "":
+            continue
 
         updates[key] = value
 
@@ -530,3 +653,83 @@ async def profile_delete(request: Request, name: str):
         return denied
     delete_profile(name)
     return _profiles_fragment(request)
+
+
+async def _probe_service(service: str, settings: Settings) -> tuple[bool, str]:
+    """Vérifie la joignabilité d'une intégration externe (sans jamais exposer de secret)."""
+    import httpx
+
+    if service == "tmdb":
+        if not settings.tmdb_enabled:
+            return False, "Clé API TMDB non configurée"
+        key = (settings.tmdb_api_key or "").strip()
+        is_jwt = key.startswith("eyJ")
+        headers = {"Authorization": f"Bearer {key}"} if is_jwt else {}
+        params = {} if is_jwt else {"api_key": key}
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                "https://api.themoviedb.org/3/configuration",
+                headers=headers,
+                params=params,
+            )
+            if resp.status_code == 200:
+                return True, "TMDB joignable (authentification valide)"
+            return False, f"TMDB a répondu HTTP {resp.status_code}"
+
+    if service == "tvdb":
+        if not settings.tvdb_enabled:
+            return False, "Clé API TVDB non configurée"
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.post(
+                "https://api4.thetvdb.com/v4/login",
+                json={"apikey": (settings.tvdb_api_key or "").strip()},
+            )
+            if resp.status_code == 200:
+                return True, "TVDB joignable (jeton v4 obtenu)"
+            return False, f"TVDB a répondu HTTP {resp.status_code}"
+
+    if service == "jellyfin":
+        if not settings.jellyfin_api_enabled:
+            return False, "Clé API Jellyfin non configurée"
+        from ...adapters.api.jellyfin_client import JellyfinClient
+
+        jf = JellyfinClient(settings.jellyfin_url, settings.jellyfin_api_key)
+        try:
+            sessions = await asyncio.wait_for(jf.get_active_sessions(), timeout=5.0)
+            return True, f"Jellyfin joignable ({len(sessions)} session(s))"
+        finally:
+            await jf.close()
+
+    if service == "deluge":
+        if not settings.deluge_enabled:
+            return False, "Identifiants Deluge non configurés"
+        from ...adapters.torrent.deluge_client import DelugeTorrentClient
+
+        client = DelugeTorrentClient.from_settings(settings)
+        torrents = await asyncio.to_thread(client.list_torrents)
+        return True, f"Deluge joignable ({len(torrents)} torrent(s))"
+
+    return False, f"Service inconnu : {service}"
+
+
+@router.post("/config/test-connection/{service}", response_class=HTMLResponse)
+async def config_test_connection(request: Request, service: str):
+    """Teste la connexion vers TMDB, TVDB, Jellyfin ou Deluge (HTMX, maître seul)."""
+    if (denied := master_only(request)) is not None:
+        return denied
+    if service not in _TESTABLE_SERVICES:
+        return HTMLResponse(
+            '<span class="config-test-badge config-test-err">Service inconnu</span>',
+            status_code=400,
+        )
+
+    settings = Settings()
+    try:
+        ok, message = await _probe_service(service, settings)
+    except Exception as exc:
+        ok, message = False, f"Échec : {type(exc).__name__}"
+
+    css_class = "config-test-ok" if ok else "config-test-err"
+    return HTMLResponse(
+        f'<span class="config-test-badge {css_class}">{html.escape(message)}</span>'
+    )
