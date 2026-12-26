@@ -1,3 +1,9 @@
+## v2.38.0 (2026-12-26)
+
+### Feat
+
+- **validation**: désigner le film par l'année de copyright avant le casting
+
 ## v2.37.0 (2026-12-26)
 
 ### Feat
