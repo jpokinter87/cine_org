@@ -1631,7 +1631,7 @@ Les actions sensibles (suppression de fiches, corbeille, sandbox, fusion…) et 
 
 La page d'accueil (`/`) est pensée comme un écran **« Salon »** personnalisé selon le profil spectateur actif :
 
-- **Reprendre la lecture** : films et épisodes en cours avec position sauvegardée, barre de progression et bouton direct *Reprendre*
+- **Reprendre la lecture** : films et épisodes en cours (au-delà de **30 secondes** de lecture — les ouvertures plus courtes sont ignorées pour éviter d'encombrer la zone) avec position sauvegardée, barre de progression, bouton direct *Reprendre* et croix **`×`** en haut à droite de chaque jaquette pour retirer un titre en un clic
 - **Ma liste À voir** : raccourci vers les titres mis de côté par le spectateur actif
 - **Ajouts récents** : les 12 derniers films et séries ajoutés à la vidéothèque
 - **Bandeau d'administration discret** (machine maître uniquement) : compteurs globaux et accès rapide à l'importation des fichiers en attente
@@ -1823,10 +1823,10 @@ l'URL journalisée (`DuneHD play → …` dans `journalctl -u cineorg`) avec le 
 - **Profils du foyer** (`CINEORG_VIEWER_PROFILES`, par défaut `JP,Patricia,Willow`) : sélecteur **Profil** dans la barre de navigation (mémorisé par cookie `cineorg_viewer`, indépendant du lecteur cible). Chaque personne conserve séparément ses films/séries/épisodes vus, ses notes personnelles, sa liste **« À voir »** (filtrable dans la bibliothèque via `watchlist=1`) et ses positions de reprise.
 - **Suivi des séries** : barre d'avancement *« X / Y épisodes vus »*, bascule Vu par épisode ou pour toute une saison, et bouton rapide *« Reprendre SxxExx »* / *« Prochain épisode »*.
 - **Sauvegarde et reprise automatique** :
-  - **mpv local** : interrogé via socket JSON IPC (`--input-ipc-server`) et relancé avec `--start=N`.
+  - **mpv local** : interrogé toutes les secondes via socket JSON IPC (`--input-ipc-server`) et relancé avec `--start=N` ; la zone *Reprendre la lecture* se met à jour automatiquement à la fermeture du lecteur.
   - **mpv distant (SSH Linux / Windows `mpv_watcher.ps1`)** : reprise via `--start=N` (ligne 2 `start=N` dans `mpv_queue.txt` sur Windows).
   - **DuneHD** : sondage périodique de `cmd=status` pendant la lecture et reprise via `position=N` (avec repli `set_playback_position`).
-  - Règles : sous 30 s → ignoré ; entre 30 s et 89 % → position mémorisée ; à partir de 90 % → marqué automatiquement **Vu** et position réinitialisée.
+  - **Seuils et nettoyage** : sous **30 s**, la lecture est volontairement ignorée afin de ne pas encombrer *Reprendre la lecture* avec de simples essais ou prévisualisations rapides ; entre 30 s et 89 %, la position est mémorisée ; à partir de 90 %, le titre est marqué automatiquement **Vu** et retiré de la reprise. Un bouton **`×`** sur chaque jaquette d'accueil (ou *Effacer* sur la fiche) permet aussi de retirer manuellement un titre à tout moment.
 - **Télécommande DuneHD flottante** : dès qu'une lecture tourne sur la DuneHD, une barre tactile s'affiche sur tout appareil du LAN (dont le téléphone Android) avec titre, progression, `-30s`, `Pause/Reprendre`, `+30s`, `Stop` (sauvegarde la position avant d'arrêter) et sélecteurs de pistes Audio / Sous-titres.
 
 **Trois modes de lecture** sont disponibles via les profils lecteur (`/config` > Lecteur) :
