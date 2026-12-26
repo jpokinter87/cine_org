@@ -10435,3 +10435,381 @@ details[open] > .maint-issue-toggle::before {
     background: color-mix(in srgb, var(--accent-rose) 14%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent-rose) 40%, transparent);
 }
+
+/* ── Télécommande DuneHD flottante (point 4.3) ───────────────────────── */
+.dunehd-remote-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 0.9rem;
+    transform: translateX(-50%);
+    z-index: 900;
+    width: min(94vw, 760px);
+    background: var(--bg-card);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-radius: var(--radius-md);
+    padding: 0.75rem 1rem;
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--bg-deep) 75%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.dunehd-remote-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.dunehd-remote-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.dunehd-remote-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-emerald);
+    flex-shrink: 0;
+}
+
+.dunehd-remote-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dunehd-remote-meta {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.dunehd-remote-time {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.dunehd-remote-sep {
+    opacity: 0.5;
+    margin: 0 0.2rem;
+}
+
+.dunehd-remote-progress-track {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--bg-deep);
+    overflow: hidden;
+}
+
+.dunehd-remote-progress-fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.3s ease;
+}
+
+.dunehd-remote-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.dunehd-remote-transport {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.dunehd-btn {
+    padding: 0.45rem 0.8rem;
+    min-height: 36px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dunehd-btn:hover {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface));
+}
+
+.dunehd-btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
+    font-weight: 600;
+}
+
+.dunehd-btn-primary:hover {
+    background: var(--accent);
+    filter: brightness(1.08);
+}
+
+.dunehd-btn-stop {
+    color: var(--accent-rose);
+    border-color: color-mix(in srgb, var(--accent-rose) 40%, transparent);
+}
+
+.dunehd-btn-stop:hover {
+    background: color-mix(in srgb, var(--accent-rose) 14%, transparent);
+    border-color: var(--accent-rose);
+}
+
+.dunehd-remote-tracks {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.dunehd-track-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.dunehd-track-select {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.3rem 0.5rem;
+    font-size: 0.78rem;
+}
+
+/* ── Profils spectateurs, À voir, reprise et suivi épisodes (point 4.2) ─ */
+.watchlist-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.watchlist-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.watchlist-btn.watchlist-active {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+}
+
+.resume-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin: 0.75rem 0 1rem;
+    padding: 0.65rem 0.9rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.resume-banner-info {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+
+.resume-banner-label {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+
+.resume-banner-time {
+    font-size: 0.88rem;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+
+.resume-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.resume-btn {
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.resume-btn:hover {
+    border-color: var(--accent);
+}
+
+.resume-btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
+    font-weight: 600;
+}
+
+.resume-btn-primary:hover {
+    filter: brightness(1.08);
+}
+
+.resume-btn-ghost {
+    background: transparent;
+    color: var(--text-muted);
+    border-color: transparent;
+}
+
+.resume-btn-ghost:hover {
+    color: var(--accent-rose);
+    border-color: color-mix(in srgb, var(--accent-rose) 30%, transparent);
+}
+
+.series-progress-banner {
+    margin: 0.75rem 0 1rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.series-progress-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.series-progress-text {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+.series-progress-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bg-deep);
+    overflow: hidden;
+}
+
+.series-progress-fill {
+    height: 100%;
+    background: var(--accent-emerald);
+    transition: width 0.3s ease;
+}
+
+.lib-season-watched-btn {
+    margin-left: auto;
+    padding: 0.22rem 0.6rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 0.74rem;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.lib-season-watched-btn:hover {
+    border-color: var(--accent-emerald);
+    color: var(--accent-emerald);
+}
+
+.lib-season-watched-btn.season-watched-active {
+    color: var(--accent-emerald);
+    background: color-mix(in srgb, var(--accent-emerald) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent-emerald) 40%, transparent);
+}
+
+.ep-watched-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ep-watched-btn:hover {
+    color: var(--accent-emerald);
+    border-color: var(--accent-emerald);
+}
+
+.ep-watched-btn.ep-watched-active {
+    color: var(--accent-emerald);
+    background: color-mix(in srgb, var(--accent-emerald) 16%, transparent);
+    border-color: color-mix(in srgb, var(--accent-emerald) 45%, transparent);
+}
+
+.lib-episode-watched .lib-episode-title {
+    opacity: 0.72;
+}
+
+.ep-resume-badge {
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    white-space: nowrap;
+}
+
+.lib-card-watchlist {
+    position: absolute;
+    bottom: 0.5rem;
+    left: 0.5rem;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--on-accent);
+    background: var(--accent);
+    box-shadow: 0 2px 6px color-mix(in srgb, var(--bg-deep) 60%, transparent);
+    z-index: 2;
+}

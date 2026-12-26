@@ -1,0 +1,15 @@
+<button type="button"
+        class="ep-watched-btn{% if ep_watched %} ep-watched-active{% endif %}"
+        hx-post="/library/episodes/{{ episode_id }}/toggle-watched"
+        hx-swap="outerHTML"
+        onclick="event.stopPropagation()"
+        aria-label="{{ 'Marquer non vu' if ep_watched else 'Marquer vu' }}"
+        title="{{ 'Marquer non vu' if ep_watched else 'Marquer vu' }}">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        {% if ep_watched %}
+        <polyline points="20 6 9 17 4 12"/>
+        {% else %}
+        <circle cx="12" cy="12" r="9"/>
+        {% endif %}
+    </svg>
+</button>

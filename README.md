@@ -132,6 +132,8 @@ EOF
 | `CINEORG_STORAGE_DIR` | `~/Videos/storage` | Stockage physique des fichiers organisés |
 | `CINEORG_VIDEO_DIR` | `~/Videos/video` | Symlinks pour le mediacenter |
 | `CINEORG_DATABASE_URL` | `sqlite:///cineorg.db` | URL de la base de données |
+| `CINEORG_IMDB_CACHE_PATH` | `imdb_cache.db` | Base SQLite dédiée au cache IMDb (`imdb_ratings` + `imdb_akas` FR/EN) |
+| `CINEORG_VIEWER_PROFILES` | `JP,Patricia,Willow` | Profils spectateurs légers du foyer (séparés par des virgules ; le 1er est le profil par défaut) |
 | `CINEORG_TMDB_API_KEY` | (vide) | Clé API TMDB pour les films |
 | `CINEORG_TVDB_API_KEY` | (vide) | Clé API TVDB v4 pour les séries (format UUID, voir [TVDB](#tvdb-séries)) |
 | `CINEORG_MIN_FILE_SIZE_MB` | `100` | Taille minimum en MB |
@@ -1806,6 +1808,17 @@ mpv (local ou SSH) reçoivent toujours le fichier physique.
 **Dépannage** : si la Dune affiche une horloge figée sans lancer la vidéo, l'URL SMB reçue
 n'existe pas dans le partage (elle accepte la commande sans vérifier le fichier). Comparer
 l'URL journalisée (`DuneHD play → …` dans `journalctl -u cineorg`) avec le partage Samba.
+
+#### Profils spectateurs, suivi par épisode, « À voir » et reprise de lecture
+
+- **Profils du foyer** (`CINEORG_VIEWER_PROFILES`, par défaut `JP,Patricia,Willow`) : sélecteur **Profil** dans la barre de navigation (mémorisé par cookie `cineorg_viewer`, indépendant du lecteur cible). Chaque personne conserve séparément ses films/séries/épisodes vus, ses notes personnelles, sa liste **« À voir »** (filtrable dans la bibliothèque via `watchlist=1`) et ses positions de reprise.
+- **Suivi des séries** : barre d'avancement *« X / Y épisodes vus »*, bascule Vu par épisode ou pour toute une saison, et bouton rapide *« Reprendre SxxExx »* / *« Prochain épisode »*.
+- **Sauvegarde et reprise automatique** :
+  - **mpv local** : interrogé via socket JSON IPC (`--input-ipc-server`) et relancé avec `--start=N`.
+  - **mpv distant (SSH Linux / Windows `mpv_watcher.ps1`)** : reprise via `--start=N` (ligne 2 `start=N` dans `mpv_queue.txt` sur Windows).
+  - **DuneHD** : sondage périodique de `cmd=status` pendant la lecture et reprise via `position=N` (avec repli `set_playback_position`).
+  - Règles : sous 30 s → ignoré ; entre 30 s et 89 % → position mémorisée ; à partir de 90 % → marqué automatiquement **Vu** et position réinitialisée.
+- **Télécommande DuneHD flottante** : dès qu'une lecture tourne sur la DuneHD, une barre tactile s'affiche sur tout appareil du LAN (dont le téléphone Android) avec titre, progression, `-30s`, `Pause/Reprendre`, `+30s`, `Stop` (sauvegarde la position avant d'arrêter) et sélecteurs de pistes Audio / Sous-titres.
 
 **Trois modes de lecture** sont disponibles via les profils lecteur (`/config` > Lecteur) :
 

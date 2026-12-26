@@ -4,6 +4,8 @@ Routes de lecture vidéo intégrée — lancement local ou distant (SSH) et suiv
 Supporte les lectures simultanées sur différents profils.
 """
 
+import asyncio
+import contextvars
 import html
 import mimetypes
 import os
@@ -11,12 +13,15 @@ import re
 import shlex
 import subprocess
 import tempfile
+import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
+from loguru import logger
 from sqlmodel import select
 
 from ....infrastructure.persistence.database import get_session, session_scope
@@ -28,7 +33,11 @@ from ....infrastructure.persistence.models import (
     SeriesModel,
 )
 from ....player_profiles import get_active_profile, get_profile_by_name, load_profiles
+from ....services import viewer_state
 from ....services.player.dunehd_player import DuneHDPlayer
+from ....services.player.dunehd_tracker import ActiveDuneSession, dunehd_tracker
+from ....services.player.mpv_ipc import query_mpv_progress
+from ...viewer import get_current_viewer
 from .helpers import _find_movie_file
 
 router = APIRouter()
@@ -83,6 +92,107 @@ _dunehd_errors: dict[int, str] = {}
 # Compteur de pid synthétique pour DuneHD (hors plage des vrais PIDs Linux < 4M)
 _dunehd_pid_counter = 10_000_000
 
+# Tâches asyncio actives de suivi mpv IPC (annulées au shutdown)
+_mpv_monitor_tasks: set[asyncio.Task] = set()
+
+
+@dataclass(frozen=True)
+class _PlaybackContext:
+    """Contexte temporaire de suivi de lecture (spectateur + entité ciblée)."""
+
+    viewer_name: str
+    entity_type: str  # "movie" | "episode"
+    entity_id: int
+    title: str
+
+
+_playback_ctx: contextvars.ContextVar[Optional[_PlaybackContext]] = (
+    contextvars.ContextVar("_playback_ctx", default=None)
+)
+
+
+def _is_mpv_command(command: str) -> bool:
+    """Vrai si la commande du lecteur invoque mpv."""
+    if not command:
+        return False
+    tokens = shlex.split(command)
+    return any(Path(tok).name.lower() in ("mpv", "mpv.exe") for tok in tokens)
+
+
+async def stop_playback_monitors() -> None:
+    """Annule proprement toutes les tâches de suivi mpv IPC et DuneHD au shutdown."""
+    await dunehd_tracker.stop_tracking()
+    tasks = [t for t in list(_mpv_monitor_tasks) if not t.done()]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    _mpv_monitor_tasks.clear()
+
+
+async def _monitor_mpv_ipc(
+    proc: subprocess.Popen,
+    socket_path: Path,
+    ctx: _PlaybackContext,
+    poll_interval: float = 5.0,
+) -> None:
+    """Interroge régulièrement le socket IPC mpv et persiste la position en base."""
+    last_pos: Optional[int] = None
+    last_dur: Optional[int] = None
+    try:
+        # Laisser mpv créer son socket IPC avant le 1er sondage
+        await asyncio.sleep(1.5)
+        while proc.poll() is None:
+            progress = await asyncio.to_thread(query_mpv_progress, socket_path)
+            if progress is not None:
+                pos, dur = progress
+                last_pos, last_dur = pos, dur
+                try:
+                    with session_scope() as db:
+                        viewer_state.save_playback_position(
+                            db,
+                            ctx.viewer_name,
+                            ctx.entity_type,
+                            ctx.entity_id,
+                            position_seconds=pos,
+                            duration_seconds=dur,
+                        )
+                except Exception as exc:
+                    logger.debug("Sauvegarde position mpv ignorée : {}", exc)
+            await asyncio.sleep(poll_interval)
+    finally:
+        # Dernière sauvegarde si on a une position fraîche à la fermeture
+        if last_pos is not None and last_pos > 0:
+            try:
+                with session_scope() as db:
+                    viewer_state.save_playback_position(
+                        db,
+                        ctx.viewer_name,
+                        ctx.entity_type,
+                        ctx.entity_id,
+                        position_seconds=last_pos,
+                        duration_seconds=last_dur,
+                    )
+            except Exception as exc:
+                logger.debug("Sauvegarde finale mpv ignorée : {}", exc)
+        try:
+            if socket_path.exists():
+                socket_path.unlink()
+        except OSError:
+            pass
+
+
+def _start_mpv_monitor(
+    proc: subprocess.Popen, socket_path: Path, ctx: _PlaybackContext
+) -> None:
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(_monitor_mpv_ipc(proc, socket_path, ctx))
+    _mpv_monitor_tasks.add(task)
+    task.add_done_callback(_mpv_monitor_tasks.discard)
+
 
 def _map_path(local_path: Path, profile: dict) -> str:
     """Remplace le préfixe local par le préfixe distant si configuré."""
@@ -100,17 +210,44 @@ def _map_path(local_path: Path, profile: dict) -> str:
     return path_str
 
 
-def _launch_local(command: str, file_path: Path) -> subprocess.Popen:
-    """Lance le lecteur en local."""
+def _launch_local(
+    command: str,
+    file_path: Path,
+    start_seconds: int = 0,
+    ipc_socket: Optional[Path] = None,
+) -> subprocess.Popen:
+    """Lance le lecteur en local (avec --start et --input-ipc-server pour mpv)."""
     _prune_active_players()
-    return subprocess.Popen(
-        [command, "--", str(file_path)],
+    ctx = _playback_ctx.get()
+    is_mpv = _is_mpv_command(command)
+
+    resolved_socket = ipc_socket
+    if resolved_socket is None and ctx is not None and is_mpv:
+        resolved_socket = Path(tempfile.gettempdir()) / (
+            f"cineorg_mpv_{uuid.uuid4().hex[:12]}.sock"
+        )
+
+    argv = [command]
+    if is_mpv:
+        if start_seconds and start_seconds >= viewer_state.MIN_RESUME_SECONDS:
+            argv.append(f"--start={int(start_seconds)}")
+        if resolved_socket is not None:
+            argv.append(f"--input-ipc-server={resolved_socket}")
+    argv.extend(["--", str(file_path)])
+
+    proc = subprocess.Popen(
+        argv,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    if resolved_socket is not None:
+        proc._cineorg_ipc_socket = resolved_socket  # type: ignore[attr-defined]
+    return proc
 
 
-def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
+def _launch_ssh(
+    profile: dict, file_path: Path, start_seconds: int = 0
+) -> subprocess.Popen:
     """Lance le lecteur sur une machine distante via SSH."""
     _prune_active_players()
     ssh_user = (profile.get("ssh_user") or "").strip()
@@ -120,9 +257,15 @@ def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
     mapped = _map_path(file_path, profile)
     user_host = f"{ssh_user}@{ssh_host}"
     remote_prefix = profile.get("remote_path_prefix") or ""
+    resume_pos = (
+        int(start_seconds)
+        if start_seconds and start_seconds >= viewer_state.MIN_RESUME_SECONDS
+        else 0
+    )
     if remote_prefix.startswith("\\\\"):
         # Windows : SCP du chemin dans le fichier queue lu par mpv_watcher.ps1
         # (SSH echo corrompt les accents, SCP préserve l'UTF-8)
+        queue_content = f"{mapped}\nstart={resume_pos}" if resume_pos > 0 else mapped
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
@@ -130,7 +273,7 @@ def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
             suffix=".txt",
             delete=False,
         ) as f:
-            f.write(mapped)
+            f.write(queue_content)
             tmp_path = Path(f.name)
         proc = subprocess.Popen(
             [
@@ -151,6 +294,8 @@ def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
         return proc
     cmd = (profile.get("command") or "mpv").strip()
     cmd_parts = shlex.split(cmd) if cmd else ["mpv"]
+    if resume_pos > 0 and _is_mpv_command(cmd):
+        cmd_parts.append(f"--start={resume_pos}")
     quoted_cmd = " ".join(shlex.quote(arg) for arg in cmd_parts)
     remote_cmd = f"{quoted_cmd} -- {shlex.quote(mapped)}"
     return subprocess.Popen(
@@ -169,7 +314,7 @@ def _launch_ssh(profile: dict, file_path: Path) -> subprocess.Popen:
     )
 
 
-def _launch_dunehd(profile: dict, file_path: Path) -> int:
+def _launch_dunehd(profile: dict, file_path: Path, start_seconds: int = 0) -> int:
     """Envoie l'ordre de lecture à un DuneHD. Retourne un pid synthétique.
 
     En cas d'erreur API, le message est stocké dans _dunehd_errors[pid] pour
@@ -179,10 +324,31 @@ def _launch_dunehd(profile: dict, file_path: Path) -> int:
     _dunehd_pid_counter += 1
     pid = _dunehd_pid_counter
 
+    resume_pos = (
+        int(start_seconds)
+        if start_seconds and start_seconds >= viewer_state.MIN_RESUME_SECONDS
+        else 0
+    )
     player = DuneHDPlayer(profile)
-    result = player.play(file_path)
+    if resume_pos > 0:
+        result = player.play(file_path, start_seconds=resume_pos)
+    else:
+        result = player.play(file_path)
     if not result.ok:
         _dunehd_errors[pid] = result.error or "Erreur DuneHD"
+    else:
+        ctx = _playback_ctx.get()
+        if ctx is not None:
+            dunehd_tracker.start_tracking(
+                ActiveDuneSession(
+                    profile=profile,
+                    viewer_name=ctx.viewer_name,
+                    entity_type=ctx.entity_type,
+                    entity_id=ctx.entity_id,
+                    title=ctx.title,
+                    pending_seek_seconds=resume_pos,
+                )
+            )
     return pid
 
 
@@ -205,13 +371,15 @@ def _launch_player(
     file_path: Path,
     profile_name: str | None = None,
     symlink_path: str | None = None,
+    start_seconds: int = 0,
+    ipc_socket: Optional[Path] = None,
 ) -> tuple[int, bool, str]:
     """Lance le lecteur selon le profil spécifié ou actif.
 
     Retourne (pid, is_remote, profile_name).
     Pour les profils dunehd, le pid est synthétique et la lecture est
-    fire-and-forget (pas de process local à suivre) ; la Dune reçoit le lien
-    symbolique (`symlink_path`) plutôt que le fichier physique.
+    suivie par DuneHDTracker ; la Dune reçoit le lien symbolique
+    (`symlink_path`) plutôt que le fichier physique.
     """
     if profile_name:
         profile = get_profile_by_name(profile_name)
@@ -220,8 +388,18 @@ def _launch_player(
     else:
         profile = get_active_profile()
 
+    resume_pos = (
+        int(start_seconds)
+        if start_seconds and start_seconds >= viewer_state.MIN_RESUME_SECONDS
+        else 0
+    )
+
     if profile.get("type") == "dunehd":
-        pid = _launch_dunehd(profile, _dune_path(file_path, symlink_path))
+        target = _dune_path(file_path, symlink_path)
+        if resume_pos > 0:
+            pid = _launch_dunehd(profile, target, start_seconds=resume_pos)
+        else:
+            pid = _launch_dunehd(profile, target)
         _active_players[pid] = (None, True, profile["name"])
         return pid, True, profile["name"]
 
@@ -231,9 +409,25 @@ def _launch_player(
         and profile.get("ssh_user")
     )
     if is_remote:
-        proc = _launch_ssh(profile, file_path)
+        if resume_pos > 0:
+            proc = _launch_ssh(profile, file_path, start_seconds=resume_pos)
+        else:
+            proc = _launch_ssh(profile, file_path)
     else:
-        proc = _launch_local(profile["command"], file_path)
+        if resume_pos > 0 or ipc_socket is not None:
+            proc = _launch_local(
+                profile["command"],
+                file_path,
+                start_seconds=resume_pos,
+                ipc_socket=ipc_socket,
+            )
+        else:
+            proc = _launch_local(profile["command"], file_path)
+        sock_path = getattr(proc, "_cineorg_ipc_socket", None)
+        ctx = _playback_ctx.get()
+        if sock_path is not None and ctx is not None:
+            _start_mpv_monitor(proc, sock_path, ctx)
+
     _active_players[proc.pid] = (proc, bool(is_remote), profile["name"])
     return proc.pid, bool(is_remote), profile["name"]
 
@@ -442,9 +636,56 @@ async def play_status(
     return HTMLResponse(_play_button_html(safe_type, entity_id))
 
 
+def _playing_response(
+    pid: int, entity_type: str, entity_id: int, profile_name: str
+) -> HTMLResponse:
+    """Construit la HTMLResponse de lecture, avec HX-Trigger si DuneHD actif."""
+    headers: dict[str, str] = {}
+    entry = _active_players.get(pid)
+    if entry is not None and entry[0] is None and pid not in _dunehd_errors:
+        headers["HX-Trigger"] = "dunehdStarted"
+    return HTMLResponse(
+        _playing_html(pid, entity_type, entity_id, profile_name),
+        headers=headers,
+    )
+
+
+def _call_launch_player(
+    resolved: Path,
+    *,
+    profile_name: Optional[str],
+    symlink_path: Optional[str],
+    start_seconds: int = 0,
+    ctx: Optional[_PlaybackContext] = None,
+) -> tuple[int, bool, str]:
+    token = _playback_ctx.set(ctx)
+    try:
+        if start_seconds and start_seconds >= viewer_state.MIN_RESUME_SECONDS:
+            return _launch_player(
+                resolved,
+                profile_name=profile_name,
+                symlink_path=symlink_path,
+                start_seconds=int(start_seconds),
+            )
+        return _launch_player(
+            resolved,
+            profile_name=profile_name,
+            symlink_path=symlink_path,
+        )
+    finally:
+        _playback_ctx.reset(token)
+
+
 @router.post("/movies/{movie_id}/play")
-async def movie_play(request: Request, movie_id: int, profile: Optional[str] = None):
-    """Lance le lecteur pour visionner un film."""
+async def movie_play(
+    request: Request,
+    movie_id: int,
+    profile: Optional[str] = None,
+    resume: int = 1,
+):
+    """Lance le lecteur pour visionner un film (avec reprise automatique si resume=1)."""
+    viewer = get_current_viewer(request)
+    start_seconds = 0
     with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
@@ -453,6 +694,9 @@ async def movie_play(request: Request, movie_id: int, profile: Optional[str] = N
         symlink_path = movie.symlink_path
         title = movie.title
         year = movie.year
+        if resume:
+            st = viewer_state.get_state(session, viewer, "movie", movie_id)
+            start_seconds = st.position_seconds or 0
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -468,10 +712,20 @@ async def movie_play(request: Request, movie_id: int, profile: Optional[str] = N
             _error_html("Fichier vidéo introuvable", "movies", movie_id)
         )
 
-    pid, _, pname = _launch_player(
-        resolved, profile_name=profile, symlink_path=symlink_path
+    ctx = _PlaybackContext(
+        viewer_name=viewer,
+        entity_type="movie",
+        entity_id=movie_id,
+        title=title,
     )
-    return HTMLResponse(_playing_html(pid, "movies", movie_id, pname))
+    pid, _, pname = _call_launch_player(
+        resolved,
+        profile_name=profile,
+        symlink_path=symlink_path,
+        start_seconds=start_seconds,
+        ctx=ctx,
+    )
+    return _playing_response(pid, "movies", movie_id, pname)
 
 
 @router.post("/movie-parts/{part_id}/play")
@@ -495,7 +749,7 @@ async def movie_part_play(
     pid, _, pname = _launch_player(
         resolved, profile_name=profile, symlink_path=symlink_path
     )
-    return HTMLResponse(_playing_html(pid, "movie-parts", part_id, pname))
+    return _playing_response(pid, "movie-parts", part_id, pname)
 
 
 @router.post("/movie-versions/{version_id}/play")
@@ -519,20 +773,35 @@ async def movie_version_play(
     pid, _, pname = _launch_player(
         resolved, profile_name=profile, symlink_path=symlink_path
     )
-    return HTMLResponse(_playing_html(pid, "movie-versions", version_id, pname))
+    return _playing_response(pid, "movie-versions", version_id, pname)
 
 
 @router.post("/episodes/{episode_id}/play")
 async def episode_play(
-    request: Request, episode_id: int, profile: Optional[str] = None
+    request: Request,
+    episode_id: int,
+    profile: Optional[str] = None,
+    resume: int = 1,
 ):
-    """Lance le lecteur pour visionner un episode."""
+    """Lance le lecteur pour visionner un épisode (avec reprise si resume=1)."""
+    viewer = get_current_viewer(request)
+    start_seconds = 0
     with session_scope(get_session) as session:
         episode = session.get(EpisodeModel, episode_id)
         if not episode:
             return Response(status_code=404)
         file_path = episode.file_path
         symlink_path = episode.symlink_path
+        series = (
+            session.get(SeriesModel, episode.series_id) if episode.series_id else None
+        )
+        ep_code = f"S{episode.season_number:02d}E{episode.episode_number:02d}"
+        ep_title = (
+            f"{series.title} — {ep_code}" if series else f"{ep_code} — {episode.title}"
+        )
+        if resume:
+            st = viewer_state.get_state(session, viewer, "episode", episode_id)
+            start_seconds = st.position_seconds or 0
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -540,28 +809,62 @@ async def episode_play(
             _error_html("Fichier vidéo introuvable", "episodes", episode_id)
         )
 
-    pid, _, pname = _launch_player(
-        resolved, profile_name=profile, symlink_path=symlink_path
+    ctx = _PlaybackContext(
+        viewer_name=viewer,
+        entity_type="episode",
+        entity_id=episode_id,
+        title=ep_title,
     )
-    return HTMLResponse(_playing_html(pid, "episodes", episode_id, pname))
+    pid, _, pname = _call_launch_player(
+        resolved,
+        profile_name=profile,
+        symlink_path=symlink_path,
+        start_seconds=start_seconds,
+        ctx=ctx,
+    )
+    return _playing_response(pid, "episodes", episode_id, pname)
 
 
 @router.post("/series/{series_id}/play")
-async def series_play(request: Request, series_id: int, profile: Optional[str] = None):
-    """Lance le lecteur pour le premier episode disponible d'une serie."""
+async def series_play(
+    request: Request,
+    series_id: int,
+    profile: Optional[str] = None,
+    resume: int = 1,
+):
+    """Lance l'épisode en cours de reprise, sinon le prochain non vu, sinon S01E01."""
+    viewer = get_current_viewer(request)
+    start_seconds = 0
     with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return Response(status_code=404)
-        # Chercher le premier episode avec fichier (S01E01 en priorite)
-        episode = session.exec(
+
+        exec_result = session.exec(
             select(EpisodeModel)
             .where(
                 EpisodeModel.series_id == series_id,
                 EpisodeModel.file_path.is_not(None),  # type: ignore[union-attr]
             )
             .order_by(EpisodeModel.season_number, EpisodeModel.episode_number)
-        ).first()
+        )
+        episodes = list(exec_result.all())
+        episode: Optional[EpisodeModel] = None
+        if episodes:
+            progress = viewer_state.get_series_progress(
+                session, viewer, series_id, episodes
+            )
+            if resume and progress.resume_episode is not None:
+                episode = progress.resume_episode
+                start_seconds = progress.resume_position_seconds
+            elif progress.next_episode is not None:
+                episode = progress.next_episode
+            else:
+                episode = episodes[0]
+        else:
+            # Repli compatible avec les tests qui mockent uniquement `.first()`
+            episode = exec_result.first()
+
         if not episode:
             return HTMLResponse(
                 _error_html(
@@ -570,6 +873,18 @@ async def series_play(request: Request, series_id: int, profile: Optional[str] =
             )
         file_path = episode.file_path
         symlink_path = episode.symlink_path
+        episode_id = episode.id
+        ep_code = (
+            f"S{episode.season_number:02d}E{episode.episode_number:02d}"
+            if isinstance(getattr(episode, "season_number", None), int)
+            and isinstance(getattr(episode, "episode_number", None), int)
+            else ""
+        )
+        ep_title = (
+            f"{series.title} — {ep_code}".strip(" —")
+            if ep_code
+            else str(getattr(series, "title", "Série"))
+        )
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -577,10 +892,69 @@ async def series_play(request: Request, series_id: int, profile: Optional[str] =
             _error_html("Fichier vidéo introuvable", "series", series_id)
         )
 
-    pid, _, pname = _launch_player(
-        resolved, profile_name=profile, symlink_path=symlink_path
+    ctx = (
+        _PlaybackContext(
+            viewer_name=viewer,
+            entity_type="episode",
+            entity_id=episode_id,
+            title=ep_title,
+        )
+        if isinstance(episode_id, int)
+        else None
     )
-    return HTMLResponse(_playing_html(pid, "series", series_id, pname))
+    pid, _, pname = _call_launch_player(
+        resolved,
+        profile_name=profile,
+        symlink_path=symlink_path,
+        start_seconds=start_seconds,
+        ctx=ctx,
+    )
+    return _playing_response(pid, "series", series_id, pname)
+
+
+@router.post("/playback/position")
+async def save_playback_position_route(
+    request: Request,
+    entity_type: str = Form(...),
+    entity_id: int = Form(...),
+    position_seconds: int = Form(...),
+    duration_seconds: Optional[int] = Form(None),
+):
+    """Enregistre manuellement une position de lecture pour le spectateur actif."""
+    if entity_type not in ("movie", "episode"):
+        return Response(status_code=400)
+    viewer = get_current_viewer(request)
+    with session_scope(get_session) as session:
+        state = viewer_state.save_playback_position(
+            session,
+            viewer,
+            entity_type,
+            entity_id,
+            position_seconds=position_seconds,
+            duration_seconds=duration_seconds,
+        )
+        pos = state.position_seconds
+    label = (
+        f"Position enregistrée ({viewer_state.format_timestamp(pos)})"
+        if pos >= viewer_state.MIN_RESUME_SECONDS
+        else "Marqué comme terminé"
+    )
+    return HTMLResponse(f'<span class="resume-saved-msg">{html.escape(label)}</span>')
+
+
+@router.post("/playback/clear")
+async def clear_playback_position_route(
+    request: Request,
+    entity_type: str = Form(...),
+    entity_id: int = Form(...),
+):
+    """Efface la position de reprise pour le spectateur actif."""
+    if entity_type not in ("movie", "episode"):
+        return Response(status_code=400)
+    viewer = get_current_viewer(request)
+    with session_scope(get_session) as session:
+        viewer_state.clear_playback_position(session, viewer, entity_type, entity_id)
+    return HTMLResponse("")
 
 
 def _entity_video_file(entity_type: str, entity_id: int) -> Path | None:

@@ -77,10 +77,39 @@
                 <div id="watched-zone">
                     {% include "library/_watched_btn_series.html" with context %}
                 </div>
+                <div id="watchlist-zone">
+                    {% with entity_path="series", entity_id=series.id, in_watchlist=in_watchlist %}
+                    {% include "library/_watchlist_btn.html" %}
+                    {% endwith %}
+                </div>
                 <div id="rating-zone">
                     {% include "library/_star_rating_series.html" with context %}
                 </div>
             </div>
+
+            {% if series_progress and series_progress.total_count > 0 %}
+            <div class="series-progress-banner">
+                <div class="series-progress-meta">
+                    <span class="series-progress-text">{{ series_progress.watched_count }} / {{ series_progress.total_count }} épisodes vus ({{ series_progress.percent }} %)</span>
+                    {% if series_progress.resume_episode %}
+                    <button type="button" class="resume-btn resume-btn-primary"
+                            hx-post="/library/episodes/{{ series_progress.resume_episode.id }}/play?resume=1"
+                            hx-swap="outerHTML">
+                        Reprendre S{{ '%02d'|format(series_progress.resume_episode.season_number) }}E{{ '%02d'|format(series_progress.resume_episode.episode_number) }} à {{ format_timestamp(series_progress.resume_position_seconds) }}
+                    </button>
+                    {% elif series_progress.next_episode %}
+                    <button type="button" class="resume-btn resume-btn-primary"
+                            hx-post="/library/episodes/{{ series_progress.next_episode.id }}/play?resume=0"
+                            hx-swap="outerHTML">
+                        Prochain épisode : S{{ '%02d'|format(series_progress.next_episode.season_number) }}E{{ '%02d'|format(series_progress.next_episode.episode_number) }}
+                    </button>
+                    {% endif %}
+                </div>
+                <div class="series-progress-track">
+                    <div class="series-progress-fill" style="width: {{ series_progress.percent }}%"></div>
+                </div>
+            </div>
+            {% endif %}
 
             <h1 class="lib-detail-title">{{ series.title }}</h1>
             {% if series.original_title and series.original_title != series.title %}
@@ -198,14 +227,28 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                 <span class="lib-season-title">Saison {{ season_num }}</span>
                 <span class="lib-season-count">{{ episodes|length }} épisode{{ 's' if episodes|length != 1 else '' }}</span>
+                <button type="button"
+                        class="lib-season-watched-btn{% if season_all_watched.get(season_num) %} season-watched-active{% endif %}"
+                        hx-post="/library/series/{{ series.id }}/seasons/{{ season_num }}/toggle-watched"
+                        hx-swap="innerHTML"
+                        onclick="event.preventDefault(); event.stopPropagation();"
+                        title="Basculer le statut Vu de toute la saison">
+                    {{ 'Saison vue' if season_all_watched.get(season_num) else 'Tout marquer vu' }}
+                </button>
             </summary>
             <div class="lib-episode-list">
                 {% for ep in episodes %}
-                <div class="lib-episode-row{% if ep.file_path %} lib-episode-playable{% endif %}" tabindex="0"
+                {% set ep_state = series_progress.episode_states.get(ep.id) if series_progress else none %}
+                {% set ep_watched = ep_state.watched if ep_state else false %}
+                {% set ep_pos = ep_state.position_seconds if ep_state else 0 %}
+                <div class="lib-episode-row{% if ep.file_path %} lib-episode-playable{% endif %}{% if ep_watched %} lib-episode-watched{% endif %}" tabindex="0"
                     {% if ep.file_path %}
                     data-play-url="/library/episodes/{{ ep.id }}/play"
                     onclick="episodeRowClick(event, this)"
                     {% endif %}>
+                    {% with episode_id=ep.id, ep_watched=ep_watched %}
+                    {% include "library/_episode_watched_btn.html" %}
+                    {% endwith %}
                     <span class="lib-episode-num">E{{ '%02d'|format(ep.episode_number) }}</span>
                     {% if ep.overview %}
                     {# Titre cliquable : déplie le résumé (le reste de la ligne lance la lecture) #}
@@ -217,6 +260,9 @@
                     </button>
                     {% else %}
                     <span class="lib-episode-title">{{ ep.title or 'Épisode ' ~ ep.episode_number }}</span>
+                    {% endif %}
+                    {% if ep_pos >= 30 %}
+                    <span class="ep-resume-badge" title="Reprendre à {{ format_timestamp(ep_pos) }}">{{ format_timestamp(ep_pos) }}</span>
                     {% endif %}
                     {% if ep.file_path %}
                     {% with play_entity_type="episodes", play_entity_id=ep.id, play_btn_class="lib-episode-play-btn", play_show_label=false %}
@@ -299,8 +345,8 @@ function toggleEpisodeOverview(e, btn) {
 }
 
 function episodeRowClick(e, row) {
-    /* Ignorer si clic sur le bouton fichier ou le chemin du fichier */
-    if (e.target.closest('.lib-episode-file-btn, .lib-episode-file-path')) return;
+    /* Ignorer si clic sur la pastille Vu, le bouton fichier ou le chemin du fichier */
+    if (e.target.closest('.ep-watched-btn, .lib-episode-file-btn, .lib-episode-file-path')) return;
     /* Ignorer le titre dépliable et le résumé (lecture du texte) */
     if (e.target.closest('.lib-episode-title-toggle, .lib-episode-overview')) return;
     /* Ignorer si clic directement sur le bouton play (il a son propre handler) */

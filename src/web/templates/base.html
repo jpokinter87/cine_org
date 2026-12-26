@@ -61,6 +61,19 @@
             <a href="/" class="nav-brand">Ciné<span class="brand-accent">Org</span></a>
             <span class="nav-version" title="Version installée">v{{ app_version_number }}</span>
         </div>
+        {% set _spectators = get_viewer_profiles() %}
+        {% set _active_spectator = get_current_viewer(request) %}
+        {% if _spectators | length > 1 %}
+        <div class="viewer-select-wrap spectator-select-wrap">
+            <label for="spectator-select" class="viewer-select-label">Profil</label>
+            <select id="spectator-select" name="viewer" class="viewer-select"
+                    hx-post="/viewer/select" hx-trigger="change" hx-swap="none">
+                {% for sp in _spectators %}
+                <option value="{{ sp }}" {% if sp == _active_spectator %}selected{% endif %}>{{ sp }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
         {# Tous les profils, DuneHD comprise : l'identité est mémorisée par
            navigateur, un téléphone peut ainsi viser la DuneHD en un geste. #}
         {% set _viewers = get_player_profiles().get('profiles', []) %}
@@ -108,6 +121,7 @@
         <div id="share-banner" hx-get="/share/status" hx-trigger="load" hx-swap="outerHTML"></div>
         {% block content %}{% endblock %}
     </main>
+    <div id="dunehd-remote-bar" hx-get="/remote/dunehd/bar" hx-trigger="load, dunehdStarted from:body" hx-swap="innerHTML"></div>
     <footer class="main-footer">
         <span class="footer-text">{{ app_version }}</span>
     </footer>

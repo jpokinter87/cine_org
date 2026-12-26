@@ -97,3 +97,14 @@ def require_master(request: Request) -> None:
 
 # Pour masquer, hors de la machine maître, les boutons qui seraient refusés
 templates.env.globals["is_master_request"] = is_master_request
+
+# Profils spectateurs légers et formatage des timestamps de reprise
+from ..services.viewer_state import format_timestamp as _format_timestamp  # noqa: E402
+from .viewer import (  # noqa: E402
+    get_current_viewer as _get_current_viewer,
+    get_viewer_profiles as _get_viewer_profiles,
+)
+
+templates.env.globals["get_viewer_profiles"] = _get_viewer_profiles
+templates.env.globals["get_current_viewer"] = _get_current_viewer
+templates.env.globals["format_timestamp"] = _format_timestamp
