@@ -11038,3 +11038,119 @@ details[open] > .maint-issue-toggle::before {
     border-color: var(--accent);
     color: var(--text-primary);
 }
+
+/* ── Bandes-annonces & suggestions croisées (point 4.4) ──────────────── */
+.trailer-trigger-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.trailer-trigger-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.trailer-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    background: color-mix(in srgb, var(--bg-deep) 82%, transparent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem;
+}
+
+.trailer-dialog {
+    width: min(92vw, 880px);
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    box-shadow: 0 20px 60px color-mix(in srgb, var(--bg-deep) 85%, transparent);
+}
+
+.trailer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.trailer-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trailer-frame-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: var(--bg-deep);
+}
+
+.trailer-frame-wrap iframe {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+.trailer-footer {
+    padding: 0.65rem 1.1rem;
+    display: flex;
+    justify-content: flex-end;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.trailer-ext-link {
+    font-size: 0.8rem;
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.trailer-ext-link:hover {
+    text-decoration: underline;
+}
+
+.trailer-empty {
+    padding: 2rem 1.5rem;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.lib-similar-section {
+    margin-top: 2rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.lib-similar-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+    gap: 1rem;
+    margin-top: 0.85rem;
+}
+
+.lib-similar-reason {
+    color: var(--accent);
+    font-size: 0.72rem;
+}

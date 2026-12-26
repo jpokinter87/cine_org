@@ -1,0 +1,28 @@
+<div class="trailer-overlay" id="trailer-overlay" onclick="if (event.target === this) this.remove()">
+    <div class="trailer-dialog" role="dialog" aria-modal="true" aria-label="Bande-annonce {{ title }}">
+        <div class="trailer-header">
+            <h2 class="trailer-title">{{ title }}{% if trailer %} — {{ trailer.name }}{% endif %}</h2>
+            <button type="button" class="reassociate-close" aria-label="Fermer"
+                    onclick="document.getElementById('trailer-overlay').remove()">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+        </div>
+        {% if trailer %}
+        <div class="trailer-frame-wrap">
+            <iframe src="https://www.youtube-nocookie.com/embed/{{ trailer.key }}?autoplay=1&rel=0"
+                    title="{{ trailer.name }}"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowfullscreen></iframe>
+        </div>
+        <div class="trailer-footer">
+            <a href="https://www.youtube.com/watch?v={{ trailer.key }}" target="_blank" rel="noopener" class="trailer-ext-link">
+                Ouvrir sur YouTube ↗
+            </a>
+        </div>
+        {% else %}
+        <div class="trailer-empty">
+            <p>Aucune bande-annonce disponible pour ce titre{% if not tmdb_available %} (clé API TMDB non configurée){% endif %}.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>

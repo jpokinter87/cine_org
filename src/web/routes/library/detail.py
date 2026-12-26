@@ -18,6 +18,7 @@ from ....infrastructure.persistence.models import (
     VideoFileModel,
 )
 from ....services import viewer_state
+from ....services.recommendations import get_similar_movies, get_similar_series
 from ....services.completeness.missing_export import (
     build_missing_entries,
     format_entries,
@@ -83,6 +84,8 @@ async def movie_detail(request: Request, movie_id: int):
             .order_by(MovieVersionModel.id)
         ).all()
 
+        similar_items = get_similar_movies(session, movie, limit=6)
+
     # Si pas de file_path en DB, chercher dans video/Films/ par titre
     file_info = None
     if not movie.file_path and not video_file:
@@ -140,6 +143,7 @@ async def movie_detail(request: Request, movie_id: int):
             "storage_folder": storage_folder,
             "is_phantom": is_phantom,
             "share_is_active": share_is_active,
+            "similar_items": similar_items,
         },
     )
 
@@ -336,6 +340,7 @@ async def series_detail(request: Request, series_id: int):
         completeness_detail = _parse_completeness_detail(series)
         quality_targets = _quality_targets(episodes, completeness_detail)
         missing_export_text = _missing_export_text(session, series_id)
+        similar_items = get_similar_series(session, series, limit=6)
 
     # Partage Jellyfin : cette série est-elle le partage actif ?
     share_is_active = False
@@ -378,6 +383,7 @@ async def series_detail(request: Request, series_id: int):
             "first_episode": episodes[0] if episodes else None,
             "is_phantom": is_phantom,
             "share_is_active": share_is_active,
+            "similar_items": similar_items,
         },
     )
 
@@ -506,4 +512,50 @@ async def rate_series(request: Request, series_id: int, rating: int = Form(...))
         request,
         "library/_star_rating_series.html",
         {"series_id": series_id, "personal_rating": current_rating},
+    )
+
+
+async def _render_trailer_modal(
+    request: Request, *, title: str, tmdb_id: int | None, media_type: str
+):
+    trailer = None
+    tmdb_client = None
+    if hasattr(request.app.state, "container"):
+        tmdb_client = request.app.state.container.tmdb_client()
+    if tmdb_client is not None and tmdb_id:
+        trailer = await tmdb_client.get_trailer(str(tmdb_id), media_type=media_type)
+    return templates.TemplateResponse(
+        request,
+        "library/_trailer_modal.html",
+        {
+            "title": title,
+            "trailer": trailer,
+            "tmdb_available": tmdb_client is not None,
+        },
+    )
+
+
+@router.get("/movies/{movie_id}/trailer")
+async def movie_trailer(request: Request, movie_id: int):
+    """Charge à la demande la bande-annonce YouTube d'un film via TMDB."""
+    with session_scope(get_session) as session:
+        movie = session.get(MovieModel, movie_id)
+        if not movie:
+            return HTMLResponse("Film non trouvé", status_code=404)
+        title, tmdb_id = movie.title, movie.tmdb_id
+    return await _render_trailer_modal(
+        request, title=title, tmdb_id=tmdb_id, media_type="movie"
+    )
+
+
+@router.get("/series/{series_id}/trailer")
+async def series_trailer(request: Request, series_id: int):
+    """Charge à la demande la bande-annonce YouTube d'une série via TMDB."""
+    with session_scope(get_session) as session:
+        series = session.get(SeriesModel, series_id)
+        if not series:
+            return HTMLResponse("Série non trouvée", status_code=404)
+        title, tmdb_id = series.title, series.tmdb_id
+    return await _render_trailer_modal(
+        request, title=title, tmdb_id=tmdb_id, media_type="tv"
     )

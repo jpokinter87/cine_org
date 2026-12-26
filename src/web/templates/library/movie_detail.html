@@ -87,6 +87,16 @@
                 <div id="rating-zone">
                     {% include "library/_star_rating.html" with context %}
                 </div>
+                {% if movie.tmdb_id %}
+                <button type="button" class="trailer-trigger-btn"
+                        hx-get="/library/movies/{{ movie.id }}/trailer"
+                        hx-target="#trailer-container"
+                        hx-swap="innerHTML"
+                        title="Regarder la bande-annonce">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    Bande-annonce
+                </button>
+                {% endif %}
             </div>
 
             {% if resume_seconds and resume_seconds >= 30 and (movie.file_path or video_file or file_info) %}
@@ -311,7 +321,11 @@
             {% endif %}
         </div>
     </div>
+
+    {% include "library/_similar_items.html" %}
 </div>
+
+<div id="trailer-container"></div>
 
 <!-- Container pour l'overlay de re-association -->
 <div id="reassociate-container"></div>
