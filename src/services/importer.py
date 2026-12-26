@@ -8,12 +8,17 @@ avec detection des doublons par hash et creation des entrees PendingValidation.
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Callable, Generator, Optional
+from typing import TYPE_CHECKING, Callable, Generator, Optional
 
 from src.core.entities.video import PendingValidation, VideoFile
 from src.core.ports.file_system import IFileSystem
 from src.core.ports.parser import IFilenameParser, IMediaInfoExtractor
 from src.core.ports.repositories import IVideoFileRepository
+
+if TYPE_CHECKING:
+    from src.infrastructure.persistence.repositories.pending_validation_repository import (
+        SQLModelPendingValidationRepository,
+    )
 
 
 class ImportDecision(Enum):
@@ -220,9 +225,6 @@ class ImporterService:
 
         # Extraire les metadonnees techniques
         media_info = self._media_info_extractor.extract(file_path)
-
-        # Detecter le type (Films ou Series)
-        import_type = self._detect_import_type(file_path)
 
         # Creer le VideoFile
         video_file = VideoFile(

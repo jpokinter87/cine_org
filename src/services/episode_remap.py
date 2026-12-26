@@ -9,7 +9,9 @@ fichier ne fait foi qu'en l'absence de ligne pour son chemin.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta
+from datetime import timedelta
+
+from src.utils.helpers import utcnow
 from pathlib import Path
 from typing import Optional
 
@@ -196,7 +198,7 @@ def _settle_merged_file(session: Session, source, destination: Path) -> None:
 
     from src.config import Settings
 
-    now = datetime.utcnow()
+    now = utcnow()
     expires = now + timedelta(days=Settings().hardlink_retention_days)
     for part in parts:
         part.storage_path = str(destination)

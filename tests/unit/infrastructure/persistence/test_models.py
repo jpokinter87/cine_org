@@ -4,8 +4,6 @@ Tests pour les modeles SQLModel de persistance.
 Verifie les nouveaux champs de notes (vote_average, vote_count) dans MovieModel et SeriesModel.
 """
 
-import pytest
-
 from src.infrastructure.persistence.models import MovieModel, SeriesModel
 
 

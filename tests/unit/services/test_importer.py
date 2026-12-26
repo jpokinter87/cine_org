@@ -312,7 +312,7 @@ class TestScanLibrary:
     ):
         """scan_library retourne un generateur qui yield les resultats."""
         # Creer une structure de fichiers temporaire
-        with patch.object(Path, 'rglob') as mock_rglob:
+        with patch.object(Path, "rglob") as mock_rglob:
             # Simuler 3 fichiers video
             file1 = MagicMock()
             file1.is_dir.return_value = False
@@ -361,19 +361,18 @@ class TestScanLibrary:
 
     def test_scan_library_is_generator(self, importer_service):
         """scan_library est un generateur (lazy evaluation)."""
-        with patch.object(Path, 'rglob') as mock_rglob:
+        with patch.object(Path, "rglob") as mock_rglob:
             mock_rglob.return_value = []
 
             result = importer_service.scan_library(Path("/storage"))
 
             # C'est un generateur, pas une liste
-            from typing import Generator
-            assert hasattr(result, '__iter__')
-            assert hasattr(result, '__next__')
+            assert hasattr(result, "__iter__")
+            assert hasattr(result, "__next__")
 
     def test_scan_library_ignores_symlinks(self, importer_service):
         """scan_library ignore les symlinks."""
-        with patch.object(Path, 'rglob') as mock_rglob:
+        with patch.object(Path, "rglob") as mock_rglob:
             symlink = MagicMock()
             symlink.is_dir.return_value = False
             symlink.is_symlink.return_value = True
@@ -386,7 +385,7 @@ class TestScanLibrary:
 
     def test_scan_library_ignores_sample_files(self, importer_service):
         """scan_library ignore les fichiers sample."""
-        with patch.object(Path, 'rglob') as mock_rglob:
+        with patch.object(Path, "rglob") as mock_rglob:
             sample_file = MagicMock()
             sample_file.is_dir.return_value = False
             sample_file.is_symlink.return_value = False

@@ -1,9 +1,7 @@
 """Tests pour la detection et correction des doublons symlinks cross-genre."""
 
-import os
 from pathlib import Path
 
-import pytest
 
 from src.services.cleanup.analyzers import scan_cross_genre_duplicates
 from src.services.cleanup.dataclasses import CrossGenreDuplicate

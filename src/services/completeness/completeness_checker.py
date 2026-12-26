@@ -9,7 +9,9 @@ diffusés (date de diffusion <= aujourd'hui), en excluant la saison 0, les
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date
+
+from src.utils.helpers import utcnow
 
 from sqlmodel import Session, select
 
@@ -191,7 +193,7 @@ async def check_series_model(
     Returns:
         Le verdict : "complete", "incomplete" ou "unverifiable".
     """
-    now = datetime.utcnow()
+    now = utcnow()
 
     if not series.tvdb_id:
         series.completeness_status = None

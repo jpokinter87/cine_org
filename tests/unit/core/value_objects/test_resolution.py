@@ -4,8 +4,6 @@ Tests unitaires pour Resolution.
 Tests TDD pour le calcul du label de résolution.
 """
 
-import pytest
-
 from src.core.value_objects.media_info import Resolution
 
 

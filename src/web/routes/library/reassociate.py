@@ -6,7 +6,9 @@ import asyncio
 import html
 import json
 import re
-from datetime import date, datetime
+from datetime import date
+
+from src.utils.helpers import utcnow
 from pathlib import Path
 
 from fastapi import APIRouter, Form, Query, Request
@@ -307,7 +309,7 @@ async def _refresh_series_completeness(
             e,
         )
         series.completeness_status = None
-        series.completeness_checked_at = datetime.utcnow()
+        series.completeness_checked_at = utcnow()
         series.completeness_missing_json = None
         session.add(series)
         session.commit()
@@ -555,7 +557,7 @@ async def movie_reassociate_apply(
             details.collection_id if details.collection_id is not None else 0
         )
         movie.collection_name = details.collection_name
-        movie.updated_at = datetime.utcnow()
+        movie.updated_at = utcnow()
 
         # Tenter de relier le fichier physique via le symlink video/
         if not movie.file_path:
@@ -923,7 +925,7 @@ async def series_reassociate_apply(
             series.cast_json = json.dumps(list(details.cast)) if details.cast else None
         series.vote_average = details.vote_average
         series.vote_count = details.vote_count
-        series.updated_at = datetime.utcnow()
+        series.updated_at = utcnow()
 
         # Marquer comme confirmé (exclure des futurs scans qualité)
         existing = session.exec(

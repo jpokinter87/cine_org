@@ -12,9 +12,7 @@ import pytest
 from src.core.entities.media import Series
 from src.core.ports.api_clients import MediaDetails
 from src.services.series_enricher import (
-    EnrichmentResult,
     SeriesEnricherService,
-    pick_best_tv_match,
 )
 
 

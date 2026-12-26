@@ -10,9 +10,8 @@ Tests couvrant:
 - Resume par volume (get_summary)
 """
 
-import os
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 import pytest
 
@@ -426,9 +425,7 @@ class TestScanExternalSymlinks:
         assert result[0].status == ConsolidationStatus.INACCESSIBLE
         assert result[0].error_message == "Permission refusee"
 
-    def test_os_error_retourne_inaccessible(
-        self, service, storage_dir, external_dir
-    ):
+    def test_os_error_retourne_inaccessible(self, service, storage_dir, external_dir):
         """Un OSError generique sur la cible retourne inaccessible avec message."""
         target = external_dir / "film.mkv"
         target.write_bytes(b"\x00" * 100)
@@ -436,9 +433,7 @@ class TestScanExternalSymlinks:
         link = storage_dir / "film.mkv"
         link.symlink_to(target)
 
-        with patch.object(
-            Path, "exists", side_effect=OSError("erreur disque")
-        ):
+        with patch.object(Path, "exists", side_effect=OSError("erreur disque")):
             result = list(service.scan_external_symlinks())
 
         assert len(result) == 1
@@ -457,9 +452,7 @@ class TestScanExternalSymlinks:
         assert len(result) == 1
         assert result[0].status == ConsolidationStatus.ACCESSIBLE
 
-    def test_resolve_os_error_utilise_readlink(
-        self, service, storage_dir, tmp_path
-    ):
+    def test_resolve_os_error_utilise_readlink(self, service, storage_dir, tmp_path):
         """Si resolve() leve OSError, readlink() est utilise comme fallback."""
         # Creer un symlink vers un chemin externe
         fake_target = tmp_path / "elsewhere" / "film.mkv"
@@ -554,9 +547,7 @@ class TestConsolidate:
         assert result.status == ConsolidationStatus.SKIPPED
         assert result.error_message == "Cible non accessible"
 
-    def test_dry_run_ne_modifie_rien(
-        self, service_dry_run, storage_dir, external_dir
-    ):
+    def test_dry_run_ne_modifie_rien(self, service_dry_run, storage_dir, external_dir):
         """En mode dry-run, aucune modification n'est effectuee."""
         # Preparer le fichier
         content = b"video_data"
@@ -610,9 +601,7 @@ class TestConsolidate:
         # Le symlink original doit toujours etre la
         assert link.is_symlink()
 
-    def test_permission_error_retourne_erreur(
-        self, service, storage_dir, external_dir
-    ):
+    def test_permission_error_retourne_erreur(self, service, storage_dir, external_dir):
         """Un PermissionError pendant la copie retourne ERROR."""
         content = b"video"
         target = external_dir / "film.mkv"

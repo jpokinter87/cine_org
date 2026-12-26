@@ -6,7 +6,6 @@ from unittest.mock import MagicMock, patch
 from src.core.entities.video import VideoFile
 from src.services.cleanup import (
     BrokenSymlinkInfo,
-    CleanupResult,
     MisplacedSymlink,
     SubdivisionPlan,
     _find_sibling_for_key,
@@ -149,7 +148,9 @@ class TestCleanupEdgeCases:
     # ------------------------------------------------------------------
 
     def test_analyze_misplaced_returns_list(
-        self, cleanup_service, temp_dirs,
+        self,
+        cleanup_service,
+        temp_dirs,
     ):
         """analyze() gere le cas ou _scan_misplaced_symlinks retourne une liste."""
         video_dir = temp_dirs["video"]
@@ -187,7 +188,10 @@ class TestCleanupEdgeCases:
     # ------------------------------------------------------------------
 
     def test_scan_misplaced_skips_broken_symlinks(
-        self, cleanup_service, mock_video_file_repo, temp_dirs,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        temp_dirs,
     ):
         """Les symlinks casses sont ignores lors du scan des mal-places."""
         video_dir = temp_dirs["video"]
@@ -209,8 +213,12 @@ class TestCleanupEdgeCases:
     # ------------------------------------------------------------------
 
     def test_find_expected_dir_episode(
-        self, cleanup_service, mock_movie_repo, mock_episode_repo,
-        mock_series_repo, mock_organizer_service,
+        self,
+        cleanup_service,
+        mock_movie_repo,
+        mock_episode_repo,
+        mock_series_repo,
+        mock_organizer_service,
     ):
         """_find_expected_dir trouve un episode et retourne le bon repertoire."""
         video_dir = Path("/video")
@@ -233,7 +241,9 @@ class TestCleanupEdgeCases:
             title="Pilot",
             file_path="/storage/series/episode.mkv",
         )
-        mock_episode_repo._session.exec.return_value.first.return_value = mock_episode_model
+        mock_episode_repo._session.exec.return_value.first.return_value = (
+            mock_episode_model
+        )
 
         # Mock: serie trouvee
         mock_series_model = MagicMock(
@@ -244,7 +254,9 @@ class TestCleanupEdgeCases:
             year=2008,
             genres_json='["Drame", "Thriller"]',
         )
-        mock_series_repo._session.exec.return_value.first.return_value = mock_series_model
+        mock_series_repo._session.exec.return_value.first.return_value = (
+            mock_series_model
+        )
 
         # Mock: destination attendue
         expected_dir = Path("/video/Series/B/Breaking Bad (2008)/Saison 02")
@@ -256,7 +268,10 @@ class TestCleanupEdgeCases:
         mock_organizer_service.get_series_video_destination.assert_called_once()
 
     def test_find_expected_dir_episode_no_series(
-        self, cleanup_service, mock_movie_repo, mock_episode_repo,
+        self,
+        cleanup_service,
+        mock_movie_repo,
+        mock_episode_repo,
         mock_series_repo,
     ):
         """_find_expected_dir retourne None si l'episode n'a pas de serie associee."""
@@ -273,10 +288,16 @@ class TestCleanupEdgeCases:
 
         # Mock: episode trouve mais pas de serie
         mock_episode_model = MagicMock(
-            id=1, series_id=42, season_number=1, episode_number=1,
-            title="Pilot", file_path="/storage/series/episode.mkv",
+            id=1,
+            series_id=42,
+            season_number=1,
+            episode_number=1,
+            title="Pilot",
+            file_path="/storage/series/episode.mkv",
         )
-        mock_episode_repo._session.exec.return_value.first.return_value = mock_episode_model
+        mock_episode_repo._session.exec.return_value.first.return_value = (
+            mock_episode_model
+        )
 
         # Mock: serie introuvable
         mock_series_repo._session.exec.return_value.first.return_value = None
@@ -286,8 +307,12 @@ class TestCleanupEdgeCases:
         assert result is None
 
     def test_find_expected_dir_episode_series_no_genres(
-        self, cleanup_service, mock_movie_repo, mock_episode_repo,
-        mock_series_repo, mock_organizer_service,
+        self,
+        cleanup_service,
+        mock_movie_repo,
+        mock_episode_repo,
+        mock_series_repo,
+        mock_organizer_service,
     ):
         """_find_expected_dir gere une serie sans genres_json (None)."""
         video_dir = Path("/video")
@@ -303,17 +328,29 @@ class TestCleanupEdgeCases:
 
         # Mock: episode trouve
         mock_episode_model = MagicMock(
-            id=1, series_id=42, season_number=1, episode_number=1,
-            title="Pilot", file_path="/storage/series/episode.mkv",
+            id=1,
+            series_id=42,
+            season_number=1,
+            episode_number=1,
+            title="Pilot",
+            file_path="/storage/series/episode.mkv",
         )
-        mock_episode_repo._session.exec.return_value.first.return_value = mock_episode_model
+        mock_episode_repo._session.exec.return_value.first.return_value = (
+            mock_episode_model
+        )
 
         # Mock: serie avec genres_json=None
         mock_series_model = MagicMock(
-            id=42, tvdb_id=12345, title="Test Show",
-            original_title=None, year=2020, genres_json=None,
+            id=42,
+            tvdb_id=12345,
+            title="Test Show",
+            original_title=None,
+            year=2020,
+            genres_json=None,
         )
-        mock_series_repo._session.exec.return_value.first.return_value = mock_series_model
+        mock_series_repo._session.exec.return_value.first.return_value = (
+            mock_series_model
+        )
 
         expected_dir = Path("/video/Series/T/Test Show (2020)/Saison 01")
         mock_organizer_service.get_series_video_destination.return_value = expected_dir
@@ -323,7 +360,10 @@ class TestCleanupEdgeCases:
         assert result == expected_dir
 
     def test_find_expected_dir_episode_exception(
-        self, cleanup_service, mock_movie_repo, mock_episode_repo,
+        self,
+        cleanup_service,
+        mock_movie_repo,
+        mock_episode_repo,
     ):
         """_find_expected_dir retourne None si une exception survient lors de la recherche d'episode."""
         video_dir = Path("/video")
@@ -374,7 +414,9 @@ class TestCleanupEdgeCases:
             mock_path.parent = action_dir
             yield mock_path
 
-        with patch.object(cleanup_service, "_iter_managed_paths", side_effect=patched_iter):
+        with patch.object(
+            cleanup_service, "_iter_managed_paths", side_effect=patched_iter
+        ):
             result = cleanup_service._scan_duplicate_symlinks(video_dir)
 
         # Pas de doublon puisque le mock est ignore
@@ -429,7 +471,9 @@ class TestCleanupEdgeCases:
     # ------------------------------------------------------------------
 
     def test_repair_broken_symlinks_failure(
-        self, cleanup_service, mock_repair_service,
+        self,
+        cleanup_service,
+        mock_repair_service,
     ):
         """repair_symlink retourne False -> incremente failed_repairs."""
         mock_repair_service.repair_symlink.return_value = False
@@ -448,7 +492,9 @@ class TestCleanupEdgeCases:
         assert result.failed_repairs == 1
 
     def test_repair_broken_symlinks_exception(
-        self, cleanup_service, mock_repair_service,
+        self,
+        cleanup_service,
+        mock_repair_service,
     ):
         """Exception lors de repair_symlink -> incremente failed_repairs et ajoute erreur."""
         mock_repair_service.repair_symlink.side_effect = OSError("Erreur disque")
@@ -519,7 +565,9 @@ class TestCleanupEdgeCases:
 
         # Le rename echouera car le repertoire cible n'est pas creeable
         # (on mock mkdir pour qu'il passe, mais rename echoue)
-        with patch.object(Path, "rename", side_effect=OSError("Deplacement impossible")):
+        with patch.object(
+            Path, "rename", side_effect=OSError("Deplacement impossible")
+        ):
             result = cleanup_service.fix_misplaced_symlinks(misplaced)
 
         assert result.moved_symlinks == 0
@@ -531,7 +579,10 @@ class TestCleanupEdgeCases:
     # ------------------------------------------------------------------
 
     def test_subdivide_in_range_move_exception(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """Exception lors du deplacement d'un item in-range -> erreur enregistree."""
         parent = tmp_path / "Films" / "Action"
@@ -564,7 +615,10 @@ class TestCleanupEdgeCases:
         assert "Deplacement echoue" in result.errors[0]
 
     def test_subdivide_plan_exception(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """Exception lors de la creation des repertoires -> erreur enregistree."""
         parent = tmp_path / "Films" / "Action"
@@ -592,7 +646,10 @@ class TestCleanupEdgeCases:
         assert "Subdivision echouee" in result.errors[0]
 
     def test_subdivide_out_of_range_move_exception(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """Exception lors du deplacement d'un item hors-plage -> erreur enregistree."""
         parent = tmp_path / "Films" / "Action" / "S-Z"

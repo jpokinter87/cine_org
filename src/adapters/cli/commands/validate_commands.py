@@ -134,7 +134,6 @@ def validate_batch() -> None:
 async def _validate_batch_async(container) -> None:
     """Implementation async du batch de transferts."""
     from src.adapters.cli.batch_builder import build_transfers_batch
-    from rich.prompt import Confirm
 
     config = container.config()
     service = container.validation_service()

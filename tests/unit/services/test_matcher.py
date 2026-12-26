@@ -10,7 +10,6 @@ TDD tests covering:
 - Results sorting and determinism
 """
 
-import pytest
 from src.services.matcher import (
     MatcherService,
     calculate_movie_score,
@@ -90,32 +89,41 @@ class TestTitleSimilarity:
     def test_title_similarity_various_accents(self):
         """Various accented characters should be normalized."""
         # Test é, è, à, ê, etc.
-        assert calculate_movie_score(
-            query_title="Amelie",
-            query_year=2001,
-            query_duration=7200,
-            candidate_title="Amélie",
-            candidate_year=2001,
-            candidate_duration=7200,
-        ) == 100.0
+        assert (
+            calculate_movie_score(
+                query_title="Amelie",
+                query_year=2001,
+                query_duration=7200,
+                candidate_title="Amélie",
+                candidate_year=2001,
+                candidate_duration=7200,
+            )
+            == 100.0
+        )
 
-        assert calculate_movie_score(
-            query_title="Leon",
-            query_year=1994,
-            query_duration=6600,
-            candidate_title="Léon",
-            candidate_year=1994,
-            candidate_duration=6600,
-        ) == 100.0
+        assert (
+            calculate_movie_score(
+                query_title="Leon",
+                query_year=1994,
+                query_duration=6600,
+                candidate_title="Léon",
+                candidate_year=1994,
+                candidate_duration=6600,
+            )
+            == 100.0
+        )
 
-        assert calculate_movie_score(
-            query_title="La Haine",
-            query_year=1995,
-            query_duration=5880,
-            candidate_title="La Haïne",  # Hypothetical with ï
-            candidate_year=1995,
-            candidate_duration=5880,
-        ) == 100.0
+        assert (
+            calculate_movie_score(
+                query_title="La Haine",
+                query_year=1995,
+                query_duration=5880,
+                candidate_title="La Haïne",  # Hypothetical with ï
+                candidate_year=1995,
+                candidate_duration=5880,
+            )
+            == 100.0
+        )
 
 
 class TestYearScoring:
@@ -618,7 +626,7 @@ class TestEdgeCases:
         )
         # Should be clean decimal, not something like 93.75000000001
         assert score == round(score, 2)
-        assert str(score).count('.') <= 1  # No scientific notation
+        assert str(score).count(".") <= 1  # No scientific notation
 
     def test_year_large_difference(self):
         """Very large year difference should bottom out at 0%."""

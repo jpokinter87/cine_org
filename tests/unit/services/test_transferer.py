@@ -12,8 +12,6 @@ from unittest.mock import Mock, patch
 
 from src.services.transferer import (
     TransfererService,
-    TransferResult,
-    ConflictInfo,
     ConflictType,
 )
 
@@ -390,7 +388,7 @@ class TestAtomicMove:
         # Modifier le mtime
         old_time = time.time() - 86400  # Il y a 24h
         os.utime(source, (old_time, old_time))
-        original_mtime = source.stat().st_mtime
+        source.stat().st_mtime
 
         dest = tmp_path / "dest.mkv"
 
@@ -430,7 +428,6 @@ class TestRollback:
         transferer = TransfererService(fs, fs, storage, video)
 
         # Patch pour forcer une erreur apres le move
-        original_create = transferer._create_mirror_symlink
 
         def failing_symlink(path):
             raise PermissionError("Cannot create symlink")

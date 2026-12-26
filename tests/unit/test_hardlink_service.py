@@ -6,7 +6,7 @@ le nettoyage des dossiers vides, et les statistiques.
 """
 
 import os
-from datetime import datetime, timedelta
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -47,7 +47,9 @@ def _create_hardlink_entry(
     expired: bool = False,
 ) -> HardlinkModel:
     """Helper pour créer une entrée HardlinkModel."""
-    now = datetime.utcnow()
+    from src.utils.helpers import utcnow
+
+    now = utcnow()
     if expired:
         expires_at = now - timedelta(days=1)
         created_at = now - timedelta(days=31)

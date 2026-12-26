@@ -13,7 +13,13 @@ from sqlmodel import Session, select
 
 from src.core.entities.video import PendingValidation, ValidationStatus, VideoFile
 from src.core.ports.repositories import IVideoFileRepository
-from src.core.value_objects import MediaInfo, Resolution, VideoCodec, AudioCodec, Language
+from src.core.value_objects import (
+    MediaInfo,
+    Resolution,
+    VideoCodec,
+    AudioCodec,
+    Language,
+)
 from src.infrastructure.persistence.models import PendingValidationModel, VideoFileModel
 
 
@@ -173,7 +179,7 @@ class SQLModelVideoFileRepository(IVideoFileRepository):
 
         if existing:
             # Mise a jour
-            from datetime import datetime
+            from src.utils.helpers import utcnow
 
             if video_file.path is not None:
                 existing.path = str(video_file.path)
@@ -197,7 +203,7 @@ class SQLModelVideoFileRepository(IVideoFileRepository):
                     )
                 if mi.duration_seconds:
                     existing.duration_seconds = mi.duration_seconds
-            existing.updated_at = datetime.utcnow()
+            existing.updated_at = utcnow()
             self._session.add(existing)
             self._session.commit()
             self._session.refresh(existing)

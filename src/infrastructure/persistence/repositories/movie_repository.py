@@ -218,7 +218,7 @@ class SQLModelMovieRepository(IMovieRepository):
 
         if existing:
             # Mise a jour
-            from datetime import datetime
+            from src.utils.helpers import utcnow
 
             if movie.tmdb_id is not None:
                 existing.tmdb_id = movie.tmdb_id
@@ -257,7 +257,7 @@ class SQLModelMovieRepository(IMovieRepository):
                 existing.languages_json = json.dumps(list(movie.languages))
             if movie.file_size_bytes is not None:
                 existing.file_size_bytes = movie.file_size_bytes
-            existing.updated_at = datetime.utcnow()
+            existing.updated_at = utcnow()
             self._session.add(existing)
             self._session.commit() if commit else self._session.flush()
             self._session.refresh(existing)

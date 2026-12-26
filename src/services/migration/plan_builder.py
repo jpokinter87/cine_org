@@ -15,6 +15,8 @@ import csv
 import json
 from dataclasses import asdict
 from datetime import datetime
+
+from src.utils.helpers import utcnow
 from pathlib import Path
 from typing import Any, Optional
 
@@ -92,7 +94,7 @@ class MigrationPlanBuilder:
 
         return MigrationPlan(
             version=_PLAN_VERSION,
-            generated_at=datetime.utcnow(),
+            generated_at=utcnow(),
             source_root=Path(source_root),
             destination_root=Path(destination_root),
             threshold=self._threshold,
@@ -255,15 +257,11 @@ def _item_to_csv_row(item: MigrationItem) -> dict[str, Any]:
         "media_root": item.media_root,
         "relative_category": item.relative_category,
         "size_bytes": item.size_bytes if item.size_bytes is not None else "",
-        "rating_value": (
-            item.rating.value if item.rating.value is not None else ""
-        ),
+        "rating_value": (item.rating.value if item.rating.value is not None else ""),
         "rating_source": item.rating.source or "",
         "title_match": item.rating.title_match or "",
         "movie_id_in_db": (
-            item.rating.movie_id_in_db
-            if item.rating.movie_id_in_db is not None
-            else ""
+            item.rating.movie_id_in_db if item.rating.movie_id_in_db is not None else ""
         ),
         "series_id_in_db": (
             item.rating.series_id_in_db

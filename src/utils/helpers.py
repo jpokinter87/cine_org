@@ -10,11 +10,18 @@ Ce module centralise les fonctions reutilisees a travers le codebase :
 
 import unicodedata
 from collections.abc import Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 from src.core.ports.api_clients import SearchResult
 from src.utils.constants import IGNORED_ARTICLES
+
+
+def utcnow() -> datetime:
+    """Horodatage UTC naïf (remplace datetime.utcnow() déprécié sans casser SQLite)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
 
 # Ecart maximal tolere entre le premier et le dernier episode d'un meme
 # fichier. Au-dela, la « plage » vient presque toujours d'un faux positif de

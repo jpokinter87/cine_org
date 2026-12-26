@@ -1,7 +1,5 @@
 """Tests pour l'algorithme de subdivision et ses helpers."""
 
-from pathlib import Path
-
 from src.services.cleanup import (
     SubdivisionPlan,
     _normalize_sort_key,
@@ -60,19 +58,20 @@ class TestCalculateSubdivisionRanges:
 
         # Trouver le mouvement pour Le Parrain
         parrain_moves = [
-            (src, dst) for src, dst in plan.items_to_move
-            if "Le Parrain" in src.name
+            (src, dst) for src, dst in plan.items_to_move if "Le Parrain" in src.name
         ]
         assert len(parrain_moves) == 1
         # Le Parrain devrait etre dans un repertoire different de Alien/Blade Runner
         alien_moves = [
-            (src, dst) for src, dst in plan.items_to_move
-            if "Alien" in src.name
+            (src, dst) for src, dst in plan.items_to_move if "Alien" in src.name
         ]
         assert parrain_moves[0][1].parent != alien_moves[0][1].parent
 
     def test_subdivide_creates_dirs_and_moves(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """subdivide_oversized_dirs cree les sous-repertoires et deplace."""
         parent = tmp_path / "Films" / "Action"
@@ -108,7 +107,10 @@ class TestCalculateSubdivisionRanges:
         assert (dest_z / "Zeta (2020).mkv").is_symlink()
 
     def test_subdivide_moves_out_of_range_items(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """subdivide_oversized_dirs deplace aussi les items hors plage."""
         grandparent = tmp_path / "Films" / "Action"
@@ -141,7 +143,7 @@ class TestCalculateSubdivisionRanges:
             ),
         ]
 
-        result = cleanup_service.subdivide_oversized_dirs(plans)
+        cleanup_service.subdivide_oversized_dirs(plans)
 
         # L'item in-range est deplace dans la subdivision
         assert (dest_sub / "Super (2020).mkv").is_symlink()
@@ -152,7 +154,10 @@ class TestCalculateSubdivisionRanges:
         assert mock_video_file_repo.update_symlink_path.call_count == 2
 
     def test_subdivide_updates_db(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """subdivide_oversized_dirs met a jour symlink_path en BDD."""
         parent = tmp_path / "Films" / "Action"
@@ -178,11 +183,15 @@ class TestCalculateSubdivisionRanges:
         cleanup_service.subdivide_oversized_dirs(plans)
 
         mock_video_file_repo.update_symlink_path.assert_called_once_with(
-            link, dest / "Film (2020).mkv",
+            link,
+            dest / "Film (2020).mkv",
         )
 
     def test_subdivide_out_of_range_lands_in_new_subdivision(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """Bug 9 : les hors-plage doivent atterrir dans les nouvelles subdivisions.
 
@@ -244,7 +253,7 @@ class TestCalculateSubdivisionRanges:
         # L'ordre des plans ne doit pas importer :
         # E-F est traite avant C, mais El Chapo doit quand meme
         # atterrir dans la subdivision de C
-        result = cleanup_service.subdivide_oversized_dirs([plan_ef, plan_c])
+        cleanup_service.subdivide_oversized_dirs([plan_ef, plan_c])
 
         # El Chapo doit etre dans C/Ca-Ch/, pas dans C/
         assert (dest_ca_ch / "El Chapo (2017)").exists(), (
@@ -255,7 +264,10 @@ class TestCalculateSubdivisionRanges:
         )
 
     def test_subdivide_out_of_range_no_subdivision_stays_in_sibling(
-        self, cleanup_service, mock_video_file_repo, tmp_path,
+        self,
+        cleanup_service,
+        mock_video_file_repo,
+        tmp_path,
     ):
         """Si le sibling n'a pas ete subdivise, le hors-plage reste a sa racine."""
         grandparent = tmp_path / "Films" / "Action"
@@ -286,7 +298,7 @@ class TestCalculateSubdivisionRanges:
             ),
         ]
 
-        result = cleanup_service.subdivide_oversized_dirs(plans)
+        cleanup_service.subdivide_oversized_dirs(plans)
 
         # Sibling G-L non subdivise -> Jadotville a la racine
         assert (sibling / "Jadotville (2016).mkv").is_symlink()
@@ -372,10 +384,7 @@ class TestSubdivisionAlgorithmBugs:
         counts = []
         for start, end in plan.ranges:
             label = f"{start}-{end}"
-            count = sum(
-                1 for _, dst in plan.items_to_move
-                if dst.parent.name == label
-            )
+            count = sum(1 for _, dst in plan.items_to_move if dst.parent.name == label)
             counts.append(count)
         # Chaque groupe devrait etre ~29-30, pas 50+9
         assert all(c <= 50 for c in counts)
@@ -391,7 +400,7 @@ class TestSubdivisionAlgorithmBugs:
         for i, letter in enumerate("STUVWXYZ"):
             for j in range(7):
                 suffix = chr(ord("a") + j)
-                name = f"{letter}{suffix}_Film_{i*7+j:03d} (2020).mkv"
+                name = f"{letter}{suffix}_Film_{i * 7 + j:03d} (2020).mkv"
                 names.append(name)
         for name in names[:55]:
             (parent / name).symlink_to(f"/storage/{name}")
@@ -431,7 +440,8 @@ class TestSubdivisionAlgorithmBugs:
 
         # La destination doit etre dans le repertoire frere G-L
         jadotville_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
+            (src, dst)
+            for src, dst in plan.out_of_range_items
             if src.name == "Jadotville (2016).mkv"
         ]
         assert len(jadotville_move) == 1
@@ -466,7 +476,8 @@ class TestSubdivisionAlgorithmBugs:
         assert "El Chapo (2017).mkv" in out_sources
         # Destination dans C-D
         chapo_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
+            (src, dst)
+            for src, dst in plan.out_of_range_items
             if src.name == "El Chapo (2017).mkv"
         ]
         assert chapo_move[0][1].parent == sibling_cd
@@ -495,12 +506,15 @@ class TestSubdivisionAlgorithmBugs:
         assert "Das Boot (1981).mkv" in out_sources
         # Destination dans A-C
         boot_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
+            (src, dst)
+            for src, dst in plan.out_of_range_items
             if src.name == "Das Boot (1981).mkv"
         ]
         assert boot_move[0][1].parent == sibling_b
 
-    def test_out_of_range_no_sibling_stays_in_grandparent(self, cleanup_service, tmp_path):
+    def test_out_of_range_no_sibling_stays_in_grandparent(
+        self, cleanup_service, tmp_path
+    ):
         """Si aucun frere ne correspond, l'item va dans le grand-parent."""
         grandparent = tmp_path / "Films" / "Action"
         parent = grandparent / "S-Z"
@@ -518,7 +532,8 @@ class TestSubdivisionAlgorithmBugs:
         plan = cleanup_service._calculate_subdivision_ranges(parent, max_per_subdir=50)
 
         jadotville_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
+            (src, dst)
+            for src, dst in plan.out_of_range_items
             if src.name == "Jadotville (2016).mkv"
         ]
         assert len(jadotville_move) == 1
@@ -545,7 +560,7 @@ class TestSubdivisionAlgorithmBugs:
             start_next = plan.ranges[i + 1][0].upper()
             # La fin d'un groupe doit etre strictement avant le debut du suivant
             assert end_current < start_next, (
-                f"Chevauchement: {plan.ranges[i]} et {plan.ranges[i+1]}"
+                f"Chevauchement: {plan.ranges[i]} et {plan.ranges[i + 1]}"
             )
 
     def test_bug5_accents_sorted_correctly(self, cleanup_service, tmp_path):
@@ -561,12 +576,10 @@ class TestSubdivisionAlgorithmBugs:
 
         # Eternel doit etre trie entre Damien et Fatal
         eternel_moves = [
-            (src, dst) for src, dst in plan.items_to_move
-            if "ternel" in src.name
+            (src, dst) for src, dst in plan.items_to_move if "ternel" in src.name
         ]
         damien_moves = [
-            (src, dst) for src, dst in plan.items_to_move
-            if "Damien" in src.name
+            (src, dst) for src, dst in plan.items_to_move if "Damien" in src.name
         ]
         assert len(eternel_moves) == 1
         assert len(damien_moves) == 1
@@ -662,9 +675,7 @@ class TestSubdivisionAlgorithmBugs:
 
         # Chaque plage doit avoir 2 bornes (format Start-End)
         for start, end in plan.ranges:
-            assert start != end or len(start) >= 2, (
-                f"Borne unique detectee: {start}"
-            )
+            assert start != end or len(start) >= 2, f"Borne unique detectee: {start}"
             # Les destinations doivent utiliser le format "Start-End"
             for _, dst in plan.items_to_move:
                 dir_name = dst.parent.name
@@ -704,15 +715,14 @@ class TestSubdivisionAlgorithmBugs:
             (parent / name).mkdir()
 
         # Items hors plage avec articles
-        (parent / "El Chapo (2017)").mkdir()       # El strip -> CH -> C-D
-        (parent / "El jardinero (2025)").mkdir()    # El strip -> JA -> I-K
+        (parent / "El Chapo (2017)").mkdir()  # El strip -> CH -> C-D
+        (parent / "El jardinero (2025)").mkdir()  # El strip -> JA -> I-K
 
         plan = cleanup_service._calculate_subdivision_ranges(parent, max_per_subdir=50)
 
         # El Chapo doit aller vers C-D, PAS vers #
         chapo_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
-            if "El Chapo" in src.name
+            (src, dst) for src, dst in plan.out_of_range_items if "El Chapo" in src.name
         ]
         assert len(chapo_move) == 1
         assert chapo_move[0][1].parent == sibling_cd, (
@@ -721,7 +731,8 @@ class TestSubdivisionAlgorithmBugs:
 
         # El jardinero doit aller vers I-K, PAS vers #
         jardinero_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
+            (src, dst)
+            for src, dst in plan.out_of_range_items
             if "El jardinero" in src.name
         ]
         assert len(jardinero_move) == 1
@@ -755,16 +766,15 @@ class TestSubdivisionAlgorithmBugs:
             (parent / name).mkdir()
 
         # Cas varies d'articles
-        (parent / "Das Boot (1981)").mkdir()             # Das strip -> BO -> A-B
+        (parent / "Das Boot (1981)").mkdir()  # Das strip -> BO -> A-B
         (parent / "La Servante écarlate (2017)").mkdir()  # La strip -> SE -> S
-        (parent / "Los mil días de allende").mkdir()      # Los strip -> MI -> Me-Mz
+        (parent / "Los mil días de allende").mkdir()  # Los strip -> MI -> Me-Mz
 
         plan = cleanup_service._calculate_subdivision_ranges(parent, max_per_subdir=50)
 
         # Das Boot -> A-B
         boot_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
-            if "Das Boot" in src.name
+            (src, dst) for src, dst in plan.out_of_range_items if "Das Boot" in src.name
         ]
         assert len(boot_move) == 1
         assert boot_move[0][1].parent == sibling_b, (
@@ -773,8 +783,7 @@ class TestSubdivisionAlgorithmBugs:
 
         # La Servante -> S
         servante_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
-            if "Servante" in src.name
+            (src, dst) for src, dst in plan.out_of_range_items if "Servante" in src.name
         ]
         assert len(servante_move) == 1
         assert servante_move[0][1].parent == sibling_s, (
@@ -783,8 +792,7 @@ class TestSubdivisionAlgorithmBugs:
 
         # Los mil dias -> Me-Mz (Los strip -> mil -> MI)
         allende_move = [
-            (src, dst) for src, dst in plan.out_of_range_items
-            if "allende" in src.name
+            (src, dst) for src, dst in plan.out_of_range_items if "allende" in src.name
         ]
         assert len(allende_move) == 1
         assert allende_move[0][1].parent == sibling_mz, (

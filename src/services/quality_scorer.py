@@ -355,10 +355,10 @@ def _calculate_size_efficiency(
     # Taille attendue selon la résolution (en bytes par seconde)
     # Ces valeurs représentent une bonne qualité sans gaspillage
     expected_bps: dict[str, int] = {
-        "4K": 3_000_000,      # ~24 Mbps
-        "1080p": 1_500_000,   # ~12 Mbps
-        "720p": 750_000,      # ~6 Mbps
-        "SD": 375_000,        # ~3 Mbps
+        "4K": 3_000_000,  # ~24 Mbps
+        "1080p": 1_500_000,  # ~12 Mbps
+        "720p": 750_000,  # ~6 Mbps
+        "SD": 375_000,  # ~3 Mbps
     }
 
     if resolution:
@@ -367,7 +367,6 @@ def _calculate_size_efficiency(
     else:
         expected = 750_000  # Valeur par défaut
 
-    expected_size = expected * duration_seconds
     actual_bps = file_size_bytes / duration_seconds
 
     # Ratio de la taille réelle vs attendue

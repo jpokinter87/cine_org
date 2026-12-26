@@ -242,7 +242,7 @@ class TestM1GenreHierarchyStability:
 class TestM1MinorCrossSeedPurge:
     def test_cross_seed_counts_shared_hardlink_once(self, tmp_path: Path, monkeypatch):
         import os
-        from datetime import datetime, timedelta
+        from datetime import timedelta
         from unittest.mock import MagicMock
 
         from sqlmodel import Session, SQLModel, create_engine
@@ -275,7 +275,9 @@ class TestM1MinorCrossSeedPurge:
         link = dl / "Film.mkv"
         os.link(target, link)
 
-        now = datetime.utcnow()
+        from src.utils.helpers import utcnow
+
+        now = utcnow()
         with Session(engine) as session:
             session.add(
                 HardlinkModel(

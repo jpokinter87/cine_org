@@ -7,7 +7,6 @@ de fichiers dans des sous-répertoires de préfixe.
 
 from pathlib import Path
 
-import pytest
 
 from src.services.prefix_grouper import (
     PrefixGroup,
@@ -23,32 +22,35 @@ from src.services.prefix_grouper import (
 # Tests extract_title_from_filename
 # ====================
 
+
 class TestExtractTitleFromFilename:
     """Tests pour l'extraction du titre depuis un nom de fichier."""
 
     def test_standard_movie_filename(self) -> None:
         """Format standard avec année entre parenthèses."""
-        assert extract_title_from_filename(
-            "American Beauty (1999) MULTi HEVC 1080p.mkv"
-        ) == "American Beauty"
+        assert (
+            extract_title_from_filename("American Beauty (1999) MULTi HEVC 1080p.mkv")
+            == "American Beauty"
+        )
 
     def test_filename_without_year(self) -> None:
         """Nom sans année retourne tout sauf l'extension."""
-        assert extract_title_from_filename(
-            "SomeMovie.mkv"
-        ) == "SomeMovie"
+        assert extract_title_from_filename("SomeMovie.mkv") == "SomeMovie"
 
     def test_filename_with_article(self) -> None:
         """Article L' strippé par extract_title."""
-        assert extract_title_from_filename(
-            "L'Amant (1992) FR HEVC 1080p.mkv"
-        ) == "L'Amant"
+        assert (
+            extract_title_from_filename("L'Amant (1992) FR HEVC 1080p.mkv") == "L'Amant"
+        )
 
     def test_filename_with_multiple_parentheses(self) -> None:
         """Prend tout avant la première année entre parenthèses."""
-        assert extract_title_from_filename(
-            "Batman (The Dark Knight) (2008) MULTi HEVC 1080p.mkv"
-        ) == "Batman (The Dark Knight)"
+        assert (
+            extract_title_from_filename(
+                "Batman (The Dark Knight) (2008) MULTi HEVC 1080p.mkv"
+            )
+            == "Batman (The Dark Knight)"
+        )
 
     def test_empty_filename(self) -> None:
         """Nom vide retourne vide."""
@@ -56,14 +58,18 @@ class TestExtractTitleFromFilename:
 
     def test_filename_year_at_start(self) -> None:
         """Année au début (pas entre parenthèses) ne confond pas."""
-        assert extract_title_from_filename(
-            "2001 A Space Odyssey (1968) MULTi HEVC 1080p.mkv"
-        ) == "2001 A Space Odyssey"
+        assert (
+            extract_title_from_filename(
+                "2001 A Space Odyssey (1968) MULTi HEVC 1080p.mkv"
+            )
+            == "2001 A Space Odyssey"
+        )
 
 
 # ====================
 # Tests extract_first_word
 # ====================
+
 
 class TestExtractFirstWord:
     """Tests pour l'extraction du premier mot significatif."""
@@ -105,6 +111,7 @@ class TestExtractFirstWord:
 # Tests PrefixGrouperService.analyze
 # ====================
 
+
 class TestPrefixGrouperAnalyze:
     """Tests pour la détection de groupes de préfixes."""
 
@@ -119,7 +126,9 @@ class TestPrefixGrouperAnalyze:
         parent = tmp_path / "A-Ami"
         parent.mkdir()
         self._create_movie_file(parent, "American Beauty (1999) MULTi HEVC 1080p.mkv")
-        self._create_movie_file(parent, "American History X (1998) MULTi HEVC 1080p.mkv")
+        self._create_movie_file(
+            parent, "American History X (1998) MULTi HEVC 1080p.mkv"
+        )
         self._create_movie_file(parent, "American Son (2019) MULTi x264 1080p.mkv")
         self._create_movie_file(parent, "American Translation (2011) FR HEVC 1080p.mkv")
         # Fichier sans le préfixe
@@ -180,7 +189,9 @@ class TestPrefixGrouperAnalyze:
         """Fusion 'Amant' + 'Amants' + 'Amante' → 'Amant' (plus court)."""
         parent = tmp_path / "A-Ami"
         parent.mkdir()
-        self._create_movie_file(parent, "Amant de Lady Chatterley (1955) FR HEVC 1080p.mkv")
+        self._create_movie_file(
+            parent, "Amant de Lady Chatterley (1955) FR HEVC 1080p.mkv"
+        )
         self._create_movie_file(parent, "Amants du Pont-Neuf (1991) FR HEVC 1080p.mkv")
         self._create_movie_file(parent, "Amante (2020) FR HEVC 1080p.mkv")
 
@@ -219,9 +230,15 @@ class TestPrefixGrouperAnalyze:
         # Répertoire préfixe existant avec fichiers
         american_dir = a_ami / "American"
         american_dir.mkdir(parents=True)
-        self._create_movie_file(american_dir, "American Beauty (1999) MULTi HEVC 1080p.mkv")
-        self._create_movie_file(american_dir, "American History X (1998) MULTi HEVC 1080p.mkv")
-        self._create_movie_file(american_dir, "American Son (2019) MULTi x264 1080p.mkv")
+        self._create_movie_file(
+            american_dir, "American Beauty (1999) MULTi HEVC 1080p.mkv"
+        )
+        self._create_movie_file(
+            american_dir, "American History X (1998) MULTi HEVC 1080p.mkv"
+        )
+        self._create_movie_file(
+            american_dir, "American Son (2019) MULTi x264 1080p.mkv"
+        )
 
         service = PrefixGrouperService()
         groups = service.analyze(tmp_path, min_count=3)
@@ -234,9 +251,15 @@ class TestPrefixGrouperAnalyze:
         # Cas 1 : répertoire-titre simple
         resident = tmp_path / "Pe-R" / "Resident Evil"
         resident.mkdir(parents=True)
-        self._create_movie_file(resident, "Resident Evil  -  Damnation (2012) MULTi x264 1080p.mkv")
-        self._create_movie_file(resident, "Resident Evil  -  Degeneration (2008) MULTi x264 1080p.mkv")
-        self._create_movie_file(resident, "Resident Evil  -  Vendetta (2017) MULTi x264 1080p.mkv")
+        self._create_movie_file(
+            resident, "Resident Evil  -  Damnation (2012) MULTi x264 1080p.mkv"
+        )
+        self._create_movie_file(
+            resident, "Resident Evil  -  Degeneration (2008) MULTi x264 1080p.mkv"
+        )
+        self._create_movie_file(
+            resident, "Resident Evil  -  Vendetta (2017) MULTi x264 1080p.mkv"
+        )
 
         service = PrefixGrouperService()
         groups = service.analyze(tmp_path, min_count=3)
@@ -247,9 +270,18 @@ class TestPrefixGrouperAnalyze:
         """Pas de regroupement dans 'Le Seigneur des Anneaux/' (article strippé → Seigneur)."""
         sda = tmp_path / "H-Z" / "S" / "Le Seigneur des Anneaux" / "1080p"
         sda.mkdir(parents=True)
-        self._create_movie_file(sda, "Le Seigneur des anneaux  -  La Communauté de l'Anneau (2001) MULTi HEVC 1080p.mkv")
-        self._create_movie_file(sda, "Le Seigneur des anneaux  -  Le Retour du roi (2003) MULTi HEVC 1080p.mkv")
-        self._create_movie_file(sda, "Le Seigneur des anneaux  -  Les Deux Tours (2002) MULTi HEVC 1080p.mkv")
+        self._create_movie_file(
+            sda,
+            "Le Seigneur des anneaux  -  La Communauté de l'Anneau (2001) MULTi HEVC 1080p.mkv",
+        )
+        self._create_movie_file(
+            sda,
+            "Le Seigneur des anneaux  -  Le Retour du roi (2003) MULTi HEVC 1080p.mkv",
+        )
+        self._create_movie_file(
+            sda,
+            "Le Seigneur des anneaux  -  Les Deux Tours (2002) MULTi HEVC 1080p.mkv",
+        )
 
         service = PrefixGrouperService()
         groups = service.analyze(tmp_path, min_count=3)
@@ -276,6 +308,7 @@ class TestPrefixGrouperAnalyze:
 # ====================
 # Tests PrefixGrouperService.execute
 # ====================
+
 
 class TestPrefixGrouperExecute:
     """Tests pour l'exécution du regroupement."""
@@ -388,7 +421,9 @@ class TestPrefixGrouperExecute:
 
         # Les fichiers NAS n'ont PAS bougé
         for name in filenames:
-            assert original_targets[name].exists(), f"Fichier NAS déplacé par erreur: {name}"
+            assert original_targets[name].exists(), (
+                f"Fichier NAS déplacé par erreur: {name}"
+            )
 
         # Les symlinks sont dans le répertoire préfixe et pointent vers les MÊMES cibles
         for name in filenames:
@@ -461,7 +496,9 @@ class TestPrefixGrouperExecute:
         callbacks = []
         service = PrefixGrouperService()
         service.execute(
-            [group], video_dir, storage_dir,
+            [group],
+            video_dir,
+            storage_dir,
             progress_callback=lambda p, c: callbacks.append((p, c)),
         )
 
@@ -471,6 +508,7 @@ class TestPrefixGrouperExecute:
 # ====================
 # Tests cache regroup
 # ====================
+
 
 class TestRegroupCache:
     """Tests pour la sauvegarde/chargement du cache regroup."""
@@ -484,8 +522,12 @@ class TestRegroupCache:
                 parent_dir=Path("/media/Serveur/test/Films/Drame/A-Ami"),
                 prefix="American",
                 files=[
-                    Path("/media/Serveur/test/Films/Drame/A-Ami/American Beauty (1999).mkv"),
-                    Path("/media/Serveur/test/Films/Drame/A-Ami/American History X (1998).mkv"),
+                    Path(
+                        "/media/Serveur/test/Films/Drame/A-Ami/American Beauty (1999).mkv"
+                    ),
+                    Path(
+                        "/media/Serveur/test/Films/Drame/A-Ami/American History X (1998).mkv"
+                    ),
                 ],
             ),
         ]

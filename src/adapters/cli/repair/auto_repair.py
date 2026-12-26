@@ -67,7 +67,9 @@ class AutoRepair:
             TaskProgressColumn(),
             console=console,
         ) as progress:
-            task = progress.add_task("[cyan]Recherche et reparation...", total=len(broken))
+            task = progress.add_task(
+                "[cyan]Recherche et reparation...", total=len(broken)
+            )
 
             for link in broken:
                 short_name = link.name[:60]
@@ -110,7 +112,9 @@ class AutoRepair:
                     else:
                         # Afficher en jaune au-dessus de la barre
                         progress.console.print(f"[yellow]~[/yellow] {short_name}")
-                    actions.append(RepairAction(link=link, action=RepairActionType.SKIPPED))
+                    actions.append(
+                        RepairAction(link=link, action=RepairActionType.SKIPPED)
+                    )
 
                 progress.advance(task)
 
@@ -119,7 +123,9 @@ class AutoRepair:
         return actions, auto_repaired, no_match_count
 
     @staticmethod
-    def display_summary(auto_repaired: int, broken_count: int, no_match_count: int) -> None:
+    def display_summary(
+        auto_repaired: int, broken_count: int, no_match_count: int
+    ) -> None:
         """
         Affiche le résumé des réparations automatiques.
 
@@ -130,7 +136,9 @@ class AutoRepair:
         """
         from src.adapters.cli.helpers import console
 
-        console.print(f"\n[bold]Reparations automatiques:[/bold]")
+        console.print("\n[bold]Reparations automatiques:[/bold]")
         console.print(f"  [green]{auto_repaired}[/green] repare(s) (score >= 90%)")
-        console.print(f"  [yellow]{broken_count - auto_repaired - no_match_count}[/yellow] ignore(s) (score < 90%)")
+        console.print(
+            f"  [yellow]{broken_count - auto_repaired - no_match_count}[/yellow] ignore(s) (score < 90%)"
+        )
         console.print(f"  [red]{no_match_count}[/red] sans candidat")

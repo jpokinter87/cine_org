@@ -10,6 +10,8 @@ import os
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
+
+from src.utils.helpers import utcnow
 from pathlib import Path
 from typing import Optional
 
@@ -121,7 +123,7 @@ class HardlinkService:
         supprimé et les dossiers parents vides sont nettoyés.
         """
         result = PurgeResult()
-        now = datetime.utcnow()
+        now = utcnow()
 
         with Session(get_engine()) as session:
             # Parties d'épisode réunies : leur contenu vit dans le fichier fusionné
@@ -306,7 +308,7 @@ class HardlinkService:
 
     def list_active(self) -> list[HardlinkInfo]:
         """Liste les hardlinks non expirés."""
-        now = datetime.utcnow()
+        now = utcnow()
         with Session(get_engine()) as session:
             statement = select(HardlinkModel).where(HardlinkModel.expires_at >= now)
             hardlinks = session.exec(statement).all()
@@ -325,7 +327,7 @@ class HardlinkService:
 
     def get_stats(self) -> HardlinkStats:
         """Statistiques des hardlinks en DB."""
-        now = datetime.utcnow()
+        now = utcnow()
         with Session(get_engine()) as session:
             all_hardlinks = list(session.exec(select(HardlinkModel)).all())
             active = sum(1 for h in all_hardlinks if h.expires_at >= now)

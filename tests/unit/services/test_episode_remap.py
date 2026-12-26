@@ -65,7 +65,7 @@ def _store(session, tmp_path, merged):
         HardlinkModel(
             download_path=str(merged),
             storage_path=str(stored),
-            expires_at=__import__("datetime").datetime.utcnow(),
+            expires_at=__import__("src.utils.helpers", fromlist=["utcnow"]).utcnow(),
         )
     )
     session.commit()

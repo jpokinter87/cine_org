@@ -9,7 +9,6 @@ TDD tests couvrant:
 - Gestion des erreurs et continuation du batch
 """
 
-import asyncio
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -46,6 +45,7 @@ def mock_video_file_repo():
 def mock_matcher():
     """Create a mock MatcherService."""
     matcher = MagicMock()
+
     # Par defaut, retourner les resultats avec un score
     def score_results(results, **kwargs):
         scored = []
@@ -85,7 +85,11 @@ def mock_tvdb_client():
 
 @pytest.fixture
 def enricher_service(
-    mock_pending_repo, mock_video_file_repo, mock_matcher, mock_tmdb_client, mock_tvdb_client
+    mock_pending_repo,
+    mock_video_file_repo,
+    mock_matcher,
+    mock_tmdb_client,
+    mock_tvdb_client,
 ):
     """Create an EnricherService with all mocks."""
     return EnricherService(
@@ -128,7 +132,13 @@ def sample_search_results():
     """Create sample search results from API."""
     return [
         SearchResult(id="19995", title="Avatar", year=2009, score=0.0, source="tmdb"),
-        SearchResult(id="76600", title="Avatar: The Way of Water", year=2022, score=0.0, source="tmdb"),
+        SearchResult(
+            id="76600",
+            title="Avatar: The Way of Water",
+            year=2022,
+            score=0.0,
+            source="tmdb",
+        ),
     ]
 
 
@@ -154,7 +164,9 @@ class TestListPendingEnrichment:
         pending_with = PendingValidation(
             id="2",
             video_file=sample_video_file,
-            candidates=[{"id": "123", "title": "Test", "score": 90.0, "source": "tmdb"}],
+            candidates=[
+                {"id": "123", "title": "Test", "score": 90.0, "source": "tmdb"}
+            ],
             validation_status=ValidationStatus.PENDING,
         )
 
@@ -205,9 +217,7 @@ class TestDetectIsSeries:
 
         assert enricher_service._detect_is_series(pending) is True
 
-    def test_detect_movie_from_filename(
-        self, enricher_service, sample_video_file
-    ):
+    def test_detect_movie_from_filename(self, enricher_service, sample_video_file):
         """Detecte un film (pas de pattern SxxExx)."""
         pending = PendingValidation(
             id="1",
@@ -382,7 +392,9 @@ class TestEnrichBatchErrorHandling:
                     file_calls[name] += 1
                     if name == "Film2":
                         raise Exception("Erreur API simulee persistante")
-                    return [SearchResult(id="123", title="Test", year=2020, source="tmdb")]
+                    return [
+                        SearchResult(id="123", title="Test", year=2020, source="tmdb")
+                    ]
             return [SearchResult(id="123", title="Test", year=2020, source="tmdb")]
 
         mock_tmdb_client.search = AsyncMock(side_effect=mock_search)
@@ -403,7 +415,9 @@ class TestEnrichBatchErrorHandling:
         pending_with_candidates = PendingValidation(
             id="1",
             video_file=VideoFile(id="1", filename="Film1.mkv", path=Path("/f1.mkv")),
-            candidates=[{"id": "123", "title": "Deja enrichi", "score": 90.0, "source": "tmdb"}],
+            candidates=[
+                {"id": "123", "title": "Deja enrichi", "score": 90.0, "source": "tmdb"}
+            ],
         )
 
         with patch("asyncio.sleep", new_callable=AsyncMock):

@@ -1,7 +1,6 @@
 """Tests pour les symlinks dupliques."""
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 from src.services.cleanup import (
     CleanupReport,
@@ -216,7 +215,9 @@ class TestScanDuplicateSymlinks:
 
         old_link = season_dir / "Breaking Bad (2008) - S01E01 - Pilot.mkv"
         old_link.symlink_to(target)
-        new_link = season_dir / "Breaking Bad (2008) - S01E01 - Pilot - MULTi x264 1080p.mkv"
+        new_link = (
+            season_dir / "Breaking Bad (2008) - S01E01 - Pilot - MULTi x264 1080p.mkv"
+        )
         new_link.symlink_to(target)
 
         result = cleanup_service._scan_duplicate_symlinks(video_dir)
@@ -367,14 +368,17 @@ class TestDuplicateSymlinkCache:
         assert loaded is not None
         assert len(loaded.duplicate_symlinks) == 1
         assert loaded.duplicate_symlinks[0].directory == Path("/video/Films/Action")
-        assert loaded.duplicate_symlinks[0].target_path == Path("/storage/Films/film.mkv")
-        assert loaded.duplicate_symlinks[0].keep == Path("/video/Films/Action/Film (2020) MULTi x264 1080p.mkv")
+        assert loaded.duplicate_symlinks[0].target_path == Path(
+            "/storage/Films/film.mkv"
+        )
+        assert loaded.duplicate_symlinks[0].keep == Path(
+            "/video/Films/Action/Film (2020) MULTi x264 1080p.mkv"
+        )
         assert len(loaded.duplicate_symlinks[0].remove) == 2
 
     def test_load_cache_without_duplicates_field(self, tmp_path):
         """Un cache sans le champ duplicate_symlinks est charge avec une liste vide."""
         import json
-        import time
 
         cache_dir = tmp_path / "cache"
         cache_dir.mkdir(parents=True)
@@ -393,6 +397,7 @@ class TestDuplicateSymlinkCache:
         cache_file.write_text(json.dumps(data))
 
         from src.services.cleanup import load_report_cache
+
         loaded = load_report_cache(video_dir, cache_dir=cache_dir)
 
         assert loaded is not None
@@ -403,7 +408,10 @@ class TestAnalyzeIncludesDuplicates:
     """Tests verifiant que analyze() appelle _scan_duplicate_symlinks."""
 
     def test_analyze_includes_duplicate_scan(
-        self, cleanup_service, mock_repair_service, temp_dirs,
+        self,
+        cleanup_service,
+        mock_repair_service,
+        temp_dirs,
     ):
         """analyze() retourne les symlinks dupliques dans le rapport."""
         video_dir = temp_dirs["video"]

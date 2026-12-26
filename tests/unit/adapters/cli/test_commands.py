@@ -16,10 +16,6 @@ from typer.testing import CliRunner
 
 from src.adapters.cli.commands import (
     MediaFilter,
-    import_library,
-    pending,
-    process,
-    validate_file,
 )
 from src.adapters.cli.commands.import_commands import _import_library_async
 from src.adapters.cli.commands.validate_commands import _validate_file_async
@@ -29,7 +25,6 @@ from src.adapters.cli.commands.workflow_commands import (
     _render_pending_panel,
 )
 from src.core.entities.video import PendingValidation, ValidationStatus, VideoFile
-from src.core.ports.api_clients import SearchResult
 
 # Chemins de patch pour les sous-modules refactores
 _WORKFLOW = "src.adapters.cli.commands.workflow_commands"
@@ -74,7 +69,13 @@ def pending_movie() -> PendingValidation:
         id="1",
         video_file=video_file,
         candidates=[
-            {"id": "1", "title": "Avatar", "year": 2009, "score": 95.0, "source": "tmdb"},
+            {
+                "id": "1",
+                "title": "Avatar",
+                "year": 2009,
+                "score": 95.0,
+                "source": "tmdb",
+            },
         ],
     )
 
@@ -91,7 +92,13 @@ def pending_series() -> PendingValidation:
         id="2",
         video_file=video_file,
         candidates=[
-            {"id": "121361", "title": "Game of Thrones", "year": 2011, "score": 90.0, "source": "tvdb"},
+            {
+                "id": "121361",
+                "title": "Game of Thrones",
+                "year": 2011,
+                "score": 90.0,
+                "source": "tvdb",
+            },
         ],
     )
 
@@ -174,7 +181,6 @@ class TestRenderPendingPanel:
 
 
 class TestProcessCommand:
-
     @pytest.mark.asyncio
     async def test_process_dry_run_no_files(self, mock_container):
         """process avec dry_run et aucun fichier."""
@@ -204,8 +210,10 @@ class TestProcessCommand:
         )
         workflow_mock.execute = AsyncMock(return_value=workflow_result)
 
-        with patch(f"{_WORKFLOW}.console"), \
-             patch("src.services.workflow.WorkflowService", return_value=workflow_mock):
+        with (
+            patch(f"{_WORKFLOW}.console"),
+            patch("src.services.workflow.WorkflowService", return_value=workflow_mock),
+        ):
             await _process_async(MediaFilter.MOVIES, dry_run=True)
 
         # Verifie que le workflow a ete execute avec le bon filtre
@@ -230,8 +238,10 @@ class TestProcessCommand:
         )
         workflow_mock.execute = AsyncMock(return_value=workflow_result)
 
-        with patch(f"{_WORKFLOW}.console"), \
-             patch("src.services.workflow.WorkflowService", return_value=workflow_mock):
+        with (
+            patch(f"{_WORKFLOW}.console"),
+            patch("src.services.workflow.WorkflowService", return_value=workflow_mock),
+        ):
             await _process_async(MediaFilter.SERIES, dry_run=True)
 
         # Verifie que le workflow a ete execute avec le bon filtre
@@ -255,15 +265,16 @@ class TestProcessCommand:
         )
         workflow_mock.execute = AsyncMock(return_value=workflow_result)
 
-        with patch(f"{_WORKFLOW}.console") as mock_console, \
-             patch("src.services.workflow.WorkflowService", return_value=workflow_mock):
+        with (
+            patch(f"{_WORKFLOW}.console"),
+            patch("src.services.workflow.WorkflowService", return_value=workflow_mock),
+        ):
             await _process_async(MediaFilter.ALL, dry_run=True)
 
         # Verifie que le workflow a ete execute en mode dry-run
         workflow_mock.execute.assert_called_once()
         call_args = workflow_mock.execute.call_args
         assert call_args[0][0].dry_run is True  # WorkflowConfig.dry_run
-
 
 
 # ============================================================================
@@ -284,6 +295,7 @@ class TestPendingCommand:
         with patch(f"{_WORKFLOW}.console") as mock_console:
             # typer.Exit lance une exception click.exceptions.Exit
             from click.exceptions import Exit
+
             with pytest.raises(Exit) as exc_info:
                 await _pending_async(all_files=False)
 
@@ -304,9 +316,11 @@ class TestPendingCommand:
         printed_panels = []
 
         with patch(f"{_WORKFLOW}.console") as mock_console:
+
             def capture_print(*args, **kwargs):
                 if args:
                     printed_panels.append(str(args[0]))
+
             mock_console.print.side_effect = capture_print
             await _pending_async(all_files=True)
 
@@ -338,7 +352,9 @@ class TestPendingCommand:
             pend = PendingValidation(
                 id=str(i),
                 video_file=vf,
-                candidates=[{"id": "1", "title": f"Movie {i}", "score": 50.0, "source": "tmdb"}],
+                candidates=[
+                    {"id": "1", "title": f"Movie {i}", "score": 50.0, "source": "tmdb"}
+                ],
             )
             pending_list.append(pend)
 
@@ -349,11 +365,14 @@ class TestPendingCommand:
         panel_count = 0
 
         with patch(f"{_WORKFLOW}.console") as mock_console:
+
             def count_panels(*args, **kwargs):
                 nonlocal panel_count
                 from rich.panel import Panel
+
                 if args and isinstance(args[0], Panel):
                     panel_count += 1
+
             mock_console.print.side_effect = count_panels
             await _pending_async(all_files=False)
 
@@ -374,7 +393,9 @@ class TestPendingCommand:
             pend = PendingValidation(
                 id=str(i),
                 video_file=vf,
-                candidates=[{"id": "1", "title": f"Movie {i}", "score": 50.0, "source": "tmdb"}],
+                candidates=[
+                    {"id": "1", "title": f"Movie {i}", "score": 50.0, "source": "tmdb"}
+                ],
             )
             pending_list.append(pend)
 
@@ -385,11 +406,14 @@ class TestPendingCommand:
         panel_count = 0
 
         with patch(f"{_WORKFLOW}.console") as mock_console:
+
             def count_panels(*args, **kwargs):
                 nonlocal panel_count
                 from rich.panel import Panel
+
                 if args and isinstance(args[0], Panel):
                     panel_count += 1
+
             mock_console.print.side_effect = count_panels
             await _pending_async(all_files=True)
 
@@ -415,6 +439,7 @@ class TestValidateFileCommand:
         with patch(f"{_VALIDATE}.console") as mock_console:
             # typer.Exit lance une exception click.exceptions.Exit
             from click.exceptions import Exit
+
             with pytest.raises(Exit) as exc_info:
                 await _validate_file_async("999")
 
@@ -466,7 +491,9 @@ class TestValidateFileCommand:
         assert any("passe" in str(call).lower() for call in calls)
 
     @pytest.mark.asyncio
-    async def test_validate_file_validates_candidate(self, mock_container, pending_movie):
+    async def test_validate_file_validates_candidate(
+        self, mock_container, pending_movie
+    ):
         """validate file valide avec le candidat selectionne."""
         validation_svc = MagicMock()
         validation_svc.get_pending_by_id.return_value = pending_movie
@@ -495,7 +522,9 @@ class TestValidateFileCommand:
         pend = PendingValidation(
             id="1",
             video_file=video_file,
-            candidates=[{"id": "1", "title": "Avatar", "score": 95.0, "source": "tmdb"}],
+            candidates=[
+                {"id": "1", "title": "Avatar", "score": 95.0, "source": "tmdb"}
+            ],
             validation_status=ValidationStatus.VALIDATED,
         )
 
@@ -509,7 +538,9 @@ class TestValidateFileCommand:
                 await _validate_file_async("1")
 
         calls = [str(call) for call in mock_console.print.call_args_list]
-        assert any("Avertissement" in str(call) or "validated" in str(call) for call in calls)
+        assert any(
+            "Avertissement" in str(call) or "validated" in str(call) for call in calls
+        )
 
 
 # ============================================================================
@@ -615,10 +646,12 @@ class TestImportCommand:
 
         # Mock importer service avec 2 fichiers importes
         importer_mock = MagicMock()
-        importer_mock.scan_library.return_value = iter([
-            ImportResult(filename="film1.mkv", decision=ImportDecision.IMPORT),
-            ImportResult(filename="film2.mkv", decision=ImportDecision.IMPORT),
-        ])
+        importer_mock.scan_library.return_value = iter(
+            [
+                ImportResult(filename="film1.mkv", decision=ImportDecision.IMPORT),
+                ImportResult(filename="film2.mkv", decision=ImportDecision.IMPORT),
+            ]
+        )
         mock_container.importer_service.return_value = importer_mock
 
         with patch(f"{_IMPORT}.console") as mock_console:
@@ -638,9 +671,11 @@ class TestImportCommand:
 
         # Mock importer service avec 1 fichier skip
         importer_mock = MagicMock()
-        importer_mock.scan_library.return_value = iter([
-            ImportResult(filename="film1.mkv", decision=ImportDecision.SKIP_KNOWN),
-        ])
+        importer_mock.scan_library.return_value = iter(
+            [
+                ImportResult(filename="film1.mkv", decision=ImportDecision.SKIP_KNOWN),
+            ]
+        )
         mock_container.importer_service.return_value = importer_mock
 
         with patch(f"{_IMPORT}.console") as mock_console:
@@ -660,13 +695,15 @@ class TestImportCommand:
 
         # Mock importer service avec 1 erreur
         importer_mock = MagicMock()
-        importer_mock.scan_library.return_value = iter([
-            ImportResult(
-                filename="broken.mkv",
-                decision=ImportDecision.ERROR,
-                error_message="Access denied"
-            ),
-        ])
+        importer_mock.scan_library.return_value = iter(
+            [
+                ImportResult(
+                    filename="broken.mkv",
+                    decision=ImportDecision.ERROR,
+                    error_message="Access denied",
+                ),
+            ]
+        )
         mock_container.importer_service.return_value = importer_mock
 
         with patch(f"{_IMPORT}.console") as mock_console:
@@ -685,15 +722,22 @@ class TestImportCommand:
 
         with patch(f"{_IMPORT}.console") as mock_console:
             from click.exceptions import Exit
+
             with pytest.raises(Exit) as exc_info:
-                await _import_library_async(storage_dir, dry_run=False, from_symlinks=False)
+                await _import_library_async(
+                    storage_dir, dry_run=False, from_symlinks=False
+                )
 
         assert exc_info.value.exit_code == 1
         calls = [str(call) for call in mock_console.print.call_args_list]
-        assert any("Erreur" in str(call) or "introuvable" in str(call) for call in calls)
+        assert any(
+            "Erreur" in str(call) or "introuvable" in str(call) for call in calls
+        )
 
     @pytest.mark.asyncio
-    async def test_import_uses_config_storage_dir_when_none(self, mock_container, tmp_path):
+    async def test_import_uses_config_storage_dir_when_none(
+        self, mock_container, tmp_path
+    ):
         """import utilise storage_dir depuis config si non fourni."""
         storage_dir = tmp_path / "storage"
         storage_dir.mkdir()

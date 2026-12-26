@@ -12,7 +12,7 @@ Il isole aussi la base par défaut : sans cela, un test qui n'injecte pas la sie
 import os
 import tempfile
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Optional
 from unittest.mock import MagicMock
 
 import pytest
@@ -26,10 +26,10 @@ _DATABASE_DIR = tempfile.TemporaryDirectory(prefix="cineorg-tests-")
 os.environ["CINEORG_DATABASE_URL"] = f"sqlite:///{_DATABASE_DIR.name}/cineorg.db"
 os.environ["CINEORG_IMDB_CACHE_PATH"] = f"{_DATABASE_DIR.name}/imdb_cache.db"
 
-from src.config import Settings
-from src.core.ports.file_system import IFileSystem
-from src.core.ports.parser import IFilenameParser, IMediaInfoExtractor
-from src.core.value_objects import MediaInfo, MediaType, ParsedFilename
+from src.config import Settings  # noqa: E402
+from src.core.ports.file_system import IFileSystem  # noqa: E402
+from src.core.ports.parser import IFilenameParser, IMediaInfoExtractor  # noqa: E402
+from src.core.value_objects import MediaType, ParsedFilename  # noqa: E402
 
 
 @pytest.fixture

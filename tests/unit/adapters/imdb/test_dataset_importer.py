@@ -62,7 +62,7 @@ class TestIMDbDatasetImporter:
         # Modifier la date de modification pour etre vieille
         import os
 
-        old_time = (date.today() - timedelta(days=10)).timetuple()
+        (date.today() - timedelta(days=10)).timetuple()
         old_timestamp = os.path.getmtime(sample_ratings_file) - (10 * 24 * 3600)
         os.utime(sample_ratings_file, (old_timestamp, old_timestamp))
 

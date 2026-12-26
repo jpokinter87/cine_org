@@ -5,13 +5,16 @@ Commandes CLI pour le workflow principal (process, pending).
 import asyncio
 from enum import Enum
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 from rich.panel import Panel
 
-from src.adapters.cli.helpers import suppress_loguru, with_container
+from src.adapters.cli.helpers import with_container
 from src.adapters.cli.validation import console
+
+if TYPE_CHECKING:
+    from src.core.entities.video import PendingValidation
 
 
 class MediaFilter(str, Enum):
@@ -103,16 +106,13 @@ async def _pending_async(container, all_files: bool) -> None:
 
     if not all_files and len(pending_list) > page_size:
         remaining = len(pending_list) - page_size
-        console.print(
-            f"[dim]({remaining} fichiers non affiches, utilisez --all)[/dim]"
-        )
+        console.print(f"[dim]({remaining} fichiers non affiches, utilisez --all)[/dim]")
 
     console.print(f"\n[bold]Total: {len(pending_list)} fichier(s) en attente[/bold]")
 
 
 def _render_pending_panel(pend: "PendingValidation") -> Panel:
     """Cree un panel Rich pour un fichier pending."""
-    from src.core.entities.video import PendingValidation
 
     lines = []
 
@@ -132,7 +132,9 @@ def _render_pending_panel(pend: "PendingValidation") -> Panel:
 
         score_color = "green" if score >= 85 else "yellow" if score >= 70 else "red"
         year_str = f" ({year})" if year else ""
-        lines.append(f"Meilleur: {title}{year_str} [{score_color}]{score:.0f}%[/{score_color}]")
+        lines.append(
+            f"Meilleur: {title}{year_str} [{score_color}]{score:.0f}%[/{score_color}]"
+        )
         lines.append(f"Candidats: {len(pend.candidates)}")
     else:
         lines.append("[red]Aucun candidat[/red]")

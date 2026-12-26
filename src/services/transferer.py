@@ -11,7 +11,9 @@ destination finale avec:
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
+
+from src.utils.helpers import utcnow
 from enum import Enum
 from pathlib import Path
 from typing import Optional, Protocol
@@ -320,7 +322,7 @@ class TransfererService:
             from sqlmodel import Session
 
             settings = Settings()
-            now = datetime.utcnow()
+            now = utcnow()
             hardlink = HardlinkModel(
                 download_path=str(original_source),
                 storage_path=str(storage_path),

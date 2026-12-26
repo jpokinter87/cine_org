@@ -723,17 +723,35 @@ uv run cineorg enrich-series --force --limit 200
 
 CineOrg peut également importer les notes IMDb depuis les [datasets publics IMDb](https://www.imdb.com/interfaces/). Ces datasets contiennent les notes de millions de titres et sont mis à jour quotidiennement.
 
-#### Importer les notes IMDb
+#### Importer les datasets IMDb (notes et titres alternatifs)
 
 ```bash
 # Télécharger et importer le dataset title.ratings (~6 Mo compressé)
 uv run cineorg imdb import
 
+# Importer aussi les titres alternatifs FR/EN (title.akas.tsv.gz)
+uv run cineorg imdb import --akas
+
 # Forcer le re-téléchargement même si le fichier est récent
 uv run cineorg imdb import --force
 ```
 
-Le fichier est téléchargé dans `.cache/imdb/` et importé dans la table `imdb_ratings` de la base de données locale. L'import ne sera refait que si le fichier a plus de 7 jours.
+Les fichiers sont téléchargés dans `.cache/imdb/` et importés dans une base SQLite dédiée (`imdb_cache.db`, configurable via `CINEORG_IMDB_CACHE_PATH`), attachée automatiquement en lecture lors des recherches dans la bibliothèque. La table `imdb_akas` ne conserve que les titres français et anglais (régions `FR`/`US`/`GB` ou langues `fr`/`en`). L'import des notes ne sera refait que si le fichier a plus de 7 jours (30 jours pour `akas`).
+
+#### Migrer les tables IMDb hors de `cineorg.db`
+
+Si une installation existante stocke encore `imdb_ratings` et `imdb_akas` dans `cineorg.db` (plusieurs gigaoctets), vous pouvez les déplacer vers `imdb_cache.db` (en filtrant les titres alternatifs FR/EN) puis compacter `cineorg.db` :
+
+```bash
+# Simuler la migration et voir les volumes sans rien modifier
+uv run cineorg imdb migrate-cache --dry-run
+
+# Migrer vers imdb_cache.db, supprimer les tables IMDb de cineorg.db et exécuter VACUUM
+uv run cineorg imdb migrate-cache
+
+# Optionnel : copier sans supprimer les tables dans cineorg.db
+uv run cineorg imdb migrate-cache --keep-source
+```
 
 #### Synchroniser avec les films et les séries
 

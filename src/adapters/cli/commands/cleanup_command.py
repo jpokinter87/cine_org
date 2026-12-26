@@ -125,7 +125,6 @@ async def _cleanup_async(
     from rich.status import Status
 
     from src.adapters.cli.cleanup_helpers import display_cleanup_report
-    from src.services.cleanup import CleanupReport, CleanupResult
 
     container = Container()
     config = container.config()

@@ -25,7 +25,9 @@ class TestCleanupCLI:
         runner = CliRunner()
 
         # Mock le container et ses dependances
-        with patch("src.adapters.cli.commands.cleanup_command.Container") as MockContainer:
+        with patch(
+            "src.adapters.cli.commands.cleanup_command.Container"
+        ) as MockContainer:
             mock_container = MagicMock()
             MockContainer.return_value = mock_container
 
@@ -49,7 +51,8 @@ class TestCleanupCLI:
             mock_container.cleanup_service.return_value = mock_cleanup_svc
 
             from src.main import app
-            result = runner.invoke(app, ["cleanup"])
+
+            runner.invoke(app, ["cleanup"])
 
             # Pas d'appel aux methodes de correction
             mock_cleanup_svc.repair_broken_symlinks.assert_not_called()
@@ -64,7 +67,9 @@ class TestCleanupCLI:
 
         runner = CliRunner()
 
-        with patch("src.adapters.cli.commands.cleanup_command.Container") as MockContainer:
+        with patch(
+            "src.adapters.cli.commands.cleanup_command.Container"
+        ) as MockContainer:
             mock_container = MagicMock()
             MockContainer.return_value = mock_container
 
@@ -114,7 +119,8 @@ class TestCleanupCLI:
             mock_container.cleanup_service.return_value = mock_cleanup_svc
 
             from src.main import app
-            result = runner.invoke(app, ["cleanup", "--fix"])
+
+            runner.invoke(app, ["cleanup", "--fix"])
 
             mock_cleanup_svc.repair_broken_symlinks.assert_called_once()
             # delete_broken_symlinks appele pour l'irreparable (score=0, pas de candidat)
@@ -141,8 +147,14 @@ class TestCleanupCLICache:
 
         runner = CliRunner()
 
-        with patch("src.adapters.cli.commands.cleanup_command.Container") as MockContainer, \
-             patch("src.adapters.cli.commands.cleanup_command.save_report_cache") as mock_save:
+        with (
+            patch(
+                "src.adapters.cli.commands.cleanup_command.Container"
+            ) as MockContainer,
+            patch(
+                "src.adapters.cli.commands.cleanup_command.save_report_cache"
+            ) as mock_save,
+        ):
             mock_container = MagicMock()
             MockContainer.return_value = mock_container
 
@@ -166,7 +178,8 @@ class TestCleanupCLICache:
             mock_container.cleanup_service.return_value = mock_cleanup_svc
 
             from src.main import app
-            result = runner.invoke(app, ["cleanup"])
+
+            runner.invoke(app, ["cleanup"])
 
             mock_save.assert_called_once_with(report)
 
@@ -185,9 +198,15 @@ class TestCleanupCLICache:
             empty_dirs=[Path(tmp_path / "video" / "Films" / "Vide")],
         )
 
-        with patch("src.adapters.cli.commands.cleanup_command.Container") as MockContainer, \
-             patch("src.adapters.cli.commands.cleanup_command.load_report_cache") as mock_load, \
-             patch("src.adapters.cli.commands.cleanup_command.save_report_cache"):
+        with (
+            patch(
+                "src.adapters.cli.commands.cleanup_command.Container"
+            ) as MockContainer,
+            patch(
+                "src.adapters.cli.commands.cleanup_command.load_report_cache"
+            ) as mock_load,
+            patch("src.adapters.cli.commands.cleanup_command.save_report_cache"),
+        ):
             mock_load.return_value = cached_report
 
             mock_container = MagicMock()
@@ -211,7 +230,8 @@ class TestCleanupCLICache:
             mock_container.cleanup_service.return_value = mock_cleanup_svc
 
             from src.main import app
-            result = runner.invoke(app, ["cleanup", "--fix"])
+
+            runner.invoke(app, ["cleanup", "--fix"])
 
             # Le cache est utilise, analyze() n'est PAS appele
             mock_cleanup_svc.analyze.assert_not_called()
@@ -224,9 +244,15 @@ class TestCleanupCLICache:
 
         runner = CliRunner()
 
-        with patch("src.adapters.cli.commands.cleanup_command.Container") as MockContainer, \
-             patch("src.adapters.cli.commands.cleanup_command.load_report_cache") as mock_load, \
-             patch("src.adapters.cli.commands.cleanup_command.save_report_cache"):
+        with (
+            patch(
+                "src.adapters.cli.commands.cleanup_command.Container"
+            ) as MockContainer,
+            patch(
+                "src.adapters.cli.commands.cleanup_command.load_report_cache"
+            ) as mock_load,
+            patch("src.adapters.cli.commands.cleanup_command.save_report_cache"),
+        ):
             mock_load.return_value = None  # Pas de cache
 
             mock_container = MagicMock()
@@ -252,7 +278,8 @@ class TestCleanupCLICache:
             mock_container.cleanup_service.return_value = mock_cleanup_svc
 
             from src.main import app
-            result = runner.invoke(app, ["cleanup", "--fix"])
+
+            runner.invoke(app, ["cleanup", "--fix"])
 
             # Pas de cache -> analyze() est appele
             mock_cleanup_svc.analyze.assert_called_once()

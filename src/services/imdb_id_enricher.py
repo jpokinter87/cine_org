@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Optional
 
-from src.core.entities.media import Movie
 from src.core.ports.api_clients import IMediaAPIClient
 from src.core.ports.repositories import IMovieRepository
 
@@ -103,13 +102,15 @@ class ImdbIdEnricherService:
             if movie.tmdb_id is None:
                 stats.skipped += 1
                 if on_progress:
-                    on_progress(ProgressInfo(
-                        current=i + 1,
-                        total=stats.total,
-                        movie_title=movie.title,
-                        movie_year=movie.year,
-                        result=EnrichmentResult.SKIPPED,
-                    ))
+                    on_progress(
+                        ProgressInfo(
+                            current=i + 1,
+                            total=stats.total,
+                            movie_title=movie.title,
+                            movie_year=movie.year,
+                            result=EnrichmentResult.SKIPPED,
+                        )
+                    )
                 continue
 
             # Recuperer les IDs externes depuis TMDB
@@ -118,13 +119,15 @@ class ImdbIdEnricherService:
             if external_ids is None:
                 stats.failed += 1
                 if on_progress:
-                    on_progress(ProgressInfo(
-                        current=i + 1,
-                        total=stats.total,
-                        movie_title=movie.title,
-                        movie_year=movie.year,
-                        result=EnrichmentResult.FAILED,
-                    ))
+                    on_progress(
+                        ProgressInfo(
+                            current=i + 1,
+                            total=stats.total,
+                            movie_title=movie.title,
+                            movie_year=movie.year,
+                            result=EnrichmentResult.FAILED,
+                        )
+                    )
                 continue
 
             # Extraire l'imdb_id
@@ -133,13 +136,15 @@ class ImdbIdEnricherService:
             if imdb_id is None:
                 stats.not_found += 1
                 if on_progress:
-                    on_progress(ProgressInfo(
-                        current=i + 1,
-                        total=stats.total,
-                        movie_title=movie.title,
-                        movie_year=movie.year,
-                        result=EnrichmentResult.NOT_FOUND,
-                    ))
+                    on_progress(
+                        ProgressInfo(
+                            current=i + 1,
+                            total=stats.total,
+                            movie_title=movie.title,
+                            movie_year=movie.year,
+                            result=EnrichmentResult.NOT_FOUND,
+                        )
+                    )
                 continue
 
             # Mettre a jour le film avec l'imdb_id
@@ -150,13 +155,15 @@ class ImdbIdEnricherService:
             stats.enriched += 1
 
             if on_progress:
-                on_progress(ProgressInfo(
-                    current=i + 1,
-                    total=stats.total,
-                    movie_title=movie.title,
-                    movie_year=movie.year,
-                    result=EnrichmentResult.SUCCESS,
-                    imdb_id=imdb_id,
-                ))
+                on_progress(
+                    ProgressInfo(
+                        current=i + 1,
+                        total=stats.total,
+                        movie_title=movie.title,
+                        movie_year=movie.year,
+                        result=EnrichmentResult.SUCCESS,
+                        imdb_id=imdb_id,
+                    )
+                )
 
         return stats
