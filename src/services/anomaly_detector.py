@@ -200,7 +200,7 @@ class AnomalyDetector:
                     )
                 except Exception as exc:
                     logger.debug(
-                        "TVDB search echec pour %s (%s): %s",
+                        "TVDB search echec pour {} ({}): {}",
                         title_lower,
                         year,
                         exc,
@@ -245,7 +245,7 @@ class AnomalyDetector:
                 )
             except Exception as exc:
                 logger.debug(
-                    "TVDB count echec pour (%s, S%02d): %s",
+                    "TVDB count echec pour ({}, S{:02d}): {}",
                     tvdb_id,
                     season,
                     exc,
@@ -330,7 +330,7 @@ class AnomalyDetector:
                 .where(SeriesModel.tvdb_id == tvdb_id)
             ).all()
         except Exception as exc:
-            logger.debug("count_validated_seasons erreur (%s): %s", tvdb_id, exc)
+            logger.debug("count_validated_seasons erreur ({}): {}", tvdb_id, exc)
             return 0
         return len({s for s in rows if s is not None})
 

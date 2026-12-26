@@ -117,6 +117,12 @@ class TransferStepMixin:
         self._console.print(
             f"\n[bold green]{success_count}[/bold green] fichier(s) transféré(s)"
         )
+        for result in results:
+            if not result.get("success", False):
+                self._console.print(
+                    f"  [red]✗[/red] {result.get('filename', '?')} : "
+                    f"{result.get('error') or 'erreur inconnue'}"
+                )
 
     def _update_file_paths(
         self, transfers: list[dict], results: list[dict]

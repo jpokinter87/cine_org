@@ -1,3 +1,9 @@
+## v2.40.2 (2026-12-26)
+
+### Fix
+
+- **transfer**: un fichier en échec ne laisse plus les autres sans fiche
+
 ## v2.40.1 (2026-12-26)
 
 ### Fix
