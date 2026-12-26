@@ -2,6 +2,7 @@
 Routes de ré-association TMDB — correction manuelle des associations films et séries.
 """
 
+import asyncio
 import html
 import json
 import re
@@ -921,7 +922,9 @@ async def series_reassociate_apply(
         )
 
         # Les fichiers portent encore le nom de l'ancienne association.
-        _rename_series_files(session, series, container.media_info_extractor())
+        await asyncio.to_thread(
+            _rename_series_files, session, series, container.media_info_extractor()
+        )
     finally:
         session.close()
 

@@ -669,7 +669,9 @@ async def _run_web_transfer(
             if transfer.get("has_duplicate") and duplicate_match and pre_resolution:
                 if pre_resolution in ("keep_old", "keep_old_trash"):
                     progress.conflicts_resolved += 1
-                    _maybe_trash_source(transfer, pre_resolution, settings, dry_run)
+                    await asyncio.to_thread(
+                        _maybe_trash_source, transfer, pre_resolution, settings, dry_run
+                    )
                     settled.append(transfer)
                     suffix = (
                         " + source en corbeille"
@@ -699,7 +701,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -727,7 +730,8 @@ async def _run_web_transfer(
 
                         # Transférer le nouveau fichier
                         try:
-                            result = transferer.transfer_file(
+                            result = await asyncio.to_thread(
+                                transferer.transfer_file,
                                 source,
                                 destination,
                                 create_symlink=True,
@@ -773,7 +777,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -869,8 +874,8 @@ async def _run_web_transfer(
                             else None
                         )
                         if best_existing:
-                            existing_info = transferer._get_file_info(
-                                best_existing.path
+                            existing_info = await asyncio.to_thread(
+                                transferer._get_file_info, best_existing.path
                             )
                             progress.conflict_data.update(
                                 {
@@ -882,7 +887,9 @@ async def _run_web_transfer(
                                     or "?",
                                 }
                             )
-                        new_info = transferer._get_file_info(source)
+                        new_info = await asyncio.to_thread(
+                            transferer._get_file_info, source
+                        )
                         progress.conflict_data.update(
                             {
                                 "new_resolution": new_info.resolution or "?",
@@ -900,7 +907,9 @@ async def _run_web_transfer(
 
                 if choice in ("keep_old", "keep_old_trash"):
                     progress.conflicts_resolved += 1
-                    _maybe_trash_source(transfer, choice, settings, dry_run)
+                    await asyncio.to_thread(
+                        _maybe_trash_source, transfer, choice, settings, dry_run
+                    )
                     settled.append(transfer)
                     suffix = (
                         " + source en corbeille" if choice == "keep_old_trash" else ""
@@ -925,7 +934,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -951,7 +961,8 @@ async def _run_web_transfer(
                             continue
                         # Transférer le nouveau normalement
                         try:
-                            result = transferer.transfer_file(
+                            result = await asyncio.to_thread(
+                                transferer.transfer_file,
                                 source,
                                 destination,
                                 create_symlink=True,
@@ -985,7 +996,8 @@ async def _run_web_transfer(
                         if sandbox_key not in _moved_to_sandbox:
                             try:
                                 sandbox_dir = _get_sandbox_dir(settings)
-                                sandbox_ok = _sandbox_existing(
+                                sandbox_ok = await asyncio.to_thread(
+                                    _sandbox_existing,
                                     duplicate_match.existing_dir,
                                     sandbox_dir,
                                     storage_dir,
@@ -1019,7 +1031,9 @@ async def _run_web_transfer(
                     continue
 
             # Vérifier les conflits de fichier (hash)
-            conflict = transferer.check_conflict(source, destination)
+            conflict = await asyncio.to_thread(
+                transferer.check_conflict, source, destination
+            )
 
             if conflict:
                 from src.services.transferer import ConflictType
@@ -1060,8 +1074,12 @@ async def _run_web_transfer(
                     }
 
                     try:
-                        existing_info = transferer._get_file_info(existing_path)
-                        new_info = transferer._get_file_info(source)
+                        existing_info = await asyncio.to_thread(
+                            transferer._get_file_info, existing_path
+                        )
+                        new_info = await asyncio.to_thread(
+                            transferer._get_file_info, source
+                        )
                         progress.conflict_data.update(
                             {
                                 "existing_resolution": existing_info.resolution or "?",
@@ -1093,7 +1111,9 @@ async def _run_web_transfer(
 
                     if choice in ("keep_old", "keep_old_trash"):
                         progress.conflicts_resolved += 1
-                        _maybe_trash_source(transfer, choice, settings, dry_run)
+                        await asyncio.to_thread(
+                            _maybe_trash_source, transfer, choice, settings, dry_run
+                        )
                         suffix = (
                             " + source en corbeille"
                             if choice == "keep_old_trash"
@@ -1116,8 +1136,11 @@ async def _run_web_transfer(
                         else:
                             try:
                                 trash_dir = _get_trash_dir(settings)
-                                transferer.move_to_staging(existing_path, trash_dir)
-                                result = transferer.transfer_file(
+                                await asyncio.to_thread(
+                                    transferer.move_to_staging, existing_path, trash_dir
+                                )
+                                result = await asyncio.to_thread(
+                                    transferer.transfer_file,
                                     source,
                                     destination,
                                     create_symlink=True,
@@ -1186,7 +1209,8 @@ async def _run_web_transfer(
                 await asyncio.sleep(0.15)
             else:
                 try:
-                    result = transferer.transfer_file(
+                    result = await asyncio.to_thread(
+                        transferer.transfer_file,
                         source,
                         destination,
                         create_symlink=True,
@@ -1223,7 +1247,9 @@ async def _run_web_transfer(
 
             session = container.session()
             try:
-                series_ids, failures = persist_transfers(session, transferred)
+                series_ids, failures = await asyncio.to_thread(
+                    persist_transfers, session, transferred
+                )
             finally:
                 session.close()
             for name, error in failures:

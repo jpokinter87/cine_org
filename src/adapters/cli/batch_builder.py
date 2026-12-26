@@ -10,6 +10,7 @@ Responsabilites:
 - Enrichissement des metadonnees (genres, notes, etc.) depuis les API
 """
 
+import asyncio
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -910,7 +911,8 @@ async def build_transfers_batch(
     transfers = _fix_duplicate_filenames(transfers, renamer)
 
     # Detection de doublons pre-transfert : titres similaires existants dans video_dir
-    transfers = _detect_duplicates(transfers, video_dir)
+    # (lecture du NAS et mediainfo : hors de la boucle asyncio)
+    transfers = await asyncio.to_thread(_detect_duplicates, transfers, video_dir)
 
     return transfers
 

@@ -108,7 +108,7 @@ async def _run_web_workflow(
 
         # Fichier fusionné disparu : les numéros retenus pour sa saison ne valent
         # plus, ses fichiers repassent en attente.
-        stale_paths = drop_stale_remaps(pending_repo._session)
+        stale_paths = await asyncio.to_thread(drop_stale_remaps, pending_repo._session)
         if stale_paths:
             for entry in validation_service.list_validated():
                 if entry.video_file and str(entry.video_file.path) in stale_paths:
