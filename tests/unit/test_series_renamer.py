@@ -439,3 +439,69 @@ def test_les_autres_tables_suivent_le_fichier(session, extractor, tree):
     assert remap.storage_path == video.path == episode.file_path
     assert video.symlink_path == episode.symlink_path
     assert remap.tvdb_id == series.tvdb_id
+
+
+def test_menage_rate_apres_enregistrement_garde_le_renommage(
+    session, extractor, tree, monkeypatch
+):
+    """M15 : l'ancien lien indélébile ne ramène pas le fichier en arrière."""
+    series, episode = _seed(session, tree)
+    real_unlink = Path.unlink
+
+    def unlink(path, *args, **kwargs):
+        if path.name == OLD_FILE:
+            raise PermissionError("NAS")
+        return real_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    outcomes = SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    assert [o.status for o in outcomes] == ["renamed"]
+    session.refresh(episode)
+    assert Path(episode.file_path).name.startswith(NEW_PREFIX)
+    assert Path(episode.symlink_path).resolve() == Path(episode.file_path)
+
+
+def test_erreur_pendant_le_retour_en_arriere_est_rapportee(
+    session, extractor, tree, monkeypatch
+):
+    """M15 : le disque refuse aussi de rétablir un lien ; pas d'exception."""
+    from src.services import series_renamer
+
+    series, episode = _seed(session, tree)
+
+    def refuse(link, target):
+        raise OSError("NAS")
+
+    monkeypatch.setattr(series_renamer, "_replace_symlink", refuse)
+    outcomes = SeriesRenamer(session, extractor).rename_series(series.id, dry_run=False)
+
+    assert [o.status for o in outcomes] == ["error"]
+    session.refresh(episode)
+    assert Path(episode.file_path).exists()
+
+
+def test_nouvel_identifiant_suivi_sans_renommage(session, extractor, tree):
+    """M15 : ré-association sans changement de nom, l'identifiant TVDB suit."""
+    series, episode = _seed(session, tree)
+    renamer = SeriesRenamer(session, extractor)
+    renamer.rename_series(series.id, dry_run=False)
+    remap = EpisodeRemapModel(
+        source_path="/dl/partie1.mkv",
+        tvdb_id=1,
+        source_season=1,
+        source_episode=1,
+        target_season=1,
+        target_episode=1,
+        merged_path="/dl/fusion.mkv",
+        storage_path=episode.file_path,
+    )
+    video = VideoFileModel(path=episode.file_path, filename="x.mkv")
+    session.add_all([remap, video])
+    session.commit()
+
+    outcomes = renamer.rename_series(series.id, dry_run=False)
+
+    assert [o.status for o in outcomes] == ["already_canonical"]
+    assert remap.tvdb_id == series.tvdb_id
+    assert video.symlink_path == episode.symlink_path

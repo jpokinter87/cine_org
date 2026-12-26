@@ -218,8 +218,6 @@ class SeriesRenamer:
         self, series: SeriesModel, old: Path, new: Path, new_link: Optional[Path]
     ) -> None:
         """Reporte un déplacement dans les autres tables qui citent le fichier."""
-        if old == new:
-            return
         for model in (HardlinkModel, EpisodeRemapModel):
             for row in self._session.exec(
                 select(model).where(model.storage_path == str(old))
@@ -282,7 +280,9 @@ class SeriesRenamer:
                 except OSError as undo:
                     logger.error("Dossier {} non rétabli : {}", new_dir, undo)
             back = {new: old for old, new in renamed.items()}
-            self._retarget_links({self._under(d, back) for d in link_dirs}, back)
+            self._retarget_links(
+                {self._under(d, back) for d in link_dirs}, back, best_effort=True
+            )
             logger.error("Renommage de la série {} impossible : {}", series.title, e)
             return str(e)
         return ""
@@ -295,16 +295,31 @@ class SeriesRenamer:
                 return new_dir / path.relative_to(old_dir)
         return path
 
-    def _retarget_links(self, directories: set[Path], moves: dict[Path, Path]) -> None:
-        """Fait suivre les symlinks dont la cible était dans un dossier renommé."""
+    def _retarget_links(
+        self,
+        directories: set[Path],
+        moves: dict[Path, Path],
+        best_effort: bool = False,
+    ) -> None:
+        """
+        Fait suivre les symlinks dont la cible était dans un dossier renommé.
+
+        ``best_effort`` sert au retour en arrière : un lien en échec est
+        journalisé et n'empêche pas de rétablir les suivants.
+        """
         for directory in directories:
-            for link in directory.iterdir() if directory.is_dir() else ():
-                if not link.is_symlink():
-                    continue
-                target = Path(os.readlink(link))
-                moved = self._under(target, moves)
-                if moved != target:
-                    _replace_symlink(link, moved)
+            for link in list(directory.iterdir()) if directory.is_dir() else ():
+                try:
+                    if not link.is_symlink():
+                        continue
+                    target = Path(os.readlink(link))
+                    moved = self._under(target, moves)
+                    if moved != target:
+                        _replace_symlink(link, moved)
+                except OSError as e:
+                    if not best_effort:
+                        raise
+                    logger.error("Lien {} non rétabli : {}", link, e)
 
     def _relocate(
         self,
@@ -402,6 +417,14 @@ class SeriesRenamer:
         )
 
         if final == original and final_symlink == original_symlink:
+            if not dry_run:
+                # Rien à déplacer, mais la série a pu changer d'identifiant TVDB
+                try:
+                    self._follow_file(series, original, final, final_symlink)
+                    self._session.commit()
+                except SQLAlchemyError as e:
+                    self._session.rollback()
+                    logger.error("Suivi de l'épisode {} échoué : {}", episode.id, e)
             return EpisodeRenameOutcome(
                 episode_id=episode.id,
                 status="renamed" if is_folder_moved else "already_canonical",
@@ -449,17 +472,6 @@ class SeriesRenamer:
             self._session.add(episode)
             self._follow_file(series, original, final, final_symlink)
             self._session.commit()
-            if (
-                current_symlink is not None
-                and current_symlink != final_symlink
-                and current_symlink.is_symlink()
-            ):
-                current_symlink.unlink()
-            for left in (current, current_symlink):
-                if left is not None:
-                    self._prune_empty_dir(left.parent)
-                    if left.parent.parent in merged:
-                        self._prune_empty_dir(left.parent.parent)
         except (OSError, SQLAlchemyError) as e:
             self._session.rollback()
             self._undo_move(current, final, current_symlink, final_symlink)
@@ -471,6 +483,22 @@ class SeriesRenamer:
                 new_name=new_name,
                 reason=str(e),
             )
+
+        # Base et disque concordent : un ménage raté ne doit plus rien défaire
+        try:
+            if (
+                current_symlink is not None
+                and current_symlink != final_symlink
+                and current_symlink.is_symlink()
+            ):
+                current_symlink.unlink()
+        except OSError as e:
+            logger.warning("Ancien lien {} non supprimé : {}", current_symlink, e)
+        for left in (current, current_symlink):
+            if left is not None:
+                self._prune_empty_dir(left.parent)
+                if left.parent.parent in merged:
+                    self._prune_empty_dir(left.parent.parent)
 
         return EpisodeRenameOutcome(
             episode_id=episode.id,
