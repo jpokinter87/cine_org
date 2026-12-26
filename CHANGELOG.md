@@ -1,3 +1,9 @@
+## v2.36.5 (2026-12-26)
+
+### Fix
+
+- **matcher**: éviter la confusion de séries homonymes différenciées par l'année
+
 ## v2.36.4 (2026-12-26)
 
 ### Fix
