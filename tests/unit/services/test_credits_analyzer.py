@@ -5,6 +5,7 @@ import os
 import stat
 from dataclasses import replace
 from pathlib import Path
+from subprocess import TimeoutExpired
 
 import pytest
 
@@ -375,6 +376,22 @@ class TestVerify:
         assert "interrompue" in verdict.reason
 
     @pytest.mark.asyncio
+    async def test_slow_opening_leaves_time_for_the_end(self, tmp_path):
+        """Audit M3 : un début trop long à lire n'empêche pas de lire la fin."""
+
+        class SlowOpening(FakeReader):
+            async def read(self, path, zone, lines):
+                if zone == "opening":
+                    await asyncio.sleep(10)
+                await super().read(path, zone, lines)
+
+        reader = SlowOpening({("f.mkv", "end"): A})
+        verdict = await verify_by_credits(
+            tmp_path / "f.mkv", RESULTS, _names, reader=reader, timeout=0.5
+        )
+        assert verdict.recommended.candidate.result.id == "a"
+
+    @pytest.mark.asyncio
     async def test_unavailable_cast_is_reported(self, tmp_path):
         async def names(source, media_id):
             if media_id == "b":
@@ -615,3 +632,15 @@ class TestProcesses:
         assert started
         for pid in started:
             assert not Path(f"/proc/{pid}").exists()
+
+
+@pytest.mark.parametrize("error", [OSError("absent"), TimeoutExpired("tesseract", 10)])
+def test_tesseract_en_panne_est_signale(monkeypatch, error):
+    """Audit M7 : pas d'erreur 500 à l'affichage d'un fichier."""
+
+    def _fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(ca.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(ca.subprocess, "run", _fail)
+    assert "ne répond pas" in ca.missing_prerequisites()

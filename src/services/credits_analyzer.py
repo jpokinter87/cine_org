@@ -8,6 +8,7 @@ Le service ne valide rien : il fournit une recommandation et ses preuves.
 """
 
 import asyncio
+import contextlib
 import re
 import shutil
 import subprocess
@@ -110,6 +111,8 @@ _DUBBING_RE = re.compile(
 # Écart maximal entre deux cartons reconnus : les langues non latines sont illisibles.
 _DUBBING_GAP = 45
 _FILE_TIMEOUT = 90.0
+# Part du temps laissée au générique de début, pour toujours lire aussi la fin.
+_OPENING_SHARE = 0.6
 _LANGUAGES = ("fra", "eng")
 
 _MAX_SIBLINGS = 2
@@ -181,6 +184,11 @@ def _normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", normalize_accents(text).lower()).strip()
 
 
+def _is_searchable(name: str) -> bool:
+    """Vrai si un nom normalisé est assez long pour être cherché dans le texte."""
+    return len(name) >= _MIN_NAME_LENGTH and " " in name
+
+
 def _in_line(name: str, line: str) -> bool:
     """
     Vrai si le nom complet figure dans la ligne (textes normalisés).
@@ -231,7 +239,7 @@ def find_names(names: Iterable[str], lines: Iterable[str]) -> tuple[str, ...]:
     found = []
     for name in names:
         wanted = _normalize(name)
-        if len(wanted) < _MIN_NAME_LENGTH or " " not in wanted:
+        if not _is_searchable(wanted):
             continue
         if any(_in_line(wanted, text) for text in texts) or any(
             fuzz.ratio(wanted, pair) >= _MIN_SIMILARITY for pair in pairs
@@ -241,12 +249,17 @@ def find_names(names: Iterable[str], lines: Iterable[str]) -> tuple[str, ...]:
 
 
 def _is_shared(name: str, others: Iterable[str]) -> bool:
-    """Vrai si un autre casting contient ce nom, ou un nom qu'on confondrait."""
+    """
+    Vrai si un autre casting contient ce nom, ou un nom qu'on confondrait.
+
+    Un nom jamais cherché (trop court, un seul mot) ne masque pas les autres :
+    « Lee » ne rend pas « Christopher Lee » commun.
+    """
     wanted = _normalize(name)
     return any(
         _in_line(wanted, other) or _in_line(other, wanted)
         for other in map(_normalize, others)
-        if other
+        if _is_searchable(other)
     )
 
 
@@ -426,9 +439,13 @@ def missing_prerequisites() -> str:
     install = "sudo apt install tesseract-ocr tesseract-ocr-fra"
     if not shutil.which("tesseract"):
         return f"Tesseract est absent ({install})"
-    listing = subprocess.run(
-        ["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10
-    )
+    try:
+        listing = subprocess.run(
+            ["tesseract", "--list-langs"], capture_output=True, text=True, timeout=10
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        logger.warning(f"Tesseract ne répond pas : {e}")
+        return "Tesseract ne répond pas"
     installed = (listing.stdout + listing.stderr).split()
     missing = [lang for lang in _LANGUAGES if lang not in installed]
     if missing:
@@ -455,7 +472,8 @@ async def _run(*command: str, stdin: Optional[bytes] = None) -> bytes:
         output, _ = await process.communicate(stdin)
     finally:
         if process.returncode is None:
-            process.kill()
+            with contextlib.suppress(ProcessLookupError):
+                process.kill()
             await process.wait()
     return output if process.returncode == 0 else b""
 
@@ -667,7 +685,14 @@ async def verify_by_credits(
         try:
             async with asyncio.timeout(timeout):
                 for zone in zones:
-                    await reader.read(file, zone, lines)
+                    if zone == "opening":
+                        try:
+                            async with asyncio.timeout(timeout * _OPENING_SHARE):
+                                await reader.read(file, zone, lines)
+                        except TimeoutError:
+                            logger.info(f"Générique de début écourté : {file.name}")
+                    else:
+                        await reader.read(file, zone, lines)
                     verdict = judge()
                     if verdict.is_strong:
                         break

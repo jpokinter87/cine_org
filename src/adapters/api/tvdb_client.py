@@ -351,7 +351,10 @@ class TVDBClient(IMediaAPIClient):
             for c in series.get("characters") or []
             if c.get("peopleType") == "Actor" and c.get("personName")
         ]
-        actors.sort(key=lambda c: c.get("sort") or 0)
+        # Sans rang : figurant probable, après les acteurs classés
+        actors.sort(
+            key=lambda c: c["sort"] if c.get("sort") is not None else float("inf")
+        )
         unique = dict.fromkeys(c["personName"] for c in actors)
         names = tuple(unique)[:MAX_CREDIT_ACTORS]
 

@@ -165,13 +165,17 @@ async def _verify_by_credits(
         console.print(f"[red]Vérification indisponible : {missing}[/red]")
         return None
 
-    with console.status("Lecture du générique…"):
-        verdict = await verify_by_credits(
-            pending.video_file.path,
-            candidates,
-            service.get_credit_names,
-            is_series=determine_is_series(pending),
-        )
+    try:
+        with console.status("Lecture du générique…"):
+            verdict = await verify_by_credits(
+                pending.video_file.path,
+                candidates,
+                service.get_credit_names,
+                is_series=determine_is_series(pending),
+            )
+    except OSError as e:
+        console.print(f"[red]Lecture du générique impossible : {escape(str(e))}[/red]")
+        return None
 
     if verdict.year:
         console.print(f"  Copyright le plus récent : {verdict.year}")
