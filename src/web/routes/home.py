@@ -246,3 +246,16 @@ async def home(request: Request):
             "recent_items": recent_items,
         },
     )
+
+
+@router.get("/resume-section")
+async def resume_section(request: Request):
+    """Fragment HTMX de la section « Reprendre la lecture » (rafraîchi en temps réel)."""
+    viewer = get_current_viewer(request)
+    with session_scope() as session:
+        in_progress = _build_in_progress(session, viewer, limit=8)
+    return templates.TemplateResponse(
+        request,
+        "_resume_section.html",
+        {"in_progress": in_progress},
+    )

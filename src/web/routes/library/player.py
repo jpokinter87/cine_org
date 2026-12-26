@@ -134,14 +134,14 @@ async def _monitor_mpv_ipc(
     proc: subprocess.Popen,
     socket_path: Path,
     ctx: _PlaybackContext,
-    poll_interval: float = 5.0,
+    poll_interval: float = 1.0,
 ) -> None:
     """Interroge régulièrement le socket IPC mpv et persiste la position en base."""
     last_pos: Optional[int] = None
     last_dur: Optional[int] = None
     try:
         # Laisser mpv créer son socket IPC avant le 1er sondage
-        await asyncio.sleep(1.5)
+        await asyncio.sleep(0.8)
         while proc.poll() is None:
             progress = await asyncio.to_thread(query_mpv_progress, socket_path)
             if progress is not None:
@@ -582,11 +582,17 @@ async def play_status(
     safe_type = entity_type if entity_type in _VALID_ENTITY_TYPES else "movies"
     if pid == 0:
         # PID 0 = erreur affichée temporairement, restaurer le bouton
-        return HTMLResponse(_play_button_html(safe_type, entity_id))
+        return HTMLResponse(
+            _play_button_html(safe_type, entity_id),
+            headers={"HX-Trigger": "playbackEnded"},
+        )
 
     entry = _active_players.get(pid)
     if not entry:
-        return HTMLResponse(_play_button_html(safe_type, entity_id))
+        return HTMLResponse(
+            _play_button_html(safe_type, entity_id),
+            headers={"HX-Trigger": "playbackEnded"},
+        )
 
     proc, is_remote, profile_name = entry
 
@@ -596,7 +602,10 @@ async def play_status(
         error = _dunehd_errors.pop(pid, None)
         if error:
             return HTMLResponse(_error_html(f"DuneHD : {error}", safe_type, entity_id))
-        return HTMLResponse(_play_button_html(safe_type, entity_id))
+        return HTMLResponse(
+            _play_button_html(safe_type, entity_id),
+            headers={"HX-Trigger": "playbackEnded"},
+        )
 
     if proc.poll() is None:
         # Processus encore vivant — continuer le polling
@@ -633,7 +642,10 @@ async def play_status(
             msg = f"Erreur lecture (code {proc.returncode})"
         return HTMLResponse(_error_html(msg, safe_type, entity_id))
 
-    return HTMLResponse(_play_button_html(safe_type, entity_id))
+    return HTMLResponse(
+        _play_button_html(safe_type, entity_id),
+        headers={"HX-Trigger": "playbackEnded"},
+    )
 
 
 def _playing_response(
@@ -954,7 +966,7 @@ async def clear_playback_position_route(
     viewer = get_current_viewer(request)
     with session_scope(get_session) as session:
         viewer_state.clear_playback_position(session, viewer, entity_type, entity_id)
-    return HTMLResponse("")
+    return HTMLResponse("", headers={"HX-Trigger": "playbackEnded"})
 
 
 def _entity_video_file(entity_type: str, entity_id: int) -> Path | None:
