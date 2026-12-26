@@ -71,7 +71,7 @@ def client(engine, monkeypatch):
     container.tmdb_client.return_value = tmdb
     container.file_system.return_value = MagicMock()
     app.state.container = container
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 def _series(engine, title, tmdb_id, *, filed: bool) -> int:

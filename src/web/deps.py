@@ -6,6 +6,7 @@ Fournit les templates Jinja2 utilisées par toutes les routes.
 
 from pathlib import Path
 
+from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
 from ..version import get_version
@@ -62,3 +63,17 @@ def is_master_request(request) -> bool:
         return True
     server = request.scope.get("server")
     return bool(server) and server[0] == host
+
+
+def master_only(request) -> HTMLResponse | None:
+    """Refus 403 pour une modification demandée d'un autre poste, sinon None."""
+    if is_master_request(request):
+        return None
+    return HTMLResponse(
+        "<p>Modification autorisée uniquement depuis la machine maître.</p>",
+        status_code=403,
+    )
+
+
+# Pour masquer, hors de la machine maître, les boutons qui seraient refusés
+templates.env.globals["is_master_request"] = is_master_request

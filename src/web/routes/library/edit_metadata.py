@@ -33,7 +33,7 @@ from ....services.metadata_overrides import (
     save_poster_from_url,
     save_poster_upload,
 )
-from ...deps import templates
+from ...deps import master_only, templates
 from .helpers import _poster_url
 
 
@@ -143,6 +143,8 @@ async def edit_metadata_save(
     preserve_overrides est calcule automatiquement : True si au moins un
     override est defini a l'issue de la sauvegarde, False sinon.
     """
+    if (denied := master_only(request)) is not None:
+        return denied
     form = await request.form()
     poster_mode = str(form.get("poster_mode", "keep"))
     overview = str(form.get("overview_override", "")).strip()

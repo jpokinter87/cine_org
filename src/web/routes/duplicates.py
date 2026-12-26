@@ -20,7 +20,7 @@ from src.adapters.cli.commands.duplicates_command import (
 from src.infrastructure.persistence.database import get_session
 from src.services.quality_scorer import calculate_quality_score
 
-from ..deps import is_master_request, templates
+from ..deps import is_master_request, master_only, templates
 from .library.delete import forget_video_file
 
 router = APIRouter(prefix="/duplicates", tags=["duplicates"])
@@ -158,6 +158,8 @@ async def duplicates_page(request: Request):
 @router.post("/whitelist-add", response_class=HTMLResponse)
 async def whitelist_add(request: Request, tmdb_id: int = Form(...)):
     """Ajoute un tmdb_id a la whitelist."""
+    if (denied := master_only(request)) is not None:
+        return denied
     wl = _load_whitelist(_WHITELIST_PATH)
     if tmdb_id not in wl["whitelist"]:
         wl["whitelist"].append(tmdb_id)
@@ -178,6 +180,8 @@ async def whitelist_add(request: Request, tmdb_id: int = Form(...)):
 @router.post("/whitelist-remove", response_class=HTMLResponse)
 async def whitelist_remove(request: Request, tmdb_id: int = Form(...)):
     """Retire un tmdb_id de la whitelist."""
+    if (denied := master_only(request)) is not None:
+        return denied
     wl = _load_whitelist(_WHITELIST_PATH)
     if tmdb_id in wl["whitelist"]:
         wl["whitelist"].remove(tmdb_id)

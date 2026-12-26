@@ -130,11 +130,17 @@ async def library_index(
                 if person_role == "director":
                     movie_stmt = movie_stmt.where(MovieModel.director.contains(person))
                 elif person_role == "actor":
-                    movie_stmt = movie_stmt.where(MovieModel.cast_json.contains(person))
+                    movie_stmt = movie_stmt.where(
+                        MovieModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
+                    )
                 else:
                     movie_stmt = movie_stmt.where(
                         MovieModel.director.contains(person)
-                        | MovieModel.cast_json.contains(person)
+                        | MovieModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
                     )
             if codec_video:
                 movie_stmt = movie_stmt.where(MovieModel.codec_video == codec_video)
@@ -239,12 +245,16 @@ async def library_index(
                     )
                 elif person_role == "actor":
                     series_stmt = series_stmt.where(
-                        SeriesModel.cast_json.contains(person)
+                        SeriesModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
                     )
                 else:
                     series_stmt = series_stmt.where(
                         SeriesModel.director.contains(person)
-                        | SeriesModel.cast_json.contains(person)
+                        | SeriesModel.cast_json.contains(
+                            _genre_json_escaped(person), autoescape=True
+                        )
                     )
 
             if no_poster == "1":

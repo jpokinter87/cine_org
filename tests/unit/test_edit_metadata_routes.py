@@ -81,7 +81,7 @@ def client(engine, storage_dir, monkeypatch):
 
     app = FastAPI()
     app.include_router(edit_metadata.router, prefix="/library")
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 50000))
 
 
 def _create_movie(session, **kwargs) -> int:

@@ -25,7 +25,7 @@ from ....infrastructure.persistence.models import (
     MovieVersionModel,
     SeriesModel,
 )
-from ...deps import templates
+from ...deps import master_only, templates
 from ..quality import _remove_from_cache as _remove_from_quality_cache
 from ..validation import ExternalIdType, lookup_external_id
 from .helpers import (
@@ -503,6 +503,8 @@ async def movie_reassociate_apply(
     tmdb_id: str = Form(...),
 ):
     """Applique la re-association d'un film avec un nouveau resultat TMDB."""
+    if (denied := master_only(request)) is not None:
+        return denied
     container = request.app.state.container
     tmdb_client = container.tmdb_client()
 
@@ -859,6 +861,8 @@ async def series_reassociate_apply(
     tmdb_id: str = Form(...),
 ):
     """Applique la re-association d'une serie avec un nouveau resultat TMDB."""
+    if (denied := master_only(request)) is not None:
+        return denied
     container = request.app.state.container
     tmdb_client = container.tmdb_client()
 
