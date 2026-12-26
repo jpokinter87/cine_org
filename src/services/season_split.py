@@ -93,6 +93,9 @@ def solve_split(
         Les solutions, chacune donnant le nombre de fichiers par épisode.
     """
     solutions: list[tuple[int, ...]] = []
+    # (fichier, épisode) déjà explorés sans solution : sans cette mémoire, le
+    # nombre de chemins explose sur une longue saison d'épisodes courts.
+    dead: set[tuple[int, int]] = set()
 
     def _search(start: int, sizes: tuple[int, ...]) -> None:
         if len(solutions) >= limit:
@@ -105,12 +108,18 @@ def solve_split(
             return
         if not episodes_left <= files_left <= episodes_left * MAX_PARTS:
             return
+        state = (start, len(sizes))
+        if state in dead:
+            return
+        found_before = len(solutions)
         for size in range(1, MAX_PARTS + 1):
             group = durations[start : start + size]
             if len(group) == size and _within_tolerance(
                 sum(group), runtimes[len(sizes)]
             ):
                 _search(start + size, (*sizes, size))
+        if len(solutions) == found_before:
+            dead.add(state)
 
     _search(0, ())
     return solutions
