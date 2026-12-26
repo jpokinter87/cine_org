@@ -79,3 +79,10 @@ async def test_saisie_nettoyee():
     service.search_by_external_id.assert_awaited_once_with(
         "imdb", "tt0133093", is_series=False
     )
+
+
+def test_titre_lu_avec_le_codec_av1():
+    from src.utils.helpers import filename_title
+
+    name = "Spider-Noir.S01E01.MULTi.1080p.AV1-jaaj.mkv"
+    assert filename_title(name) == "Spider-Noir"

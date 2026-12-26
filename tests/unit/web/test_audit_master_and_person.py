@@ -68,4 +68,5 @@ def test_doublons_sans_boutons_reserves_d_un_autre_poste(app):
         for host in ("127.0.0.1", "192.168.1.42")
     ]
     assert ["whitelist-add" in page for page in pages] == [True, False]
+    assert ['class="dup-btn-trash"' in page for page in pages] == [True, False]
     assert ["movies/2/reassociate" in page for page in pages] == [True, False]

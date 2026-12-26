@@ -246,7 +246,8 @@ def filename_title(filename: str) -> str:
     Un titre fait d'un seul nombre (« 1984.mkv », « 1923.S01E01.mkv ») est pris
     par guessit pour l'année : il est rendu comme titre.
     """
-    from guessit import guessit
+    # Même lecture que le parser de l'application (codec AV1 compris)
+    from src.adapters.parsing.guessit_parser import _guessit_api
 
-    info = guessit(filename)
+    info = _guessit_api.guessit(filename)
     return str(info.get("title") or info.get("year") or "")
