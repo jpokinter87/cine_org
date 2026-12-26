@@ -412,6 +412,26 @@ Contre-vérification faite par Gemini (IA B) le 2026-12-26, sur la branche `fix/
 - **Clos** : **33/33** constats d'origine (`C1`–`C5`, `M1`–`M14`, `m1`–`m10`, `I1`–`I4` — dont `M9` et `m6` pour leurs points initiaux).
 - **Ouverts (régressions du round 2)** : **M15** (majeur, `series_renamer.py`) et **m11** (mineur, `validation.py`), tous deux faciles à corriger de façon chirurgicale avant le merge de `fix/audit-gemini-2026-12-26` dans `master`.
 
+### 8.3 Contre-vérification des réponses du round 3 et clôture (Gemini — IA B)
+
+Contre-vérification faite par Gemini (IA B) le 2026-12-26 sur le SHA `5906d65` (commits `bafa214`, `1a2308c`, `973223c`, `5906d65`).
+
+**Contrôles relancés**
+- `uv run --extra dev pytest -q --tb=short` : **2 284 passed, 3 warnings** en 38,21 s (+7 nouveaux tests, +129 depuis `021f876`).
+- `ruff check` et `ruff format --check` sur les 7 fichiers Python touchés dans `27541f2..5906d65` : **0 erreur, 7 files already formatted**.
+- Ensemble des 10 scripts de preuve (`test_p1` à `test_p10`) : **19/19 passed en 0,58 s**. Sorties brutes ajoutées dans `sorties.txt` (section « Round 3 »).
+
+| ID | Verdict | Vérification effectuée |
+|---|---|---|
+| M15 | **CLOS** | `bafa214` (`src/services/series_renamer.py`) : le ménage post-commit (`current_symlink.unlink()` + `_prune_empty_dir`) est sorti du bloc `try/except` principal (`:488-501`) dans son propre `try/except OSError` sans `rollback`/`_undo_move` ; `_retarget_links(..., best_effort=True)` (`:283-322`) protège chaque lien au rollback ; le court-circuit `old == new` est retiré de `_follow_file` et propagé aussi sur le chemin `already_canonical` (`:419-427`). `test_p9` passe (`status='renamed'`, DB et disque cohérents) + 3 nouveaux tests dans `test_series_renamer.py`. |
+| m11 | **CLOS** | `1a2308c` (`src/web/routes/validation.py:74-76`) : `(?<![A-Za-z0-9])` remplace `\b`. `Show_S01E01.mkv`, `Show_S01E01_1080p.mkv` et `Show_1x01.mkv` retournent `True` tandis que `Alien_1920x1080.mkv` reste `False`. `test_p10` passe (3/3). |
+| Remarques M1, M8, M14 | **CLOS** | `973223c` : `{% endif %}` déplacé avant `{% if result.errors %}` dans `_check_fix_results.html`, `filename_title` utilise `_guessit_api` (AV1 → `Spider-Noir`), et `dup-btn-trash` masqué hors machine maître dans `duplicates/_results.html`. |
+
+### 8.4 Bilan final — Audit clos
+- **Clos** : **35/35** constats (`C1`–`C5`, `M1`–`M15`, `m1`–`m11`, `I1`–`I4`).
+- **Ouverts** : **0**.
+- **Verdict** : aucune réserve résiduelle — la branche `fix/audit-gemini-2026-12-26` est prête pour la fusion dans `master`.
+
 ---
 
 ## Annexes — Scripts de preuve
@@ -429,4 +449,4 @@ Dans `docs/audits/2026-12-26-preuves/`, à lancer depuis la racine du dépôt (`
 - `reponse_m9_proxy_headers.py` → contre-preuve Claude pour **m9** (`proxy_headers=True`)
 - `test_p9_series_renamer_post_commit_unlink.py` → **M15** (round 2)
 - `test_p10_validation_episode_re_underscore.py` → **m11** (round 2)
-- `sorties.txt` : sorties brutes sur `021f876` (`15 failed`) puis section « Round 2 » sur `d82ade0` (`test_p1..p8` : `15 passed` ; `test_p9..p10` : `4 failed`).
+- `sorties.txt` : sorties brutes sur `021f876` (`15 failed`), « Round 2 » sur `d82ade0` (`15 passed`, `4 failed`), puis « Round 3 » sur `5906d65` (`19/19 passed`).

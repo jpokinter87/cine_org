@@ -4,8 +4,9 @@
   "auditeur": "gemini",
   "sha_audite": "021f876",
   "sha_base": "84243ac",
-  "sha_contre_verification": "d82ade0",
-  "round": 3,
+  "sha_contre_verification": "5906d65",
+  "round": 4,
+  "clos": true,
   "constats": {
     "C1": {
       "gravite": "critique",
@@ -166,7 +167,7 @@
     "M15": {
       "gravite": "majeur",
       "confiance": "CONFIRMÉ",
-      "statut": "corrige",
+      "statut": "clos",
       "origine": "régression du correctif M9 (190cf8d)",
       "preuve": "docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py",
       "correctif": "bafa214"
@@ -174,7 +175,7 @@
     "m11": {
       "gravite": "mineur",
       "confiance": "CONFIRMÉ",
-      "statut": "corrige",
+      "statut": "clos",
       "origine": "régression du correctif m6 (38192a0)",
       "preuve": "docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py",
       "correctif": "1a2308c"
