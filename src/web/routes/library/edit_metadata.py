@@ -13,19 +13,22 @@ Routes :
 
 from __future__ import annotations
 
+import asyncio
+import html
 import json
 import mimetypes
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 
 from ....config import Settings
 from ....infrastructure.persistence.database import get_session
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
 from ....services.metadata_overrides import (
-    find_poster,
+    MAX_POSTER_SIZE_BYTES,
+    delete_poster,
     get_metadata_dir,
     save_poster_from_url,
     save_poster_upload,
@@ -171,7 +174,12 @@ async def edit_metadata_save(
                     '<div class="edit-error">Aucun fichier reçu.</div>',
                     status_code=400,
                 )
-            content = await upload.read()
+            content = await upload.read(MAX_POSTER_SIZE_BYTES + 1)
+            if len(content) > MAX_POSTER_SIZE_BYTES:
+                return HTMLResponse(
+                    '<div class="edit-error">Image trop volumineuse (max 10 Mo).</div>',
+                    status_code=400,
+                )
             try:
                 path = save_poster_upload(
                     storage_dir,
@@ -182,7 +190,8 @@ async def edit_metadata_save(
                 )
             except ValueError as exc:
                 return HTMLResponse(
-                    f'<div class="edit-error">{exc}</div>', status_code=400
+                    f'<div class="edit-error">{html.escape(str(exc))}</div>',
+                    status_code=400,
                 )
             entity.poster_override = str(path)
 
@@ -194,17 +203,23 @@ async def edit_metadata_save(
                     status_code=400,
                 )
             try:
-                path = save_poster_from_url(
-                    storage_dir, entity_type_singular, entity_id, url
+                path = await asyncio.to_thread(
+                    save_poster_from_url,
+                    storage_dir,
+                    entity_type_singular,
+                    entity_id,
+                    url,
                 )
             except ValueError as exc:
                 return HTMLResponse(
-                    f'<div class="edit-error">{exc}</div>', status_code=400
+                    f'<div class="edit-error">{html.escape(str(exc))}</div>',
+                    status_code=400,
                 )
             entity.poster_override = str(path)
 
         elif poster_mode == "clear":
-            # Supprime l'override d'affiche (retour API)
+            # Supprime l'override d'affiche (retour API) et nettoie le fichier local
+            delete_poster(storage_dir, entity_type_singular, entity_id)
             entity.poster_override = None
 
         # 'keep' : on ne touche pas a poster_override

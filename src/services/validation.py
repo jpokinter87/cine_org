@@ -11,7 +11,9 @@ Responsabilites:
 - Gestion des statuts (pending, validated, rejected)
 """
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+from loguru import logger
 
 from src.core.entities.video import PendingValidation, ValidationStatus
 from src.core.ports.api_clients import MediaDetails, SearchResult
@@ -21,11 +23,19 @@ from src.infrastructure.persistence.repositories.pending_validation_repository i
 from src.services.matcher import MatcherService
 from src.utils.helpers import parse_candidates
 
+if TYPE_CHECKING:
+    from src.services.anomaly_detector import ExcessSeasons
+    from src.services.season_remap import SeasonRemap
+
 
 # Seuil d'auto-validation (score minimum en pourcentage)
 THRESHOLD = 85
 # Seuil eleve pour auto-validation avec plusieurs candidats
 HIGH_CONFIDENCE_THRESHOLD = 95
+# Ecart en dessous duquel deux candidats sont consideres ex aequo (homonymes) :
+# le tri par score ne departage plus, seul l'ordre de l'API tranche, ce qui
+# n'est pas un critere fiable (TMDB classe par popularite).
+AMBIGUITY_MARGIN = 2.0
 
 
 class ValidationService:
@@ -81,6 +91,11 @@ class ValidationService:
         L'auto-validation est possible si:
         - Candidat unique avec score >= 85%
         - OU plusieurs candidats mais le premier a un score >= 95% (haute confiance)
+          ET le deuxieme est nettement en retrait (ecart >= AMBIGUITY_MARGIN)
+
+        Deux candidats ex aequo signalent des homonymes (ex: « The Killing »
+        danoise de 2007 et sa reprise americaine de 2011) : le score ne les
+        departage pas, la decision revient a l'utilisateur.
 
         Args:
             candidates: Liste des candidats avec leur score
@@ -91,17 +106,75 @@ class ValidationService:
         if not candidates:
             return False
 
-        best_score = candidates[0].score
-
         # Cas 1: Candidat unique avec score >= 85%
         if len(candidates) == 1:
-            return best_score >= THRESHOLD
+            return candidates[0].score >= THRESHOLD
 
-        # Cas 2: Plusieurs candidats mais score tres eleve (>= 95%)
+        # Cas 2: Plusieurs candidats — évaluer les 2 meilleurs scores sur toute la liste
+        # (pour les films, candidates peut être triée par proximité de durée et non par score)
+        sorted_by_score = sorted(candidates, key=lambda c: c.score, reverse=True)
+        best_score = sorted_by_score[0].score
+        second_score = sorted_by_score[1].score
+
+        # Ne pas auto-valider candidates[0] s'il n'est pas réellement le meilleur score
+        if candidates[0].score < best_score:
+            return False
+
         if best_score >= HIGH_CONFIDENCE_THRESHOLD:
-            return True
+            return best_score - second_score >= AMBIGUITY_MARGIN
 
         return False
+
+    def collect_ambiguous_ids(self, pendings: list[PendingValidation]) -> set[str]:
+        """
+        Repere les fichiers d'un meme lot dont l'auto-validation eclaterait la serie.
+
+        Les fichiers sont regroupes par titre extrait du nom de fichier. Si, au
+        sein d'un groupe, les meilleurs candidats ne designent pas tous la meme
+        fiche, l'ensemble du groupe est renvoye : aucun de ces fichiers ne doit
+        etre auto-valide, la decision revient a l'utilisateur.
+
+        Cas type : une saison plus longue que le canon de la fiche retenue fait
+        basculer les derniers episodes sur une fiche homonyme (« The Killing »
+        2011 pour S01E01-E13, 2007 pour S01E14-E20).
+
+        Seuls les fichiers dont le meilleur candidat atteint le seuil de haute
+        confiance sont pris en compte : un matching douteux isole ne doit pas
+        bloquer tout un lot par ailleurs coherent. En revanche les fichiers
+        ecartes par l'ex aequo comptent, sans quoi le lot serait juge coherent
+        sur les seuls episodes hors canon.
+
+        Args:
+            pendings: Validations en attente du lot courant
+
+        Returns:
+            Ensemble des identifiants de PendingValidation a ne pas auto-valider
+        """
+        from guessit import guessit
+
+        groups: dict[str, list[tuple[str, tuple[str, str]]]] = {}
+
+        for pending in pendings:
+            if not pending.id:
+                continue
+            candidates = self._parse_candidates(pending.candidates)
+            if not candidates or candidates[0].score < HIGH_CONFIDENCE_THRESHOLD:
+                continue
+            filename = pending.video_file.filename if pending.video_file else ""
+            if not filename:
+                continue
+            title = str(guessit(filename).get("title", "")).lower().strip()
+            if not title:
+                continue
+            best = candidates[0]
+            groups.setdefault(title, []).append((pending.id, (best.id, best.source)))
+
+        ambiguous: set[str] = set()
+        for entries in groups.values():
+            if len({ref for _, ref in entries}) > 1:
+                ambiguous.update(pending_id for pending_id, _ in entries)
+
+        return ambiguous
 
     async def process_auto_validation(
         self, pending: PendingValidation
@@ -277,9 +350,14 @@ class ValidationService:
         Permet a l'utilisateur de rechercher un media par titre
         si les resultats automatiques ne correspondent pas.
 
+        Les series sont cherchees directement sur TVDB (l'API v4 a restaure la
+        recherche par nom que la v3 avait retiree) : les candidats portent donc
+        leur identifiant TVDB natif, et tout l'aval (episodes, completude) reste
+        sur TVDB par ID — meme chemin que le workflow ``process``.
+
         Args:
             query: Titre a rechercher
-            is_series: True pour chercher une serie (TVDB), False pour un film (TMDB)
+            is_series: True pour chercher une serie, False pour un film
             year: Annee optionnelle pour filtrer les resultats
 
         Returns:
@@ -292,6 +370,7 @@ class ValidationService:
             api_key = getattr(self._tvdb_client, "_api_key", None)
             if not api_key:
                 return []
+
             return await self._tvdb_client.search(query, year=year)
         else:
             if self._tmdb_client is None:
@@ -302,21 +381,121 @@ class ValidationService:
                 return []
             return await self._tmdb_client.search(query, year=year)
 
+    async def collect_season_remap_ids(
+        self, pendings: list[PendingValidation]
+    ) -> dict[str, "SeasonRemap"]:
+        """
+        Repere les fichiers dont la numerotation est decalee par rapport au canon.
+
+        Les teams livrent les arcs d'anime en cours numerotes S01/S02/S03 alors
+        que le fournisseur les range dans une saison a numerotation continue
+        (Bleach TYBW = saison 17 de BLEACH). Auto-valider ces fichiers leur
+        collerait les titres d'une saison sans rapport : ils partent en
+        validation manuelle avec la proposition de realignement.
+
+        Args:
+            pendings: Validations en attente du lot courant
+
+        Returns:
+            ``{id_de_pending: realignement propose}``, vide si aucun decalage
+        """
+        # Imports locaux : meme parser saison/episode que le chemin de
+        # transfert (cf. anomaly_detector), et evite un cycle services <-> services.
+        from src.adapters.cli.helpers import _extract_series_info
+        from src.services import season_remap as season_remap_module
+        from src.services.episode_remap import find_remap
+        from src.services.season_remap import SeasonRemap
+
+        if self._tvdb_client is None:
+            return {}
+
+        detected: dict[str, SeasonRemap] = {}
+        for pending in pendings:
+            if not pending.id:
+                continue
+            candidates = self._parse_candidates(pending.candidates)
+            if not candidates or candidates[0].source != "tvdb":
+                continue
+            filename = pending.video_file.filename if pending.video_file else ""
+            if not filename:
+                continue
+            # Saison redécoupée : le numéro a déjà été confirmé
+            if find_remap(
+                getattr(self._pending_repo, "_session", None), pending.video_file.path
+            ):
+                continue
+
+            season, episode = _extract_series_info(filename)
+            remap = await season_remap_module.detect_season_remap(
+                self._tvdb_client,
+                series_id=candidates[0].id,
+                series_title=candidates[0].title,
+                filename=filename,
+                season=season,
+                episode=episode,
+            )
+            if remap is not None:
+                detected[pending.id] = remap
+
+        return detected
+
+    async def collect_excess_seasons(
+        self, pendings: list[PendingValidation]
+    ) -> "ExcessSeasons":
+        """
+        Repere les saisons ayant plus de fichiers que TVDB n'a d'episodes.
+
+        Tous leurs fichiers partent en validation manuelle : si un episode est
+        livre en deux parties, tous les numeros suivants sont decales.
+
+        Args:
+            pendings: Validations en attente du lot courant
+
+        Returns:
+            Les ids a exclure de la validation automatique et les libelles.
+        """
+        from src.services.anomaly_detector import AnomalyDetector, ExcessSeasons
+
+        found = ExcessSeasons()
+        if self._tvdb_client is None:
+            return found
+        try:
+            groups = await AnomalyDetector(
+                session=getattr(self._pending_repo, "_session", None),
+                tvdb_client=self._tvdb_client,
+                pending_repo=self._pending_repo,
+            ).find_excess_episode_groups(pendings=pendings)
+        except Exception as exc:
+            logger.warning("Détection des saisons en excédent échouée : {}", exc)
+            return found
+        for group in groups:
+            found.pending_ids |= group.season_pending_ids
+            found.labels.append(group.summary)
+        return found
+
     async def search_by_external_id(
-        self, id_type: str, id_value: str
+        self, id_type: str, id_value: str, is_series: bool = False
     ) -> Optional[MediaDetails]:
         """
         Recherche un media par son ID externe.
 
         Permet de rechercher directement par ID TMDB, TVDB ou IMDB.
 
+        Avec is_series, la fiche retournee porte toujours l'ID TMDB d'une serie :
+        TMDB numerote films et series separement (245078 est un film et la serie
+        « Deep »), et un ID TVDB relu comme ID TMDB designerait une autre serie.
+
         Args:
             id_type: Type d'ID ("tmdb", "tvdb", "imdb")
             id_value: Valeur de l'ID
+            is_series: True pour n'accepter qu'une serie TMDB
 
         Returns:
             MediaDetails si trouve, None sinon
         """
+        if is_series:
+            return await self._search_series_by_external_id(id_type, id_value)
+
         if id_type == "tmdb":
             if self._tmdb_client is None:
                 return None
@@ -334,14 +513,64 @@ class ValidationService:
             return await self._tvdb_client.get_details(id_value)
 
         elif id_type == "imdb":
-            if self._tmdb_client is None:
-                return None
-            api_key = getattr(self._tmdb_client, "_api_key", None)
-            if not api_key:
-                return None
-            return await self._tmdb_client.find_by_imdb_id(id_value)
+            return await self._find_by_imdb_id(id_value)
 
         return None
+
+    async def _search_series_by_external_id(
+        self, id_type: str, id_value: str
+    ) -> Optional[MediaDetails]:
+        """Resout un ID externe en serie TMDB, None si ce n'en est pas une."""
+        if not getattr(self._tmdb_client, "_api_key", None):
+            return None
+
+        if id_type == "tmdb":
+            details = await self._tmdb_client.get_tv_details(id_value)
+        elif id_type == "tvdb":
+            details = await self._tmdb_client.find_by_external_id(id_value, "tvdb_id")
+        elif id_type == "imdb":
+            details = await self._find_by_imdb_id(id_value)
+        else:
+            return None
+
+        return details if details is not None and details.is_tv else None
+
+    async def _find_by_imdb_id(self, imdb_id: str) -> Optional[MediaDetails]:
+        """
+        Resout un ID IMDb en MediaDetails TMDB, avec relais TVDB.
+
+        L'index inverse TMDB /find ne couvre pas tous les IDs IMDb : les arcs
+        d'anime publies sur IMDb comme titres distincts (ex. tt14986406,
+        *Bleach: Thousand-Year Blood War*) n'y figurent pas. TVDB les rattache
+        en revanche a leur serie parente : on relaie donc IMDb -> ID de serie
+        TVDB -> TMDB /find?external_source=tvdb_id, ce qui garde l'ID retourne
+        dans l'espace TMDB attendu par les appelants.
+
+        Args:
+            imdb_id: ID IMDb (format ttXXXXXXX)
+
+        Returns:
+            MediaDetails si trouve, None sinon
+        """
+        if self._tmdb_client is None:
+            return None
+        if not getattr(self._tmdb_client, "_api_key", None):
+            return None
+
+        details = await self._tmdb_client.find_by_imdb_id(imdb_id)
+        if details is not None:
+            return details
+
+        if self._tvdb_client is None:
+            return None
+        if not getattr(self._tvdb_client, "_api_key", None):
+            return None
+
+        tvdb_series_id = await self._tvdb_client.find_series_id_by_imdb_id(imdb_id)
+        if tvdb_series_id is None:
+            return None
+
+        return await self._tmdb_client.find_by_external_id(tvdb_series_id, "tvdb_id")
 
     def list_pending(self) -> list[PendingValidation]:
         """

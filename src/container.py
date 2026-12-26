@@ -8,11 +8,14 @@ Inclut les repositories SQLModel et les services de persistance.
 from dependency_injector import containers, providers
 
 from .adapters.api.cache import APICache
+from .adapters.api.jellyfin_client import JellyfinClient
 from .adapters.api.tmdb_client import TMDBClient
 from .adapters.api.tvdb_client import TVDBClient
+from .adapters.funnel import FunnelController
 from .adapters.file_system import FileSystemAdapter
 from .adapters.parsing.guessit_parser import GuessitFilenameParser
 from .adapters.parsing.mediainfo_extractor import MediaInfoExtractor
+from .adapters.torrent.deluge_client import build_torrent_client
 from .config import Settings
 from .infrastructure.persistence.database import init_db, get_session
 from .infrastructure.persistence.repositories import (
@@ -32,12 +35,15 @@ from .services.cleanup import CleanupService
 from .services.integrity import IntegrityChecker
 from .services.repair import RepairService
 from .services.matcher import MatcherService
+from .services.download_guard import DownloadGuard
+from .services.episode_remap import load_merged_part_paths
 from .services.scanner import ScannerService
 from .services.renamer import RenamerService
 from .services.organizer import OrganizerService
 from .services.quality_scorer import QualityScorerService
 from .services.transferer import TransfererService
 from .services.validation import ValidationService
+from .services.share.share_service import ShareService
 from .services.workflow import WorkflowService
 
 
@@ -74,13 +80,19 @@ class Container(containers.DeclarativeContainer):
     filename_parser = providers.Singleton(GuessitFilenameParser)
     media_info_extractor = providers.Singleton(MediaInfoExtractor)
 
+    # Client BitTorrent (Deluge) : None si CINEORG_DELUGE_* non renseignés
+    torrent_client = providers.Factory(build_torrent_client, settings=config)
+
     # Services
+    # Un scanner (donc un garde-fou, donc une requête Deluge) par scan
     scanner_service = providers.Factory(
         ScannerService,
         file_system=file_system,
         filename_parser=filename_parser,
         media_info_extractor=media_info_extractor,
         settings=config,
+        download_guard=providers.Factory(DownloadGuard, torrent_client=torrent_client),
+        ignored_paths=providers.Object(load_merged_part_paths),
     )
 
     # Repositories - Factory pour nouvelle instance avec session fraiche
@@ -210,8 +222,27 @@ class Container(containers.DeclarativeContainer):
     sandbox_service = providers.Factory(SandboxService)
 
     # Service de hardlinks seeding - purge et rotation
-    hardlink_service = providers.Factory(HardlinkService, settings=config)
+    hardlink_service = providers.Factory(
+        HardlinkService, settings=config, torrent_client=torrent_client
+    )
 
     # Service de workflow - Factory pour nouvelle instance a chaque execution
     # Orchestre le workflow complet de traitement des videos
     workflow_service = providers.Factory(WorkflowService)
+
+    # Partage éphémère SP3b — client Jellyfin, contrôleur Funnel, service de partage
+    jellyfin_client = providers.Singleton(
+        JellyfinClient,
+        base_url=config.provided.jellyfin_url,
+        api_key=config.provided.jellyfin_api_key,
+    )
+
+    funnel_controller = providers.Singleton(FunnelController)
+
+    share_service = providers.Factory(
+        ShareService,
+        session=session,
+        partage_dir=config.provided.jellyfin_partage_dir,
+        jellyfin_client=jellyfin_client,
+        funnel=funnel_controller,
+    )

@@ -83,7 +83,7 @@ class TestLaunchPlayer:
         assert is_remote is False
         assert pname == "Test"
         mock_popen.assert_called_once_with(
-            ["mpv", "/home/jp/Videos/film.mkv"],
+            ["mpv", "--", "/home/jp/Videos/film.mkv"],
             stdout=-3,  # subprocess.DEVNULL
             stderr=-3,
         )
@@ -130,7 +130,7 @@ class TestLaunchPlayer:
         args = mock_popen.call_args[0][0]
         assert args[0] == "ssh"
         assert "jp@192.168.1.20" in args
-        assert 'mpv "/mnt/nas/storage/Films/Alien.mkv"' in args
+        assert "mpv -- /mnt/nas/storage/Films/Alien.mkv" in args
 
     @patch("src.web.routes.library.player.get_active_profile")
     @patch("src.web.routes.library.player.subprocess.Popen")
@@ -156,9 +156,11 @@ class TestLaunchPlayer:
         args = mock_popen.call_args[0][0]
         assert args[0] == "scp"
         assert "Willow@192.168.1.27:C:/Apps/mpv_queue.txt" in args
-        # Vérifie que le fichier temporaire contient le chemin mappé
-        tmp = Path("/tmp/mpv_queue.txt")
+        # Le fichier envoyé (nom unique, juste avant la destination) contient
+        # le chemin mappé
+        tmp = Path(args[-2])
         content = tmp.read_text(encoding="utf-8")
+        tmp.unlink()
         assert "\\\\192.168.1.33\\nas64\\Films\\Alien (1979)\\Alien.mkv" == content
 
     @patch("src.web.routes.library.player.get_active_profile")
@@ -281,6 +283,7 @@ class TestSeriesPlay:
 
         mock_ep = MagicMock(spec=EpisodeModel)
         mock_ep.file_path = "/path/to/S01E01.mkv"
+        mock_ep.symlink_path = "/video/S01E01.mkv"
         mock_ep.id = 10
 
         mock_session = MagicMock()
@@ -301,7 +304,11 @@ class TestSeriesPlay:
         resp = client.post("/library/series/1/play")
         assert resp.status_code == 200
         assert "Lecture en cours" in resp.text
-        mock_launch.assert_called_once_with(Path("/path/to/S01E01.mkv"), profile_name=None)
+        mock_launch.assert_called_once_with(
+            Path("/path/to/S01E01.mkv"),
+            profile_name=None,
+            symlink_path="/video/S01E01.mkv",
+        )
 
     @patch("src.web.routes.library.player.get_session")
     def test_serie_introuvable_retourne_404(self, mock_get_session):

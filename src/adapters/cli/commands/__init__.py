@@ -63,6 +63,9 @@ from src.adapters.cli.commands.reconcile_command import (
 from src.adapters.cli.commands.migrate_series_command import (
     migrate_series,
 )
+from src.adapters.cli.commands.migrate_nas_command import (
+    migrate_nas_app,
+)
 from src.adapters.cli.commands.fix_series_symlinks_command import (
     fix_series_symlinks,
 )
@@ -74,6 +77,24 @@ from src.adapters.cli.commands.hardlink_commands import (
 )
 from src.adapters.cli.commands.rename_canonical_command import (
     rename_canonical,
+)
+from src.adapters.cli.commands.relink_command import (
+    relink_movies,
+)
+from src.adapters.cli.commands.link_movie_parts_command import (
+    link_movie_parts,
+)
+from src.adapters.cli.commands.link_movie_version_command import (
+    link_movie_version,
+)
+from src.adapters.cli.commands.completeness_command import (
+    check_completeness,
+)
+from src.adapters.cli.commands.missing_episodes_command import (
+    missing_episodes,
+)
+from src.adapters.cli.commands.jellyfin_sync_command import (
+    jellyfin_sync,
 )
 
 __all__ = [
@@ -118,8 +139,15 @@ __all__ = [
     "enrich_tvdb_ids",
     "reconcile",
     "migrate_series",
+    "migrate_nas_app",
     "fix_series_symlinks",
     "check_duplicates",
     "purge_hardlinks",
     "rename_canonical",
+    "relink_movies",
+    "link_movie_parts",
+    "link_movie_version",
+    "check_completeness",
+    "missing_episodes",
+    "jellyfin_sync",
 ]

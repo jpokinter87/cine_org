@@ -54,8 +54,9 @@ class WorkflowState:
     undersized_results: list = field(default_factory=list)
     pending_validations: list[PendingValidation] = field(default_factory=list)
 
-    # IDs créés pour nettoyage dry-run
+    # IDs créés pour nettoyage dry-run (uniquement les entrées réellement insérées)
     created_video_file_ids: list[str] = field(default_factory=list)
+    created_pending_ids: list[str] = field(default_factory=list)
 
     # Compteurs
     orphan_count: int = 0

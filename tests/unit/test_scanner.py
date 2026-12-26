@@ -527,3 +527,82 @@ class TestScanResult:
 
         # Assert
         assert len(results) == 0
+
+
+class TestScannerDownloadGuard:
+    """Le garde-fou écarte les téléchargements inachevés et les mémorise."""
+
+    @staticmethod
+    def _guard(rejected: dict[str, str]) -> MagicMock:
+        guard = MagicMock()
+        guard.check.side_effect = lambda path: rejected.get(path.name)
+        return guard
+
+    def test_incomplete_files_are_skipped_and_listed(
+        self,
+        mock_file_system: MagicMock,
+        mock_filename_parser: MagicMock,
+        mock_media_info_extractor: MagicMock,
+        test_settings: Settings,
+    ) -> None:
+        films_dir = test_settings.downloads_dir / "Films"
+        done = films_dir / "Done.2020.mkv"
+        partial = films_dir / "Partial.2021.mkv"
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=lambda d, m=0: iter([done, partial]) if "Films" in str(d) else iter([])
+        )
+        mock_file_system.get_size.return_value = 500 * 1024 * 1024
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+            download_guard=self._guard({"Partial.2021.mkv": "Deluge : 63 %"}),
+        )
+
+        results = list(scanner.scan_downloads())
+
+        assert [r.video_file.filename for r in results] == ["Done.2020.mkv"]
+        assert scanner.incomplete_files == [(partial, "Deluge : 63 %")]
+        # Pas d'extraction mediainfo sur un fichier écarté
+        mock_media_info_extractor.extract.assert_called_once_with(done)
+
+    def test_undersized_incomplete_files_are_skipped(
+        self,
+        mock_file_system: MagicMock,
+        mock_filename_parser: MagicMock,
+        mock_media_info_extractor: MagicMock,
+        test_settings: Settings,
+    ) -> None:
+        partial = test_settings.downloads_dir / "Films" / "Petit.2021.mkv"
+        partial.write_bytes(b"x")
+        mock_file_system.get_size.return_value = 50 * 1024 * 1024
+        scanner = ScannerService(
+            mock_file_system,
+            mock_filename_parser,
+            mock_media_info_extractor,
+            test_settings,
+            download_guard=self._guard({"Petit.2021.mkv": "40 % de blocs vides"}),
+        )
+
+        assert list(scanner.scan_undersized_files()) == []
+        assert scanner.incomplete_files == [(partial, "40 % de blocs vides")]
+
+    def test_without_guard_nothing_is_checked(
+        self,
+        mock_file_system: MagicMock,
+        mock_filename_parser: MagicMock,
+        mock_media_info_extractor: MagicMock,
+        test_settings: Settings,
+    ) -> None:
+        movie = test_settings.downloads_dir / "Films" / "Movie.2020.mkv"
+        mock_file_system.list_video_files = MagicMock(
+            side_effect=lambda d, m=0: iter([movie]) if "Films" in str(d) else iter([])
+        )
+        mock_file_system.get_size.return_value = 500 * 1024 * 1024
+        scanner = ScannerService(
+            mock_file_system, mock_filename_parser, mock_media_info_extractor, test_settings
+        )
+
+        assert len(list(scanner.scan_downloads())) == 1
+        assert scanner.incomplete_files == []

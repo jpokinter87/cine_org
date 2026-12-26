@@ -190,16 +190,8 @@ def score_resolution(resolution: Optional[Resolution]) -> float:
     if resolution is None:
         return 0
 
-    height = resolution.height
-
-    if height >= 2160:
-        return 100
-    elif height >= 1080:
-        return 75
-    elif height >= 720:
-        return 50
-    else:
-        return 25
+    label_scores = {"4K": 100, "1080p": 75, "720p": 50, "SD": 25}
+    return label_scores.get(resolution.label, 25)
 
 
 def score_video_codec(codec: Optional[VideoCodec]) -> float:

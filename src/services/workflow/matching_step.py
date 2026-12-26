@@ -77,12 +77,18 @@ class MatchingStepMixin:
                     result, max_ep, series_cache, session=pending_repo._session
                 )
 
+                existed = (
+                    video_file.path is not None
+                    and video_file_repo.get_by_path(video_file.path) is not None
+                )
                 saved_vf = video_file_repo.save(video_file)
-                if saved_vf.id:
+                if saved_vf.id and not existed:
                     state.created_video_file_ids.append(saved_vf.id)
 
                 pending.video_file = saved_vf
-                pending_repo.save(pending)
+                saved_pending = pending_repo.save(pending)
+                if saved_pending and saved_pending.id:
+                    state.created_pending_ids.append(saved_pending.id)
 
                 progress.advance(match_task)
 
@@ -124,6 +130,21 @@ class MatchingStepMixin:
 
         pending_list = self._validation_service.list_pending()
 
+        # Fichiers d'un même titre dont l'auto-validation éclaterait la série
+        # sur deux fiches homonymes : laissés en validation manuelle.
+        ambiguous_ids = self._validation_service.collect_ambiguous_ids(pending_list)
+
+        # Arcs livres en cours separes alors que le fournisseur les range dans
+        # une saison a numerotation continue : realignement proposé, jamais
+        # appliqué seul.
+        season_remaps = await self._validation_service.collect_season_remap_ids(
+            pending_list
+        )
+        # Saisons avec plus de fichiers que TVDB n'a d'épisodes : fusion des
+        # parties proposée depuis l'écran Import, jamais appliquée seule.
+        excess = await self._validation_service.collect_excess_seasons(pending_list)
+        manual_only = ambiguous_ids | set(season_remaps) | excess.pending_ids
+
         with Progress(
             SpinnerColumn(),
             TextColumn("[progress.description]{task.description}"),
@@ -136,10 +157,32 @@ class MatchingStepMixin:
             )
 
             for pend in pending_list:
+                if pend.id in manual_only:
+                    progress.advance(auto_task)
+                    continue
                 result = await self._validation_service.process_auto_validation(pend)
                 if result.auto_validated:
                     state.auto_validated_count += 1
                 progress.advance(auto_task)
+
+        if ambiguous_ids:
+            self._console.print(
+                f"[yellow]{len(ambiguous_ids)}[/yellow] fichier(s) laissé(s) en "
+                "validation manuelle : séries homonymes détectées dans le lot"
+            )
+
+        if season_remaps:
+            self._console.print(
+                f"[yellow]{len(season_remaps)}[/yellow] fichier(s) laissé(s) en "
+                "validation manuelle : numérotation décalée par rapport au canon"
+            )
+            for remap in season_remaps.values():
+                self._console.print(f"  [cyan]↻[/cyan] {remap.label}")
+
+        for label in excess.labels:
+            self._console.print(
+                f"[yellow]Découpage différent de TVDB[/yellow] : {label}"
+            )
 
         self._console.print(
             f"[bold]{state.auto_validated_count}[/bold] fichier(s) auto-validé(s)"

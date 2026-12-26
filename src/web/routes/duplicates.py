@@ -21,7 +21,7 @@ from src.adapters.cli.commands.duplicates_command import (
 from src.infrastructure.persistence.database import get_session
 from src.services.quality_scorer import calculate_quality_score
 
-from ..deps import templates
+from ..deps import is_master_request, templates
 
 router = APIRouter(prefix="/duplicates", tags=["duplicates"])
 
@@ -196,7 +196,6 @@ async def whitelist_remove(request: Request, tmdb_id: int = Form(...)):
     )
 
 
-_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def _serialize_model(model) -> str:
@@ -213,8 +212,7 @@ def _serialize_model(model) -> str:
 @router.post("/delete", response_class=HTMLResponse)
 async def delete_duplicate(request: Request, movie_id: int = Form(...)):
     """Supprime un doublon (vers la corbeille) et rafraichit la page."""
-    client_host = request.client.host if request.client else ""
-    if client_host not in _LOCAL_HOSTS:
+    if not is_master_request(request):
         return HTMLResponse(
             "<p>Suppression autorisée uniquement depuis la machine maître.</p>",
             status_code=403,
@@ -244,16 +242,63 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
                 )
 
             if other_with_same_path == 0 and movie.file_path:
-                # Fichiers distincts : supprimer symlink + VideoFileModel
+                # Fichiers distincts : supprimer symlink + PendingValidation + VideoFileModel
+                from ...infrastructure.persistence.models import PendingValidationModel
+
                 vf = session.exec(
                     select(VideoFileModel).where(VideoFileModel.path == movie.file_path)
                 ).first()
                 if vf:
                     if vf.symlink_path:
                         file_system.remove_symlink(Path(vf.symlink_path))
+                    pvs = session.exec(
+                        select(PendingValidationModel).where(
+                            PendingValidationModel.video_file_id == vf.id
+                        )
+                    ).all()
+                    for pv in pvs:
+                        session.delete(pv)
+                    if pvs:
+                        session.flush()
                     session.delete(vf)
             # Sinon doublon DB : ne pas toucher au symlink/VideoFile
             # car l'autre MovieModel en a encore besoin
+
+            # Supprimer les éventuelles MoviePartModel avant le film (FK active)
+            from ...infrastructure.persistence.models import MoviePartModel
+
+            parts = session.exec(
+                select(MoviePartModel).where(MoviePartModel.movie_id == movie.id)
+            ).all()
+            if parts:
+                meta_dict = json.loads(metadata)
+                meta_dict["_movie_parts"] = [
+                    json.loads(_serialize_model(p)) for p in parts
+                ]
+                metadata = json.dumps(meta_dict, ensure_ascii=False)
+                for part in parts:
+                    if other_with_same_path == 0 and part.symlink_path:
+                        file_system.remove_symlink(Path(part.symlink_path))
+                    session.delete(part)
+                session.flush()
+
+            # Idem pour les versions supplémentaires (FK active)
+            from ...infrastructure.persistence.models import MovieVersionModel
+
+            versions = session.exec(
+                select(MovieVersionModel).where(MovieVersionModel.movie_id == movie.id)
+            ).all()
+            if versions:
+                meta_dict = json.loads(metadata)
+                meta_dict["_movie_versions"] = [
+                    json.loads(_serialize_model(v)) for v in versions
+                ]
+                metadata = json.dumps(meta_dict, ensure_ascii=False)
+                for version in versions:
+                    if other_with_same_path == 0 and version.symlink_path:
+                        file_system.remove_symlink(Path(version.symlink_path))
+                    session.delete(version)
+                session.flush()
 
             # Corbeille
             trash = TrashModel(

@@ -153,6 +153,16 @@ class SeriesModel(SQLModel, table=True):
     overview_override: str | None = None
     cast_override_json: str | None = None
     preserve_overrides: bool = Field(default=False, index=True)
+    # Complétude (phase série-completeness) : verdict issu de la confrontation
+    # avec TVDB. None = jamais vérifié ou non vérifiable (pas de tvdb_id).
+    completeness_status: str | None = Field(default=None, index=True)
+    completeness_checked_at: datetime | None = None
+    completeness_missing_json: str | None = None
+    # Granularité de la complétude (dérivée de completeness_missing_json) :
+    # True si au moins un épisode manque dans une saison détenue / au moins
+    # une saison entière manque. Indexées pour le filtrage bibliothèque.
+    has_missing_episodes: bool = Field(default=False, index=True)
+    has_missing_seasons: bool = Field(default=False, index=True)
     created_at: datetime | None = Field(default_factory=datetime.utcnow)
     updated_at: datetime | None = Field(default_factory=datetime.utcnow)
 
@@ -214,6 +224,9 @@ class EpisodeModel(SQLModel, table=True):
     series_id: int = Field(foreign_key="series.id", index=True)
     season_number: int
     episode_number: int
+    # Dernier episode couvert quand le fichier en regroupe plusieurs
+    # (ex. S01E01-E02 -> 2). None pour un episode simple.
+    episode_end: int | None = None
     title: str
     air_date: date | None = None
     duration_seconds: int | None = None
@@ -241,6 +254,48 @@ class EpisodeModel(SQLModel, table=True):
     def languages(self, value: list[str]) -> None:
         """Serialise les langues en JSON."""
         self.languages_json = json.dumps(value)
+
+
+class MoviePartModel(SQLModel, table=True):
+    """
+    Partie supplementaire d'un film multi-parties (ex. film en 2 parties).
+
+    La Partie 1 reste portee par MovieModel (file_path/symlink_path).
+    Cette table ne contient que les parties >= 2, liees au film via movie_id.
+    """
+
+    __tablename__ = "movie_parts"
+    __table_args__ = (Index("ix_movie_parts_movie_part", "movie_id", "part_number"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    movie_id: int = Field(foreign_key="movies.id", index=True)
+    part_number: int
+    file_path: str | None = Field(default=None, index=True)
+    symlink_path: str | None = Field(default=None, index=True)
+    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+
+
+class MovieVersionModel(SQLModel, table=True):
+    """
+    Version supplementaire d'un film (ex. 1080p et 2160p conserves ensemble).
+
+    La version par defaut (la meilleure qualite) reste portee par MovieModel
+    (file_path/symlink_path et champs techniques). Cette table ne contient que
+    les autres versions, liees au film via movie_id.
+    """
+
+    __tablename__ = "movie_versions"
+
+    id: int | None = Field(default=None, primary_key=True)
+    movie_id: int = Field(foreign_key="movies.id", index=True)
+    file_path: str | None = Field(default=None, index=True)
+    symlink_path: str | None = Field(default=None, index=True)
+    resolution: str | None = None  # ex: "3840x2160"
+    codec_video: str | None = None
+    codec_audio: str | None = None
+    languages_json: str | None = None  # JSON: ["fr", "en"]
+    file_size_bytes: int | None = None
+    created_at: datetime | None = Field(default_factory=datetime.utcnow)
 
 
 class VideoFileModel(SQLModel, table=True):
@@ -406,6 +461,31 @@ class SeasonOverrideModel(SQLModel, table=True):
     updated_at: datetime | None = Field(default_factory=datetime.utcnow)
 
 
+class EpisodeRemapModel(SQLModel, table=True):
+    """
+    Numéro d'épisode retenu pour un fichier d'une saison redécoupée.
+
+    Une ligne par fichier source d'une saison dont un épisode était livré en
+    plusieurs parties (voir services/season_split.py), plus une pour chaque
+    fichier fusionné. Les parties réunies portent ``merged_path`` : elles ne
+    sont plus proposées au scan tant que le fichier fusionné existe.
+    """
+
+    __tablename__ = "episode_remaps"
+
+    id: int | None = Field(default=None, primary_key=True)
+    source_path: str = Field(index=True, unique=True)
+    tvdb_id: int = Field(index=True)
+    source_season: int
+    source_episode: int
+    target_season: int
+    target_episode: int
+    merged_path: str | None = Field(default=None, index=True)
+    # Chemin du fichier fusionné une fois rangé dans storage/
+    storage_path: str | None = None
+    created_at: datetime | None = Field(default_factory=datetime.utcnow)
+
+
 class HardlinkModel(SQLModel, table=True):
     """
     Registre des hardlinks créés dans downloads/ pour le seeding BitTorrent.
@@ -422,3 +502,19 @@ class HardlinkModel(SQLModel, table=True):
     storage_path: str = Field(index=True)  # Chemin renommé dans storage/
     created_at: datetime = Field(default_factory=datetime.utcnow)
     expires_at: datetime  # created_at + hardlink_retention_days
+
+
+class ShareSessionModel(SQLModel, table=True):
+    """État du partage Jellyfin actif (une seule ligne active à la fois)."""
+
+    __tablename__ = "share_sessions"
+
+    id: int | None = Field(default=None, primary_key=True)
+    media_type: str  # "movie" | "series"
+    media_id: int
+    title: str
+    folder_name: str  # nom du dossier créé sous Partage/Films ou Partage/Series
+    is_active: bool = Field(default=True, index=True)
+    started_at: datetime = Field(default_factory=datetime.utcnow)
+    last_played_at: datetime | None = Field(default=None)
+    created_at: datetime = Field(default_factory=datetime.utcnow)

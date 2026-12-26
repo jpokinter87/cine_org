@@ -11,6 +11,7 @@ from loguru import logger
 
 from .adapters.cli.commands import (
     check,
+    check_completeness,
     cleanup,
     consolidate,
     enrich,
@@ -22,6 +23,8 @@ from .adapters.cli.commands import (
     fix_bad_links,
     fix_symlinks,
     imdb_app,
+    jellyfin_sync,
+    migrate_nas_app,
     migrate_series,
     fix_series_symlinks,
     check_duplicates,
@@ -30,13 +33,17 @@ from .adapters.cli.commands import (
     enrich_tech,
     enrich_tvdb_ids,
     import_library,
+    link_movie_parts,
+    link_movie_version,
     link_movies,
+    missing_episodes,
     pending,
     populate_movies,
     populate_series,
     process,
     purge_hardlinks,
     rename_canonical,
+    relink_movies,
     reconcile,
     regroup,
     repair_links,
@@ -47,6 +54,7 @@ import logging as _logging
 from .config import Settings
 from .container import Container
 from .logging_config import configure_logging
+from .version import get_version
 
 
 class _LoguruInterceptHandler(_logging.Handler):
@@ -57,9 +65,8 @@ class _LoguruInterceptHandler(_logging.Handler):
             level = logger.level(record.levelname).name
         except ValueError:
             level = record.levelno
-        logger.opt(depth=6, exception=record.exc_info).log(
-            level, record.getMessage()
-        )
+        logger.opt(depth=6, exception=record.exc_info).log(level, record.getMessage())
+
 
 app = typer.Typer(
     name="cineorg",
@@ -102,6 +109,8 @@ app.command()(enrich)
 app.command(name="populate-movies")(populate_movies)
 app.command(name="populate-series")(populate_series)
 app.command(name="link-movies")(link_movies)
+app.command(name="link-movie-parts")(link_movie_parts)
+app.command(name="link-movie-version")(link_movie_version)
 app.command(name="enrich-ratings")(enrich_ratings)
 app.command(name="enrich-imdb-ids")(enrich_imdb_ids)
 app.command(name="enrich-series")(enrich_series)
@@ -124,12 +133,19 @@ app.command(name="fix-series-symlinks")(fix_series_symlinks)
 app.command(name="check-duplicates")(check_duplicates)
 app.command(name="purge-hardlinks")(purge_hardlinks)
 app.command(name="rename-canonical")(rename_canonical)
+app.command(name="relink-movies")(relink_movies)
+app.command(name="check-completeness")(check_completeness)
+app.command(name="missing-episodes")(missing_episodes)
+app.command(name="jellyfin-sync")(jellyfin_sync)
 
 # Monter validate_app comme sous-commande
 app.add_typer(validate_app, name="validate")
 
 # Monter imdb_app comme sous-commande
 app.add_typer(imdb_app, name="imdb")
+
+# Monter migrate_nas_app comme sous-commande (plan / apply / status)
+app.add_typer(migrate_nas_app, name="migrate-nas")
 
 
 def get_config() -> Settings:
@@ -154,7 +170,7 @@ def info() -> None:
 @app.command()
 def version() -> None:
     """Affiche les informations de version."""
-    typer.echo("CineOrg v0.1.0")
+    typer.echo(f"CineOrg v{get_version()}")
 
 
 @app.command()
@@ -196,7 +212,9 @@ def serve(
     port: Annotated[int, typer.Option(help="Port d'écoute")] = 8000,
     reload: Annotated[bool, typer.Option(help="Rechargement automatique")] = False,
     workers: Annotated[int, typer.Option(help="Nombre de workers uvicorn")] = 1,
-    access_log: Annotated[bool, typer.Option(help="Activer les logs d'accès HTTP")] = True,
+    access_log: Annotated[
+        bool, typer.Option(help="Activer les logs d'accès HTTP")
+    ] = True,
 ) -> None:
     """Lance le serveur web CineOrg."""
     import uvicorn
@@ -211,8 +229,16 @@ def serve(
         },
         "loggers": {
             "uvicorn": {"handlers": ["loguru"], "level": "INFO", "propagate": False},
-            "uvicorn.error": {"handlers": ["loguru"], "level": "INFO", "propagate": False},
-            "uvicorn.access": {"handlers": ["loguru"], "level": "INFO", "propagate": False},
+            "uvicorn.error": {
+                "handlers": ["loguru"],
+                "level": "INFO",
+                "propagate": False,
+            },
+            "uvicorn.access": {
+                "handlers": ["loguru"],
+                "level": "INFO",
+                "propagate": False,
+            },
         },
     }
 
@@ -227,7 +253,9 @@ def serve(
         try:
             result = subprocess.run(
                 ["lsof", "-ti", f":{target_port}"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True,
+                text=True,
+                timeout=5,
             )
             pids = result.stdout.strip().split()
             my_pid = str(os.getpid())
@@ -280,7 +308,7 @@ def main() -> None:
     # Initialise la base de données (crée les tables si nécessaire)
     container.database.init()
 
-    logger.info("Démarrage de CineOrg", version="0.1.0")
+    logger.info("Démarrage de CineOrg", version=get_version())
 
     # Lance la CLI
     app()

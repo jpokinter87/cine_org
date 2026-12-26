@@ -198,6 +198,8 @@ def _build_field_data(settings: Settings) -> list[dict]:
             if field["type"] == "secret":
                 field_data["masked"] = _mask_secret(str(value) if value else None)
                 field_data["is_set"] = value is not None and str(value).strip() != ""
+                # Ne jamais exposer la valeur brute d'un secret au template HTML
+                field_data["value"] = ""
 
             section_data["fields"].append(field_data)
         sections.append(section_data)
@@ -212,7 +214,15 @@ def _read_env_lines() -> list[str]:
 
 
 def _write_env(updates: dict[str, str]) -> None:
-    """Met à jour le fichier .env en préservant commentaires et structure."""
+    """Met à jour le fichier .env de façon atomique en préservant commentaires et structure."""
+    import os
+    import tempfile
+
+    # Rejeter toute tentative d'injection de ligne dans .env
+    for key, val in updates.items():
+        if any(ch in val for ch in ("\r", "\n", "\x00")):
+            raise ValueError(f"Valeur invalide (caractère de contrôle) pour {key}")
+
     lines = _read_env_lines()
     updated_keys = set()
     new_lines = []
@@ -240,7 +250,20 @@ def _write_env(updates: dict[str, str]) -> None:
             env_key = f"{_ENV_PREFIX}{key.upper()}"
             new_lines.append(f"{env_key}={value}")
 
-    _ENV_FILE.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    content = "\n".join(new_lines) + "\n"
+    _ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=str(_ENV_FILE.parent), prefix=".env.tmp.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, _ENV_FILE)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _validate_form(form_data: dict) -> dict[str, str]:
@@ -298,9 +321,13 @@ async def config_save(request: Request):
 
     # Valider
     errors = _validate_form(form_data)
+    for key, val in form_data.items():
+        if isinstance(val, str) and any(ch in val for ch in ("\r", "\n", "\x00")):
+            errors[key] = "Caractère de retour à la ligne interdit"
     if errors:
         settings = Settings()
         sections = _build_field_data(settings)
+        profiles_data = load_profiles()
         return templates.TemplateResponse(
             request,
             "config/index.html",
@@ -309,6 +336,8 @@ async def config_save(request: Request):
                 "saved": False,
                 "errors": errors,
                 "form_data": form_data,
+                "profiles": profiles_data["profiles"],
+                "active_profile": profiles_data["active"],
             },
         )
 
@@ -335,9 +364,13 @@ async def config_save(request: Request):
     if updates:
         _write_env(updates)
 
-    # Recharger la configuration en mémoire
+    # Recharger la configuration et les clients API singletons en mémoire
     container = request.app.state.container
     container.config.reset()
+    for provider_name in ("tmdb_client", "tvdb_client", "jellyfin_client"):
+        provider = getattr(container, provider_name, None)
+        if provider is not None and hasattr(provider, "reset"):
+            provider.reset()
 
     return RedirectResponse(url="/config?saved=1", status_code=303)
 

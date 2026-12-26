@@ -279,7 +279,8 @@ class TestContainerIntegration:
         # Creer un fichier de test avec taille suffisante
         downloads_dir = container.config().downloads_dir
         test_file = downloads_dir / "Films" / "Test.Movie.2020.mkv"
-        test_file.write_bytes(b"X" * 2 * 1024 * 1024)  # 2 MB
+        # En-tête EBML : sans lui, le garde-fou du container écarte le fichier
+        test_file.write_bytes(bytes.fromhex("1a45dfa3") + b"X" * 2 * 1024 * 1024)
 
         # Obtenir le scanner depuis le container
         scanner = container.scanner_service()

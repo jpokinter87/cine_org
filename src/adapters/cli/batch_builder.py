@@ -15,13 +15,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from loguru import logger
 from rich.console import Console
 
+from src.services.episode_remap import find_remap, resolve_series_info
+from src.services.season_remap import detect_season_remap
 from src.adapters.cli.helpers import (
     _extract_language_from_filename,
     _extract_part_from_filename,
+    _extract_episode_end,
     _extract_series_info,
     _extract_subtitle_language_from_filename,
+    _looks_like_episode,
 )
 
 if TYPE_CHECKING:
@@ -116,6 +121,72 @@ class TransferData:
         return data
 
 
+async def resolve_media_type(
+    candidate_source: str,
+    candidate_id: str,
+    filename: str,
+    tmdb_client,
+) -> Optional[tuple[bool, str, str]]:
+    """
+    Determine le type du media a partir du FICHIER, pas de la seule source API.
+
+    La source ``tmdb_tv`` est ambigue : elle designe une serie TMDB, mais elle
+    sert aussi aux **films** classes en serie sur TMDB (cas « Tout le bleu du
+    ciel »), ou l'entree film est le bon rangement. Se fier a la source seule
+    faisait basculer en film tout episode valide via l'onglet ID IMDB.
+
+    Quand le fichier est formellement un episode, le tvdb_id du candidat est
+    resolu pour que tout l'aval (episodes, completude) reste sur TVDB par ID.
+    Une resolution impossible est bloquante : ranger un episode en film cree
+    une entree fantome difficile a rattraper.
+
+    Args:
+        candidate_source: Source du candidat valide ("tvdb", "tmdb_tv", "tmdb")
+        candidate_id: Identifiant du candidat dans sa source
+        filename: Nom du fichier a transferer
+        tmdb_client: Client TMDB (pour la resolution du tvdb_id)
+
+    Returns:
+        Tuple (is_series, source, id) a utiliser en aval, ou None si le type
+        ne peut pas etre determine sans risque d'erreur de rangement.
+    """
+    if candidate_source == "tvdb":
+        return True, candidate_source, candidate_id
+
+    if candidate_source != "tmdb_tv" or not _looks_like_episode(filename):
+        if candidate_source == "tmdb" and _looks_like_episode(filename):
+            logger.warning(
+                "Fichier reconnu episode mais candidat film TMDB retenu : {}",
+                filename,
+            )
+        return False, candidate_source, candidate_id
+
+    if not tmdb_client or not getattr(tmdb_client, "_api_key", None):
+        logger.warning(
+            "Client TMDB indisponible : tvdb_id irrecuperable pour {}", filename
+        )
+        return None
+
+    try:
+        external_ids = await tmdb_client.get_tv_external_ids(candidate_id)
+    except Exception as e:
+        logger.warning(
+            f"Erreur external_ids TMDB pour {filename} ({candidate_id}): {e}"
+        )
+        return None
+
+    tvdb_id = external_ids.get("tvdb_id") if external_ids else None
+    if not tvdb_id:
+        logger.warning(
+            "Serie TMDB {} sans tvdb_id : {} ne peut pas etre range",
+            candidate_id,
+            filename,
+        )
+        return None
+
+    return True, "tvdb", str(tvdb_id)
+
+
 async def _enrich_movie_metadata(
     movie_id: str,
     tmdb_client,
@@ -165,12 +236,15 @@ async def _enrich_movie_metadata(
 
                 cache_dir = Path(".cache/imdb")
                 imdb_session = container.session()
-                imdb_importer = IMDbDatasetImporter(
-                    cache_dir=cache_dir, session=imdb_session
-                )
-                rating_data = imdb_importer.get_rating(imdb_id)
-                if rating_data:
-                    imdb_rating, imdb_votes = rating_data
+                try:
+                    imdb_importer = IMDbDatasetImporter(
+                        cache_dir=cache_dir, session=imdb_session
+                    )
+                    rating_data = imdb_importer.get_rating(imdb_id)
+                    if rating_data:
+                        imdb_rating, imdb_votes = rating_data
+                finally:
+                    imdb_session.close()
 
         except Exception:
             pass  # Garder les valeurs par defaut en cas d'erreur
@@ -247,12 +321,15 @@ async def _enrich_series_metadata(
             from src.adapters.imdb.dataset_importer import IMDbDatasetImporter
 
             imdb_session = container.session()
-            imdb_importer = IMDbDatasetImporter(
-                cache_dir=Path(".cache/imdb"), session=imdb_session
-            )
-            rating_data = imdb_importer.get_rating(imdb_id)
-            if rating_data:
-                imdb_rating, imdb_votes = rating_data
+            try:
+                imdb_importer = IMDbDatasetImporter(
+                    cache_dir=Path(".cache/imdb"), session=imdb_session
+                )
+                rating_data = imdb_importer.get_rating(imdb_id)
+                if rating_data:
+                    imdb_rating, imdb_votes = rating_data
+            finally:
+                imdb_session.close()
 
     except Exception:
         # Workflow resilient : un echec d'enrichissement ne bloque pas le transfert.
@@ -349,6 +426,7 @@ async def _build_series_transfer_data(
     # Extraire saison/episode
     filename = pending.video_file.filename if pending.video_file else ""
     season_num, episode_num = _extract_series_info(filename)
+    episode_end = _extract_episode_end(filename)
 
     # Construire les entites Series et Episode
     from src.core.entities.media import Series, Episode
@@ -361,6 +439,7 @@ async def _build_series_transfer_data(
     episode = Episode(
         season_number=season_num,
         episode_number=episode_num,
+        episode_end=episode_end,
         title="",  # Titre d'episode recuperé plus tard
     )
 
@@ -396,6 +475,44 @@ async def _build_series_transfer_data(
     )
 
 
+async def _fetch_tvdb_episode_info(
+    tvdb_client, candidate_id, season_num: int, episode_num: int
+) -> tuple[str, Optional[str], "MediaDetails | None", Optional[int]]:
+    """Titre et résumé de l'épisode, détails de la série (genres, résumé,
+    affiche) et nombre canonique d'épisodes de la saison, depuis TVDB.
+
+    Best-effort : sans client/clé ou en cas d'erreur API, renvoie les valeurs
+    par défaut (le transfert continue sans ces informations).
+    """
+    episode_title = ""
+    episode_overview: Optional[str] = None
+    series_details: "MediaDetails | None" = None
+    canonical_count: Optional[int] = None
+
+    if tvdb_client and getattr(tvdb_client, "_api_key", None) and candidate_id:
+        try:
+            # Recuperer les details de la serie (genres, resume, affiche)
+            series_details = await tvdb_client.get_details(candidate_id)
+
+            # Recuperer le titre et le resume d'episode
+            ep_details = await tvdb_client.get_episode_details(
+                candidate_id, season_num, episode_num
+            )
+            if ep_details:
+                episode_title = ep_details.title or ""
+                episode_overview = ep_details.overview or None
+
+            # Canonical count : pour marquer les episodes hors canon
+            # comme is_extra=True (phase 42-01).
+            canonical_count = await tvdb_client.get_season_episode_count(
+                candidate_id, season_num
+            )
+        except Exception:
+            pass
+
+    return episode_title, episode_overview, series_details, canonical_count
+
+
 async def build_transfers_batch(
     validated_list: list["PendingValidation"],
     container: "Container",
@@ -405,6 +522,10 @@ async def build_transfers_batch(
 ) -> list[dict]:
     """
     Construit la liste des transferts pour les fichiers valides.
+
+    Lecture seule : aucune fiche n'est écrite en base. Chaque transfert porte
+    les entités à enregistrer (``movie``, ou ``series`` + ``episode``) ; elles
+    le sont après le déplacement réussi (cf. transfer_persistence).
 
     Args:
         validated_list: Liste des fichiers valides (status=VALIDATED)
@@ -421,11 +542,9 @@ async def build_transfers_batch(
     tvdb_client = container.tvdb_client()
     tmdb_client = container.tmdb_client()
 
-    # Instancier les repositories UNE SEULE FOIS hors de la boucle
-    # pour eviter d'epuiser le pool de connexions SQLite
-    movie_repo = container.movie_repository()
+    # Instancier le repository UNE SEULE FOIS hors de la boucle
+    # pour eviter d'epuiser le pool de connexions SQLite (lecture seule)
     series_repo = container.series_repository()
-    episode_repo = container.episode_repository()
 
     transfers = []
     total = len(validated_list)
@@ -473,8 +592,20 @@ async def build_transfers_batch(
                         f"fallback sur titre parsé : {candidate_title}"
                     )
 
-        # Determiner si c'est une serie
-        is_series = candidate_source == "tvdb"
+        # Determiner si c'est une serie : le type se decide sur le fichier,
+        # pas sur la seule source API (cf. resolve_media_type)
+        filename = pending.video_file.filename if pending.video_file else ""
+        resolved = await resolve_media_type(
+            candidate_source, candidate_id, filename, tmdb_client
+        )
+        if resolved is None:
+            console.print(
+                f"[red]Erreur:[/red] {filename} est un épisode mais la série TMDB "
+                f"{candidate_id} n'a pas d'équivalent TVDB — fichier ignoré "
+                "(le ranger en film créerait une entrée erronée)."
+            )
+            continue
+        is_series, candidate_source, candidate_id = resolved
 
         # Notifier la progression
         if on_progress:
@@ -501,34 +632,50 @@ async def build_transfers_batch(
 
         if is_series:
             # === TRAITEMENT DES SERIES ===
-            season_num, episode_num = _extract_series_info(original_filename)
+            # Saison redécoupée : le numéro enregistré prime sur le nom de fichier
+            session = getattr(series_repo, "_session", None)
+            remapped = find_remap(session, source_path) is not None
+            season_num, episode_num = resolve_series_info(session, pending.video_file)
+            episode_end = (
+                None if remapped else _extract_episode_end(original_filename)
+            )
 
-            # Recuperer le titre d'episode et les genres depuis TVDB
-            episode_title = ""
-            series_genres: tuple[str, ...] = ()
-            canonical_count: Optional[int] = None
+            # Arc livre en cours separes (S01/S02/S03) alors que le fournisseur
+            # le range dans une saison a numerotation continue : realigner avant
+            # de nommer, sinon l'episode herite des titres d'une autre saison.
+            # La detection n'a pu passer l'auto-validation qu'apres arbitrage
+            # manuel (voir ValidationService.collect_season_remap_ids).
+            season_remap = (
+                None
+                if remapped
+                else await detect_season_remap(
+                    tvdb_client,
+                    series_id=str(candidate_id),
+                    series_title=candidate_title,
+                    filename=original_filename,
+                    season=season_num,
+                    episode=episode_num,
+                )
+            )
+            if season_remap is not None:
+                season_num = season_remap.target_season
+                episode_num = season_remap.target_episode
+                console.print(
+                    f"  [cyan]↻[/cyan] {original_filename} : {season_remap.label}"
+                )
 
-            if tvdb_client and getattr(tvdb_client, "_api_key", None) and candidate_id:
-                try:
-                    # Recuperer les details de la serie (genres)
-                    series_details = await tvdb_client.get_details(candidate_id)
-                    if series_details and series_details.genres:
-                        series_genres = series_details.genres
-
-                    # Recuperer le titre d'episode
-                    ep_details = await tvdb_client.get_episode_details(
-                        candidate_id, season_num, episode_num
-                    )
-                    if ep_details and ep_details.title:
-                        episode_title = ep_details.title
-
-                    # Canonical count : pour marquer les episodes hors canon
-                    # comme is_extra=True (phase 42-01).
-                    canonical_count = await tvdb_client.get_season_episode_count(
-                        candidate_id, season_num
-                    )
-                except Exception:
-                    pass
+            # Recuperer titre, resume d'episode et genres depuis TVDB
+            (
+                episode_title,
+                episode_overview,
+                series_details,
+                canonical_count,
+            ) = await _fetch_tvdb_episode_info(
+                tvdb_client, candidate_id, season_num, episode_num
+            )
+            series_genres: tuple[str, ...] = (
+                series_details.genres if series_details and series_details.genres else ()
+            )
 
             # Extraire les metadonnees techniques du fichier
             codec_video, codec_audio, resolution_str, languages, file_size_bytes = (
@@ -581,14 +728,32 @@ async def build_transfers_batch(
                 tmdb_id=s_tmdb_id,
                 imdb_id=s_imdb_id,
                 title=candidate_title,
+                original_title=(
+                    (series_details.original_title if series_details else None)
+                    or (existing_series.original_title if existing_series else None)
+                ),
                 year=candidate_year,
-                genres=series_genres,
-                overview=series_details.overview if series_details else None,
-                poster_path=series_details.poster_url if series_details else None,
+                genres=series_genres or (existing_series.genres if existing_series else ()),
+                overview=(
+                    (series_details.overview if series_details else None)
+                    or (existing_series.overview if existing_series else None)
+                ),
+                poster_path=(
+                    (series_details.poster_url if series_details else None)
+                    or (existing_series.poster_path if existing_series else None)
+                ),
                 vote_average=s_vote_avg,
                 vote_count=s_vote_count,
                 imdb_rating=s_imdb_rating,
                 imdb_votes=s_imdb_votes,
+                director=(
+                    (series_details.director if series_details else None)
+                    or (existing_series.director if existing_series else None)
+                ),
+                cast=(
+                    (series_details.cast if series_details and series_details.cast else ())
+                    or (existing_series.cast if existing_series else ())
+                ),
             )
             is_extra = (
                 canonical_count is not None and episode_num > canonical_count
@@ -596,7 +761,9 @@ async def build_transfers_batch(
             episode = Episode(
                 season_number=season_num,
                 episode_number=episode_num,
+                episode_end=episode_end,
                 title=episode_title,
+                overview=episode_overview,
                 codec_video=codec_video,
                 codec_audio=codec_audio,
                 resolution=resolution_str,
@@ -624,23 +791,10 @@ async def build_transfers_batch(
                 video_dir=video_dir,
             )
 
-            # Sauvegarder la serie en base (ou recuperer si existante)
-            saved_series = series_repo.save(series)
-
-            # Sauvegarder l'episode en base
-            episode.series_id = saved_series.id
-            # Verifier si l'episode existe deja
-            existing_eps = episode_repo.get_by_series(
-                saved_series.id, season=season_num, episode=episode_num
-            )
-            if existing_eps:
-                episode.id = existing_eps[0].id
-            saved_episode = episode_repo.save(episode)
-
             year_str = f" ({series.year})" if series.year else ""
             console.print(
                 f"  [green]✓[/green] [bold]{series.title}[/bold]{year_str} "
-                f"S{season_num:02d}E{episode_num:02d} sauvegardé"
+                f"S{season_num:02d}E{episode_num:02d} préparé"
             )
 
             transfer_data = {
@@ -653,8 +807,10 @@ async def build_transfers_batch(
                 "is_series": True,
                 "title": candidate_title,
                 "year": candidate_year,
-                "series_id": saved_series.id,
-                "episode_id": saved_episode.id,
+                "series": series,
+                "episode": episode,
+                "season_num": season_num,
+                "episode_num": episode_num,
             }
             transfers.append(transfer_data)
 
@@ -704,10 +860,7 @@ async def build_transfers_batch(
                 file_size_bytes=file_size_bytes,
             )
 
-            # Sauvegarder le film dans la base de donnees
-            saved_movie = movie_repo.save(movie)
-
-            # Afficher le feedback de sauvegarde avec les notes
+            # Afficher le feedback de preparation avec les notes
             year_str = f" ({movie.year})" if movie.year else ""
             tmdb_str = (
                 f"TMDB: {movie.vote_average:.1f}/10"
@@ -719,7 +872,7 @@ async def build_transfers_batch(
             )
             console.print(
                 f"  [green]✓[/green] [bold]{movie.title}[/bold]{year_str} "
-                f"sauvegardé - {tmdb_str}, {imdb_str}"
+                f"préparé - {tmdb_str}, {imdb_str}"
             )
 
             new_filename = renamer.generate_movie_filename(
@@ -748,7 +901,7 @@ async def build_transfers_batch(
                 "is_series": False,
                 "title": candidate_title,
                 "year": candidate_year,
-                "movie_id": saved_movie.id,
+                "movie": movie,
             }
             transfers.append(transfer_data)
 
@@ -840,10 +993,17 @@ def _fix_duplicate_filenames(
                 # Reconstruire Series/Episode depuis les infos existantes
                 from src.core.entities.media import Series, Episode
 
-                season_num, episode_num = _extract_series_info(original_filename)
+                # La numerotation retenue en amont prime : un arc realigne
+                # (cours -> saison canonique) serait sinon re-parse a tort.
+                parsed_season, parsed_episode = _extract_series_info(original_filename)
+                season_num = t.get("season_num", parsed_season)
+                episode_num = t.get("episode_num", parsed_episode)
                 series = Series(title=t.get("title", ""), year=t.get("year"))
                 episode = Episode(
-                    season_number=season_num, episode_number=episode_num, title=""
+                    season_number=season_num,
+                    episode_number=episode_num,
+                    episode_end=_extract_episode_end(original_filename),
+                    title="",
                 )
                 new_filename = renamer.generate_series_filename(
                     series=series,
@@ -878,6 +1038,20 @@ def _fix_duplicate_filenames(
 
             console.print(f"    [green]✓[/green] {old_filename} → {new_filename}")
 
+        # Annoter les parties d'un film multi-parties : la plus petite partie
+        # reste primaire (porte la fiche Movie), les autres deviennent des
+        # MoviePart (cf. transfer_step._update_file_paths).
+        film_parts = [
+            (idx, part_num)
+            for idx, part_num in parts_found
+            if part_num is not None and not transfers[idx].get("is_series")
+        ]
+        if len(film_parts) >= 2:
+            primary_idx = min(film_parts, key=lambda p: p[1])[0]
+            for idx, part_num in film_parts:
+                if idx != primary_idx:
+                    transfers[idx]["movie_part_number"] = part_num
+
     return transfers
 
 
@@ -905,7 +1079,7 @@ def _detect_duplicates(
     detector = DuplicateDetector()
 
     # Détecter par titre unique (éviter de scanner N fois pour N épisodes d'une même série)
-    seen_titles: dict[str, object] = {}
+    seen_titles: dict[str, list] = {}
 
     for t in transfers:
         title = t.get("title", "")
@@ -914,15 +1088,16 @@ def _detect_duplicates(
         cache_key = f"{title}|{year}|{is_series}"
 
         if cache_key in seen_titles:
-            match = seen_titles[cache_key]
+            matches = seen_titles[cache_key]
         else:
-            match = detector.detect_duplicate(
+            matches = detector.detect_all(
                 title=title,
                 year=year,
                 video_dir=video_dir,
                 is_series=is_series,
             )
-            seen_titles[cache_key] = match
+            seen_titles[cache_key] = matches
+        match = matches[0] if matches else None
 
         if match is not None:
             # Séries : vérifier au niveau épisode, pas saison.
@@ -932,6 +1107,16 @@ def _detect_duplicates(
                 ep_m = re.search(r"S(\d+)E(\d+)", new_fn, re.IGNORECASE)
                 if ep_m:
                     new_ep_key = f"S{int(ep_m.group(1)):02d}E{int(ep_m.group(2)):02d}"
+                    # Série répartie sur plusieurs dossiers : comparer à celui
+                    # qui contient l'épisode
+                    match = next(
+                        (
+                            m
+                            for m in matches
+                            if new_ep_key in (m.existing_episodes or ())
+                        ),
+                        match,
+                    )
                     # Vérification par épisode exact (prioritaire)
                     if match.existing_episodes and new_ep_key not in match.existing_episodes:
                         t["has_duplicate"] = False

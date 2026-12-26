@@ -60,6 +60,30 @@
             <div id="cleanup-results"></div>
         </div>
 
+        <!-- Complétude des séries -->
+        <div class="maint-card">
+            <div class="maint-card-header">
+                <div class="maint-card-icon maint-icon-check">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="15" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/></svg>
+                </div>
+                <div>
+                    <h2 class="maint-card-title">Complétude des séries{{ hint_icon("Confronte chaque série à TVDB pour détecter les épisodes ou saisons déjà diffusés (date de diffusion passée) mais absents de la vidéothèque. La saison 0, les épisodes numérotés 0 et les contenus hors canon sont ignorés. Le verdict (complète / incomplète / non vérifiable) est enregistré sur chaque série et consultable depuis la bibliothèque via le filtre « Séries incomplètes ». Opération de lecture seule (aucun fichier modifié).") }}</h2>
+                    <p class="maint-card-desc">Compare chaque série à TVDB pour détecter les épisodes ou saisons déjà diffusés mais absents de la vidéothèque.</p>
+                </div>
+            </div>
+            <button class="maint-analyze-btn" id="btn-completeness" onclick="startAnalysis('completeness')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                Vérifier la complétude
+            </button>
+            <div class="maint-progress" id="completeness-progress" style="display: none;">
+                <div class="maint-progress-bar-track">
+                    <div class="maint-progress-bar-fill" id="completeness-bar"></div>
+                </div>
+                <div class="maint-progress-phase" id="completeness-phase"></div>
+            </div>
+            <div id="completeness-results"></div>
+        </div>
+
         <!-- Sandbox -->
         <div class="maint-card maint-card-sandbox">
             <div class="maint-card-header">
@@ -84,7 +108,7 @@
         <!-- Corbeille -->
         <div class="maint-card">
             <div class="maint-card-header">
-                <div class="maint-card-icon" style="background: rgba(220, 80, 80, 0.12); color: #dc5050;">
+                <div class="maint-card-icon" style="background: color-mix(in srgb, var(--accent-rose) 12%, transparent); color: var(--accent-rose);">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 </div>
                 <div>
@@ -153,7 +177,7 @@
 {% if is_local %}
 <div class="trash-empty-overlay" id="sandbox-delete-overlay">
     <div class="delete-dialog">
-        <div class="delete-dialog-icon" style="color: #e85d75;">
+        <div class="delete-dialog-icon" style="color: var(--accent-rose);">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         </div>
         <h3 class="delete-dialog-title">Supprimer définitivement ?</h3>
@@ -176,7 +200,7 @@ document.getElementById('sandbox-delete-overlay').addEventListener('click', func
 <!-- Dialogue de confirmation sandboxing orphelins -->
 <div class="trash-empty-overlay" id="sandbox-move-overlay">
     <div class="delete-dialog">
-        <div class="delete-dialog-icon" style="color: #a882ff;">
+        <div class="delete-dialog-icon" style="color: var(--accent-violet);">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
         </div>
         <h3 class="delete-dialog-title">Sandboxer les orphelins ?</h3>
@@ -184,7 +208,7 @@ document.getElementById('sandbox-delete-overlay').addEventListener('click', func
         <div class="delete-dialog-warning" id="sandbox-move-count-msg">0 fichier(s)</div>
         <div class="delete-dialog-actions">
             <button class="reject-dialog-cancel" onclick="document.getElementById('sandbox-move-overlay').classList.remove('active')">Annuler</button>
-            <button class="reject-dialog-confirm" style="background: #a882ff; border-color: #a882ff;" onclick="document.getElementById('sandbox-move-overlay').classList.remove('active'); sandboxMoveOrphansConfirmed()">
+            <button class="reject-dialog-confirm" style="background: var(--accent-violet); border-color: var(--accent-violet);" onclick="document.getElementById('sandbox-move-overlay').classList.remove('active'); sandboxMoveOrphansConfirmed()">
                 Déplacer vers le sandbox
             </button>
         </div>
@@ -269,7 +293,10 @@ function startAnalysis(type) {
         // Calculer le pourcentage (phase en cours = phase - 1 complètes)
         var pct = ((d.phase - 1) / d.total) * 100;
         bar.style.width = Math.max(pct, 5) + '%';
-        phase.innerHTML = '<span class="maint-phase-counter">Étape ' + d.phase + '/' + d.total + '</span> ' + d.label;
+        var span = document.createElement('span');
+        span.className = 'maint-phase-counter';
+        span.textContent = 'Étape ' + d.phase + '/' + d.total;
+        phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
     });
 
     es.addEventListener('complete', function(e) {
@@ -330,7 +357,10 @@ function sandboxMoveOrphansConfirmed() {
         var d = JSON.parse(e.data);
         var pct = (d.phase / d.total) * 100;
         bar.style.width = Math.max(pct, 2) + '%';
-        phase.innerHTML = '<span class="maint-phase-counter">' + d.phase + '/' + d.total + '</span> ' + d.label;
+        var span = document.createElement('span');
+        span.className = 'maint-phase-counter';
+        span.textContent = d.phase + '/' + d.total;
+        phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
     });
 
     es.addEventListener('complete', function(e) {
@@ -366,18 +396,72 @@ function sandboxToggleAll(master) {
     sandboxUpdateActions();
 }
 
+function sandboxFormatSize(bytes) {
+    if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + ' Go';
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' Mo';
+    if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' Ko';
+    return bytes + ' o';
+}
+
+// Filtre d'affichage par statut d'audit
+function sandboxFilter(btn) {
+    var filtre = btn.getAttribute('data-filter');
+    document.querySelectorAll('.sandbox-filter').forEach(function(b) {
+        b.classList.toggle('is-active', b === btn);
+    });
+    document.querySelectorAll('.sandbox-row').forEach(function(row) {
+        var visible = (filtre === 'all') || (row.getAttribute('data-status') === filtre);
+        row.style.display = visible ? '' : 'none';
+    });
+}
+
+// Coche uniquement les fichiers dont un remplaçant est confirmé
+function sandboxSelectSafe() {
+    document.querySelectorAll('.sandbox-cb').forEach(function(cb) {
+        cb.checked = cb.getAttribute('data-status') === 'replaced';
+    });
+    var master = document.getElementById('sandbox-select-all');
+    if (master) master.checked = false;
+    sandboxUpdateActions();
+}
+
 function sandboxUpdateActions() {
     var checked = document.querySelectorAll('.sandbox-cb:checked');
     var count = checked.length;
     var countEl = document.getElementById('sandbox-sel-count');
+    var warnEl = document.getElementById('sandbox-sel-warn');
     var btnDel = document.getElementById('sandbox-btn-delete');
     var btnReinject = document.getElementById('sandbox-btn-reinject');
     var countMsg = document.getElementById('sandbox-delete-count-msg');
 
+    var allowUnknown = document.getElementById('sandbox-allow-unknown');
+    var forcer = allowUnknown && allowUnknown.checked;
+
+    var octets = 0, bloques = 0;
+    checked.forEach(function(cb) {
+        // Un « à vérifier » n'est plus protégé si la case de forçage est cochée
+        var protege = cb.getAttribute('data-blocked')
+            && !(forcer && cb.getAttribute('data-status') === 'unknown');
+        if (protege) { bloques++; return; }
+        octets += parseInt(cb.getAttribute('data-reclaimable') || '0', 10);
+    });
+
     if (countEl) countEl.textContent = count + ' sélectionné(s)';
+    if (warnEl) {
+        if (bloques > 0) {
+            warnEl.textContent = bloques + ' protégé(s) — ne seront pas supprimés';
+            warnEl.hidden = false;
+        } else {
+            warnEl.hidden = true;
+        }
+    }
     if (btnDel) btnDel.disabled = count === 0;
     if (btnReinject) btnReinject.disabled = count === 0;
-    if (countMsg) countMsg.textContent = count + ' fichier(s) sélectionné(s)';
+    if (countMsg) {
+        countMsg.textContent = (count - bloques) + ' fichier(s) supprimable(s) — '
+            + sandboxFormatSize(octets) + ' à libérer'
+            + (bloques > 0 ? ' (' + bloques + ' protégé(s) par la vérification)' : '');
+    }
 }
 
 function sandboxSubmit(action) {
@@ -388,6 +472,13 @@ function sandboxSubmit(action) {
     if (!form) return;
     var formData = new FormData(form);
 
+    // La purge peut porter sur des centaines de fichiers sur un NAS :
+    // on la suit en direct plutôt que de laisser l'utilisateur sans réponse.
+    if (action === 'delete') {
+        sandboxDeleteWithProgress(formData);
+        return;
+    }
+
     fetch('/maintenance/sandbox/' + action, {
         method: 'POST',
         body: formData
@@ -395,6 +486,57 @@ function sandboxSubmit(action) {
     .then(function(resp) { return resp.text(); })
     .then(function(html) {
         document.getElementById('sandbox-section').innerHTML = html;
+    });
+}
+
+function sandboxDeleteWithProgress(formData) {
+    var actions = document.getElementById('sandbox-actions');
+    var progress = document.getElementById('sandbox-delete-progress');
+    var bar = document.getElementById('sandbox-delete-bar');
+    var phase = document.getElementById('sandbox-delete-phase');
+
+    if (actions) actions.style.display = 'none';
+    if (progress) {
+        progress.style.display = 'block';
+        bar.style.width = '2%';
+        phase.textContent = 'Démarrage…';
+    }
+
+    fetch('/maintenance/sandbox/delete-start', { method: 'POST', body: formData })
+    .then(function() {
+        var es = new EventSource('/maintenance/sandbox/delete-progress');
+
+        es.addEventListener('progress', function(e) {
+            var d = JSON.parse(e.data);
+            var pct = d.total ? (d.phase / d.total) * 100 : 0;
+            bar.style.width = Math.max(pct, 2) + '%';
+            var span = document.createElement('span');
+            span.className = 'maint-phase-counter';
+            span.textContent = d.phase + '/' + d.total;
+            phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
+        });
+
+        es.addEventListener('complete', function(e) {
+            es.close();
+            bar.style.width = '100%';
+            bar.classList.add('complete');
+            phase.textContent = 'Purge terminée';
+            setTimeout(function() {
+                var d = JSON.parse(e.data);
+                document.getElementById('sandbox-section').innerHTML = d.html;
+            }, 400);
+        });
+
+        es.addEventListener('error', function() {
+            es.close();
+            bar.classList.add('error');
+            phase.textContent = 'Erreur pendant la purge';
+            setTimeout(function() {
+                if (progress) progress.style.display = 'none';
+                bar.classList.remove('error');
+                if (actions) actions.style.display = '';
+            }, 2000);
+        });
     });
 }
 
@@ -427,7 +569,10 @@ function startFix(type) {
         var d = JSON.parse(e.data);
         var pct = ((d.phase - 1) / d.total) * 100;
         bar.style.width = Math.max(pct, 5) + '%';
-        phase.innerHTML = '<span class="maint-phase-counter">Etape ' + d.phase + '/' + d.total + '</span> ' + d.label;
+        var span = document.createElement('span');
+        span.className = 'maint-phase-counter';
+        span.textContent = 'Etape ' + d.phase + '/' + d.total;
+        phase.replaceChildren(span, document.createTextNode(' ' + (d.label || '')));
     });
 
     es.addEventListener('complete', function(e) {
@@ -470,13 +615,13 @@ function startFix(type) {
     align-items: center;
     justify-content: space-between;
     padding: 0.5rem 0.75rem;
-    background: rgba(255, 255, 255, 0.02);
+    background: color-mix(in srgb, var(--tint) 2%, transparent);
     border-radius: 6px;
     font-size: 0.8125rem;
     gap: 0.5rem;
 }
 .maint-trash-item:hover {
-    background: rgba(255, 255, 255, 0.04);
+    background: color-mix(in srgb, var(--tint) 4%, transparent);
 }
 .maint-trash-item-info {
     display: flex;
@@ -495,12 +640,12 @@ function startFix(type) {
     flex-shrink: 0;
 }
 .maint-trash-item-type.type-movie {
-    background: rgba(99, 102, 241, 0.15);
-    color: #818cf8;
+    background: color-mix(in srgb, var(--accent-violet) 15%, transparent);
+    color: var(--accent-violet);
 }
 .maint-trash-item-type.type-series {
-    background: rgba(16, 185, 129, 0.15);
-    color: #34d399;
+    background: color-mix(in srgb, var(--accent-emerald) 15%, transparent);
+    color: var(--accent-emerald);
 }
 .maint-trash-item-title {
     font-weight: 500;
@@ -518,36 +663,36 @@ function startFix(type) {
     align-items: center;
     gap: 0.25rem;
     padding: 0.25rem 0.5rem;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid color-mix(in srgb, var(--tint) 10%, transparent);
     border-radius: 4px;
     background: transparent;
     color: var(--text-muted);
     font-size: 0.75rem;
     cursor: pointer;
     flex-shrink: 0;
-    transition: all 0.15s;
+    transition: color 0.15s, background-color 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
 }
 .maint-trash-restore-btn:hover {
-    border-color: rgba(99, 102, 241, 0.4);
-    color: #818cf8;
-    background: rgba(99, 102, 241, 0.08);
+    border-color: color-mix(in srgb, var(--accent-violet) 40%, transparent);
+    color: var(--accent-violet);
+    background: color-mix(in srgb, var(--accent-violet) 8%, transparent);
 }
 .maint-trash-empty-btn {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
     padding: 0.375rem 0.75rem;
-    border: 1px solid rgba(220, 80, 80, 0.25);
+    border: 1px solid color-mix(in srgb, var(--accent-rose) 25%, transparent);
     border-radius: 6px;
-    background: rgba(220, 80, 80, 0.08);
-    color: #dc5050;
+    background: color-mix(in srgb, var(--accent-rose) 8%, transparent);
+    color: var(--accent-rose);
     font-size: 0.8125rem;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: color 0.15s, background-color 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
 }
 .maint-trash-empty-btn:hover {
-    background: rgba(220, 80, 80, 0.15);
-    border-color: rgba(220, 80, 80, 0.4);
+    background: color-mix(in srgb, var(--accent-rose) 15%, transparent);
+    border-color: color-mix(in srgb, var(--accent-rose) 40%, transparent);
 }
 .maint-trash-empty-state {
     padding: 1.5rem;
@@ -567,8 +712,8 @@ function startFix(type) {
 .maint-trash-spinner {
     width: 18px;
     height: 18px;
-    border: 2px solid rgba(255, 255, 255, 0.1);
-    border-top-color: #dc5050;
+    border: 2px solid color-mix(in srgb, var(--tint) 10%, transparent);
+    border-top-color: var(--accent-rose);
     border-radius: 50%;
     animation: trash-spin 0.7s linear infinite;
 }
@@ -578,8 +723,8 @@ function startFix(type) {
 
 /* ── Sandbox ── */
 .maint-icon-sandbox {
-    background: rgba(168, 130, 255, 0.12);
-    color: #a882ff;
+    background: color-mix(in srgb, var(--accent-violet) 12%, transparent);
+    color: var(--accent-violet);
 }
 .sandbox-flash {
     display: flex;
@@ -587,8 +732,8 @@ function startFix(type) {
     gap: 0.4rem;
     padding: 0.5rem 0.75rem;
     margin-bottom: 0.75rem;
-    background: rgba(78, 203, 141, 0.08);
-    border: 1px solid rgba(78, 203, 141, 0.2);
+    background: color-mix(in srgb, var(--accent-emerald) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent-emerald) 20%, transparent);
     border-radius: 6px;
     color: var(--accent-emerald);
     font-size: 0.8125rem;
@@ -600,9 +745,9 @@ function startFix(type) {
 }
 .sandbox-msg { padding: 0.75rem; font-size: 0.8125rem; border-radius: 6px; }
 .sandbox-msg-warn {
-    background: rgba(232, 168, 73, 0.08);
+    background: color-mix(in srgb, var(--accent-amber) 8%, transparent);
     color: var(--accent-amber);
-    border: 1px solid rgba(232, 168, 73, 0.2);
+    border: 1px solid color-mix(in srgb, var(--accent-amber) 20%, transparent);
 }
 .sandbox-table-wrap {
     overflow-x: auto;
@@ -633,11 +778,11 @@ function startFix(type) {
 .sandbox-th-check { width: 28px; }
 .sandbox-table td {
     padding: 0.4rem 0.5rem;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid color-mix(in srgb, var(--tint) 3%, transparent);
     vertical-align: middle;
 }
 .sandbox-row:hover td {
-    background: rgba(255, 255, 255, 0.02);
+    background: color-mix(in srgb, var(--tint) 2%, transparent);
 }
 .sandbox-td-check { width: 28px; text-align: center; }
 .sandbox-td-name {
@@ -660,21 +805,27 @@ function startFix(type) {
 .sandbox-td-origin code {
     font-size: 0.75rem;
     color: var(--text-muted);
-    background: rgba(255, 255, 255, 0.03);
+    background: color-mix(in srgb, var(--tint) 3%, transparent);
     padding: 0.1rem 0.3rem;
     border-radius: 3px;
 }
 .sandbox-cb {
-    accent-color: #a882ff;
+    accent-color: var(--accent-violet);
 }
 .sandbox-actions {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-top: 0.75rem;
-    padding-top: 0.75rem;
+    flex-wrap: wrap;
+    margin-top: 0;
+    padding: 0.75rem 0 0.25rem;
     border-top: 1px solid var(--border-subtle);
     gap: 0.75rem;
+    /* Toujours atteignable, quel que soit le nombre de lignes affichées */
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--bg-card);
 }
 .sandbox-actions-left { flex-shrink: 0; }
 .sandbox-actions-right {
@@ -696,7 +847,7 @@ function startFix(type) {
     font-size: 0.78rem;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s;
+    transition: color 0.15s, background-color 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
     border: 1px solid transparent;
 }
 .sandbox-btn:disabled {
@@ -704,22 +855,22 @@ function startFix(type) {
     cursor: not-allowed;
 }
 .sandbox-btn-reinject {
-    background: rgba(78, 203, 141, 0.1);
+    background: color-mix(in srgb, var(--accent-emerald) 10%, transparent);
     color: var(--accent-emerald);
-    border-color: rgba(78, 203, 141, 0.2);
+    border-color: color-mix(in srgb, var(--accent-emerald) 20%, transparent);
 }
 .sandbox-btn-reinject:not(:disabled):hover {
-    background: rgba(78, 203, 141, 0.18);
-    border-color: rgba(78, 203, 141, 0.35);
+    background: color-mix(in srgb, var(--accent-emerald) 18%, transparent);
+    border-color: color-mix(in srgb, var(--accent-emerald) 35%, transparent);
 }
 .sandbox-btn-delete {
-    background: rgba(220, 80, 80, 0.08);
-    color: #dc5050;
-    border-color: rgba(220, 80, 80, 0.2);
+    background: color-mix(in srgb, var(--accent-rose) 8%, transparent);
+    color: var(--accent-rose);
+    border-color: color-mix(in srgb, var(--accent-rose) 20%, transparent);
 }
 .sandbox-btn-delete:not(:disabled):hover {
-    background: rgba(220, 80, 80, 0.15);
-    border-color: rgba(220, 80, 80, 0.35);
+    background: color-mix(in srgb, var(--accent-rose) 15%, transparent);
+    border-color: color-mix(in srgb, var(--accent-rose) 35%, transparent);
 }
 .sandbox-empty-state {
     display: flex;
@@ -736,6 +887,102 @@ function startFix(type) {
     color: var(--text-muted);
     font-size: 0.8125rem;
 }
+/* Le tableau sandbox affiche des chemins complets : il lui faut les deux colonnes */
+.maint-card-sandbox {
+    grid-column: 1 / -1;
+}
+/* Hauteur bornée : sans quoi 700 lignes repoussent la barre d'actions hors écran */
+.sandbox-table-wrap {
+    max-height: 26rem;
+    overflow-y: auto;
+}
+.sandbox-td-origin code {
+    white-space: normal;
+    word-break: break-word;
+}
+/* Récapitulatif, filtres et statuts d'audit */
+.sandbox-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding: 0.5rem 0 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+.sandbox-summary-ok { color: var(--accent-emerald); }
+.sandbox-summary-blocked { color: var(--accent-amber); }
+.sandbox-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.5rem;
+}
+.sandbox-filters { display: flex; gap: 0.25rem; }
+.sandbox-filter {
+    appearance: none;
+    background: transparent;
+    border: 1px solid var(--border-subtle, color-mix(in srgb, var(--tint) 12%, transparent));
+    border-radius: 999px;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+.sandbox-filter:hover { color: var(--text-primary); }
+.sandbox-filter.is-active {
+    background: color-mix(in srgb, var(--tint) 8%, transparent);
+    color: var(--text-primary);
+}
+.sandbox-badge {
+    display: inline-block;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.sandbox-badge-ok {
+    background: color-mix(in srgb, var(--accent-emerald) 12%, transparent);
+    color: var(--accent-emerald);
+    border: 1px solid color-mix(in srgb, var(--accent-emerald) 25%, transparent);
+}
+.sandbox-badge-danger {
+    background: color-mix(in srgb, var(--accent-rose) 12%, transparent);
+    color: var(--accent-rose);
+    border: 1px solid color-mix(in srgb, var(--accent-rose) 25%, transparent);
+}
+.sandbox-badge-warn {
+    background: color-mix(in srgb, var(--accent-amber) 12%, transparent);
+    color: var(--accent-amber);
+    border: 1px solid color-mix(in srgb, var(--accent-amber) 25%, transparent);
+}
+.sandbox-hardlink { color: var(--text-muted); cursor: help; }
+.sandbox-btn-safe {
+    background: color-mix(in srgb, var(--accent-emerald) 10%, transparent);
+    color: var(--accent-emerald);
+    border: 1px solid color-mix(in srgb, var(--accent-emerald) 25%, transparent);
+}
+.sandbox-allow-unknown {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    color: var(--accent-amber);
+    cursor: pointer;
+    margin-right: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid color-mix(in srgb, var(--accent-amber) 25%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--accent-amber) 6%, transparent);
+}
+.sandbox-allow-unknown input { cursor: pointer; }
+.sandbox-selection-warn {
+    margin-left: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--accent-amber);
+}
 .sandbox-move-progress {
     padding: 0.75rem 0 0.25rem;
 }
@@ -749,13 +996,13 @@ function startFix(type) {
     100% { margin-left: 70%; width: 30%; }
 }
 .sandbox-move-btn {
-    background: rgba(168, 130, 255, 0.1) !important;
-    color: #a882ff !important;
-    border-color: rgba(168, 130, 255, 0.25) !important;
+    background: color-mix(in srgb, var(--accent-violet) 10%, transparent) !important;
+    color: var(--accent-violet) !important;
+    border-color: color-mix(in srgb, var(--accent-violet) 25%, transparent) !important;
 }
 .sandbox-move-btn:hover {
-    background: rgba(168, 130, 255, 0.18) !important;
-    border-color: rgba(168, 130, 255, 0.4) !important;
+    background: color-mix(in srgb, var(--accent-violet) 18%, transparent) !important;
+    border-color: color-mix(in srgb, var(--accent-violet) 40%, transparent) !important;
 }
 </style>
 {% endblock %}

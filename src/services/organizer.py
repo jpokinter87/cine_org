@@ -143,7 +143,9 @@ def get_priority_genre(genres: tuple[str, ...]) -> str:
                 return priority_genre
         return "Comédie dramatique"
 
-    # Hiérarchie standard pour les autres films
+    # Hiérarchie standard pour les autres films (correspondance exacte préservant
+    # le classement de la vidéothèque existante — toute évolution de hiérarchie
+    # relève d'une décision métier explicite).
     for priority_genre in GENRE_HIERARCHY:
         if priority_genre in genres:
             return priority_genre
@@ -369,7 +371,7 @@ def _find_matching_subdir(parent: Path, title: str) -> Optional[Path]:
 
     # Premier passage : chercher les plages (plus spécifiques)
     for subdir in sorted(parent.iterdir()):
-        if not subdir.is_dir():
+        if subdir.is_symlink() or not subdir.is_dir():
             continue
 
         # Préférer les plages de préfixes (Sa-So, Di-Dz, etc.)
@@ -379,7 +381,7 @@ def _find_matching_subdir(parent: Path, title: str) -> Optional[Path]:
     # Deuxième passage : chercher les répertoires de préfixe de titre
     # Exclure les dossiers de contenu (séries avec Saison XX, films avec fichiers vidéo)
     for subdir in sorted(parent.iterdir()):
-        if not subdir.is_dir():
+        if subdir.is_symlink() or not subdir.is_dir():
             continue
 
         if _title_matches_prefix_dir(title, subdir.name):
@@ -390,7 +392,7 @@ def _find_matching_subdir(parent: Path, title: str) -> Optional[Path]:
 
     # Troisième passage : chercher les lettres simples (fallback)
     for subdir in sorted(parent.iterdir()):
-        if not subdir.is_dir():
+        if subdir.is_symlink() or not subdir.is_dir():
             continue
 
         # Lettre simple exacte (S, D, etc.)
@@ -406,23 +408,19 @@ def _navigate_to_leaf(start_dir: Path, title: str) -> Path:
 
     Descend récursivement dans les sous-répertoires en matchant
     le titre jusqu'à trouver un répertoire sans sous-répertoire
-    de subdivision (feuille).
-
-    Args:
-        start_dir: Répertoire de départ.
-        title: Titre pour guider la navigation.
-
-    Returns:
-        Chemin du répertoire feuille approprié.
+    de subdivision (feuille), avec garde anti-cycle.
     """
     current = start_dir
+    visited: set[Path] = set()
 
     while True:
-        # Chercher un sous-répertoire correspondant
-        matching = _find_matching_subdir(current, title)
+        resolved = current.resolve()
+        if resolved in visited:
+            break
+        visited.add(resolved)
 
+        matching = _find_matching_subdir(current, title)
         if matching is None:
-            # Aucun sous-répertoire ne correspond, on est à la feuille
             break
 
         current = matching
@@ -532,7 +530,7 @@ def get_series_type(genres: tuple[str, ...]) -> str:
         return "Animation"
 
     # Documentaire -> Series documentaires (sous Documentaires/)
-    if "documentaire" in genres_lower:
+    if "documentaire" in genres_lower or "documentary" in genres_lower:
         return "Series documentaires"
 
     # Tout le reste -> TV

@@ -11,10 +11,13 @@ from sqlmodel import select
 
 from ....infrastructure.persistence.database import get_session
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
-from ....utils.helpers import title_sort_key
-from ...deps import templates
+from ....services.movie_versions import count_versions_by_movie
+from ....utils.helpers import normalize_accents, title_sort_key
+from ...deps import is_master_request, templates
 from .helpers import (
     ITEMS_PER_PAGE,
+    _akas_table_exists,
+    _matched_french_aliases,
     _best_rating,
     _genre_json_escaped,
     _parse_genres,
@@ -64,6 +67,9 @@ async def library_index(
     language: Optional[str] = None,
     no_file: Optional[str] = None,
     no_poster: Optional[str] = None,
+    incomplete_series: Optional[str] = None,
+    missing_episodes: Optional[str] = None,
+    missing_seasons: Optional[str] = None,
     search_mode: str = "title",
     unwatched: Optional[str] = None,
     sort: str = "title",
@@ -81,15 +87,30 @@ async def library_index(
 
     session = next(get_session())
     try:
+        # Filtres propres aux séries : dès qu'un est actif, aucun film ne doit
+        # apparaître (sinon « Tous » les laisse passer).
+        series_only_filter = (
+            incomplete_series == "1"
+            or missing_episodes == "1"
+            or missing_seasons == "1"
+        )
         items = []
 
+        # Recherche par titre alternatif (akas IMDb) si la table est présente
+        akas_available = bool(q) and _akas_table_exists(session)
+
         # --- Films ---
-        if type in ("all", "movie"):
+        # « Séries incomplètes » est un filtre propre aux séries : quand il est
+        # actif, aucun film ne doit apparaître (sinon « Tous » les laisse passer).
+        if type in ("all", "movie") and not series_only_filter:
             movie_stmt = select(MovieModel)
             if q:
                 movie_stmt = movie_stmt.where(
                     _title_search_filter(
-                        MovieModel, q, extended=(search_mode == "extended")
+                        MovieModel,
+                        q,
+                        extended=(search_mode == "extended"),
+                        include_akas=akas_available,
                     )
                 )
             if year_int:
@@ -138,6 +159,7 @@ async def library_index(
                     m for m in movies if _resolution_label(m.resolution) == resolution
                 ]
 
+            version_counts = count_versions_by_movie(session)
             for m in movies:
                 rating = _best_rating(m.vote_average, m.imdb_rating)
                 # Label langue compact pour badge grille
@@ -153,6 +175,8 @@ async def library_index(
                         "id": m.id,
                         "type": "movie",
                         "title": m.title,
+                        "imdb_id": m.imdb_id,
+                        "original_title": m.original_title,
                         "year": m.year,
                         "genres": _parse_genres(m.genres_json),
                         "poster_url": _effective_poster_url(
@@ -171,6 +195,7 @@ async def library_index(
                         "created_at": m.created_at,
                         "collection_name": m.collection_name,
                         "collection_id": m.collection_id,
+                        "version_count": version_counts.get(m.id, 1),
                     }
                 )
 
@@ -188,7 +213,10 @@ async def library_index(
             if q:
                 series_stmt = series_stmt.where(
                     _title_search_filter(
-                        SeriesModel, q, extended=(search_mode == "extended")
+                        SeriesModel,
+                        q,
+                        extended=(search_mode == "extended"),
+                        include_akas=akas_available,
                     )
                 )
             if year_int:
@@ -223,6 +251,23 @@ async def library_index(
                 series_stmt = series_stmt.where(SeriesModel.poster_path.is_(None))
             if unwatched == "1":
                 series_stmt = series_stmt.where(SeriesModel.watched == False)  # noqa: E712
+            if incomplete_series == "1":
+                series_stmt = series_stmt.where(
+                    SeriesModel.completeness_status == "incomplete"
+                )
+            if missing_episodes == "1" or missing_seasons == "1":
+                from sqlalchemy import or_ as sa_or
+
+                granular_conditions = []
+                if missing_episodes == "1":
+                    granular_conditions.append(
+                        SeriesModel.has_missing_episodes == True  # noqa: E712
+                    )
+                if missing_seasons == "1":
+                    granular_conditions.append(
+                        SeriesModel.has_missing_seasons == True  # noqa: E712
+                    )
+                series_stmt = series_stmt.where(sa_or(*granular_conditions))
 
             all_series = session.exec(series_stmt).all()
             for s in all_series:
@@ -232,6 +277,8 @@ async def library_index(
                         "id": s.id,
                         "type": "series",
                         "title": s.title,
+                        "imdb_id": s.imdb_id,
+                        "original_title": s.original_title,
                         "year": s.year,
                         "genres": _parse_genres(s.genres_json),
                         "poster_url": _effective_poster_url(
@@ -247,6 +294,7 @@ async def library_index(
                         "codec_audio": None,
                         "watched": s.watched,
                         "created_at": s.created_at,
+                        "completeness_status": s.completeness_status,
                     }
                 )
 
@@ -303,6 +351,29 @@ async def library_index(
         page = max(1, min(page, total_pages))
         start = (page - 1) * ITEMS_PER_PAGE
         page_items = items[start : start + ITEMS_PER_PAGE]
+
+        # Si un résultat n'apparaît que via un titre alternatif (akas IMDb FR
+        # ou anglais) ou via son titre original, afficher ce titre pour
+        # expliquer sa présence. L'alias français est préféré.
+        if q:
+            norm_q = normalize_accents(q).lower().replace("-", " ")
+
+            def _norm(t: str) -> str:
+                return normalize_accents(t).lower().replace("-", " ")
+
+            need = [it for it in page_items if norm_q not in _norm(it["title"])]
+            aliases = {}
+            if akas_available:
+                tconsts = [it["imdb_id"] for it in need if it.get("imdb_id")]
+                if tconsts:
+                    aliases = _matched_french_aliases(session, tconsts, q)
+            for it in need:
+                alias = aliases.get(it.get("imdb_id"))
+                original = it.get("original_title")
+                if not alias and original and norm_q in _norm(original):
+                    alias = original
+                if alias:
+                    it["matched_alias"] = alias
 
         # --- Genres distincts pour le filtre (normalisés EN→FR) ---
         raw_genres: set[str] = set()
@@ -415,6 +486,8 @@ async def library_index(
         "current_language": language or "",
         "current_no_file": no_file == "1",
         "current_no_poster": no_poster == "1",
+        "current_missing_episodes": missing_episodes == "1",
+        "current_missing_seasons": missing_seasons == "1",
         "current_search_mode": search_mode,
         "current_unwatched": unwatched == "1",
         "current_sort": sort,
@@ -422,15 +495,18 @@ async def library_index(
     }
 
     # Vérifier si l'utilisateur est sur la machine maître (pour bouton suppression)
-    client_host = request.client.host if request.client else ""
-    context["is_local"] = client_host in {"127.0.0.1", "::1", "localhost"}
+    context["is_local"] = is_master_request(request)
 
     # Si requete HTMX, retourner filtres + grille (le bloc #library-content)
     if request.headers.get("HX-Request"):
         response = templates.TemplateResponse(request, "library/_content.html", context)
         response.headers["Vary"] = "HX-Request"
+        response.headers["Cache-Control"] = "no-store"
         return response
 
     response = templates.TemplateResponse(request, "library/index.html", context)
     response.headers["Vary"] = "HX-Request"
+    # Jamais resservie depuis le cache : après une fusion ou une suppression,
+    # le retour arrière réaffichait des fiches qui n'existent plus.
+    response.headers["Cache-Control"] = "no-store"
     return response

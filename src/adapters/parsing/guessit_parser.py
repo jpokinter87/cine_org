@@ -8,10 +8,34 @@ pour extraire les informations structurees des noms de fichiers video.
 import re
 from typing import Any, Optional
 
-from guessit import guessit
+from guessit.api import GuessItApi
+from guessit.rules import rebulk_builder
+from guessit.rules.common.validators import seps_surround
+from rebulk import Rebulk
 
 from src.core.ports.parser import IFilenameParser
 from src.core.value_objects.parsed_info import MediaType, ParsedFilename
+
+
+def _rebulk_builder_with_av1(config: dict[str, Any]) -> Rebulk:
+    """
+    Regles guessit standard + reconnaissance du codec AV1.
+
+    guessit 3.8 ignore AV1 : la fin de nom « AV1-groupe » n'est alors pas lue
+    comme « codec-groupe » et guessit prend le debut du titre pour un groupe
+    de release (« Spider-Noir…AV1-jaaj » donnait le titre « Noir »).
+    """
+    rebulk = rebulk_builder(config)
+    rebulk.rebulk(
+        Rebulk()
+        .regex_defaults(flags=re.IGNORECASE)
+        .regex(r"AV1", name="video_codec", value="AV1", validator=seps_surround)
+    )
+    return rebulk
+
+
+_guessit_api = GuessItApi()
+_guessit_api.configure({}, rules_builder=_rebulk_builder_with_av1)
 
 
 class GuessitFilenameParser(IFilenameParser):
@@ -40,7 +64,7 @@ class GuessitFilenameParser(IFilenameParser):
         options = self._build_options(type_hint)
 
         # Appeler guessit
-        result = guessit(filename, options)
+        result = _guessit_api.guessit(filename, options)
 
         # Mapper vers ParsedFilename
         return self._map_to_parsed_filename(result, type_hint)
@@ -196,65 +220,32 @@ class GuessitFilenameParser(IFilenameParser):
             return episode[-1]
         return None
 
-    def _extract_video_codec(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait le codec video depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Codec video normalise, ou None
-        """
-        codec = result.get("video_codec")
-        if codec is None:
+    @staticmethod
+    def _first_scalar(value: Any) -> Optional[str]:
+        """Déballe une liste éventuelle retournée par guessit en premier élément scalaire."""
+        if value is None:
             return None
-        return str(codec)
+        if isinstance(value, list):
+            if not value:
+                return None
+            value = value[0]
+        return str(value)
+
+    def _extract_video_codec(self, result: dict[str, Any]) -> Optional[str]:
+        """Extrait le codec video depuis le resultat guessit."""
+        return self._first_scalar(result.get("video_codec"))
 
     def _extract_audio_codec(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait le codec audio depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Codec audio, ou None
-        """
-        codec = result.get("audio_codec")
-        if codec is None:
-            return None
-        return str(codec)
+        """Extrait le codec audio depuis le resultat guessit."""
+        return self._first_scalar(result.get("audio_codec"))
 
     def _extract_resolution(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait la resolution depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Resolution (ex: "1080p"), ou None
-        """
-        screen_size = result.get("screen_size")
-        if screen_size is None:
-            return None
-        return str(screen_size)
+        """Extrait la resolution depuis le resultat guessit."""
+        return self._first_scalar(result.get("screen_size"))
 
     def _extract_source(self, result: dict[str, Any]) -> Optional[str]:
-        """
-        Extrait la source depuis le resultat guessit.
-
-        Args:
-            result: Dictionnaire retourne par guessit
-
-        Returns:
-            Source (ex: "Blu-ray", "HDTV"), ou None
-        """
-        source = result.get("source")
-        if source is None:
-            return None
-        return str(source)
+        """Extrait la source depuis le resultat guessit."""
+        return self._first_scalar(result.get("source"))
 
     def _extract_language(self, result: dict[str, Any]) -> Optional[str]:
         """

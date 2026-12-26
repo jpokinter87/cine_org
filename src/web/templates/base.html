@@ -5,22 +5,87 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}CineOrg{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <!-- Installation sur l'écran d'accueil du téléphone -->
+    <link rel="manifest" href="/static/manifest.json">
+    <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+    <meta name="theme-color" content="#12121a">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+    <script>
+    /* Thème mémorisé dans CE navigateur, appliqué avant le premier rendu (pas
+       de flash) ; seules les polices du thème actif sont chargées. */
+    var THEME_KEY = 'cineorg.theme';
+    var THEMES = {
+        nuit: { color: '#12121a', fonts: 'DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=Instrument+Serif:ital@0;1' },
+        cinematheque: { color: '#faf7f0', fonts: 'Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Public+Sans:wght@300;400;500;600;700' },
+        velours: { color: '#1d0d12', fonts: 'Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,600;1,6..96,400&family=Jost:wght@300;400;500;600;700' },
+        kodachrome: { color: '#2a2018', fonts: 'Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400&family=Figtree:wght@300;400;500;600;700' }
+    };
+    function getTheme() {
+        try { var t = localStorage.getItem(THEME_KEY); return THEMES[t] ? t : 'nuit'; }
+        catch (e) { return 'nuit'; }
+    }
+    function applyTheme(name) {
+        var t = THEMES[name] ? name : 'nuit';
+        var root = document.documentElement;
+        if (t === 'nuit') root.removeAttribute('data-theme');
+        else root.setAttribute('data-theme', t);
+        document.querySelector('meta[name="theme-color"]').content = THEMES[t].color;
+        var link = document.getElementById('theme-fonts');
+        if (!link) {
+            link = document.createElement('link');
+            link.id = 'theme-fonts';
+            link.rel = 'stylesheet';
+            document.head.appendChild(link);
+        }
+        link.href = 'https://fonts.googleapis.com/css2?family=' + THEMES[t].fonts + '&display=swap';
+    }
+    function setTheme(name) {
+        try { localStorage.setItem(THEME_KEY, name); } catch (e) {}
+        applyTheme(name);
+    }
+    applyTheme(getTheme());
+    </script>
+    <noscript><link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,700;1,9..40,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet"></noscript>
     <link rel="stylesheet" href="/static/css/style.css?v={{ asset_version() }}">
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
     <script>document.addEventListener('DOMContentLoaded', function() { htmx.config.refreshOnHistoryMiss = true; });</script>
     <script src="/static/js/input_clear.js?v={{ asset_version() }}" defer></script>
+    <script src="/static/js/merge.js?v={{ asset_version() }}" defer></script>
+    <script src="/static/js/a11y.js?v={{ asset_version() }}" defer></script>
+    <script src="/static/js/confirm_dialog.js?v={{ asset_version() }}" defer></script>
 </head>
 <body>
     <nav class="main-nav">
-        <a href="/" class="nav-brand">Ciné<span class="brand-accent">Org</span></a>
+        <div class="nav-brand-wrap">
+            <a href="/" class="nav-brand">Ciné<span class="brand-accent">Org</span></a>
+            <span class="nav-version" title="Version installée">v{{ app_version_number }}</span>
+        </div>
+        {# Tous les profils, DuneHD comprise : l'identité est mémorisée par
+           navigateur, un téléphone peut ainsi viser la DuneHD en un geste. #}
+        {% set _viewers = get_player_profiles().get('profiles', []) %}
+        {% if _viewers | length > 1 %}
+        <div class="viewer-select-wrap">
+            <label for="viewer-select" class="viewer-select-label">Vous regardez sur</label>
+            <select id="viewer-select" class="viewer-select" onchange="setViewerProfile(this.value)">
+                {% for p in _viewers %}
+                <option value="{{ p.name }}">{{ p.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <div class="viewer-select-wrap theme-select-wrap">
+            <label for="theme-select" class="viewer-select-label">Thème</label>
+            <select id="theme-select" class="viewer-select" onchange="setTheme(this.value)">
+                <option value="nuit">Nuit ambrée</option>
+                <option value="cinematheque">Cinémathèque</option>
+                <option value="velours">Velours</option>
+                <option value="kodachrome">Kodachrome</option>
+            </select>
+        </div>
         <ul class="nav-links">
             <li><a href="/" class="nav-link {% block nav_home %}{% endblock %}">Accueil</a></li>
-            <li><a href="/workflow" class="nav-link {% block nav_workflow %}{% endblock %}">Traitement</a></li>
-            <li><a href="/validation" class="nav-link {% block nav_validation %}{% endblock %}">Validation</a></li>
-            <li><a href="/transfer" class="nav-link {% block nav_transfer %}{% endblock %}">Transfert</a></li>
+            <li><a href="/import" class="nav-link {% block nav_import %}{% endblock %}">Import</a></li>
             <li><a href="/library" class="nav-link {% block nav_library %}{% endblock %}">Bibliothèque</a></li>
             <li><a href="/library/collections" class="nav-link {% block nav_collections %}{% endblock %}">Collections</a></li>
             <li><a href="/quality" class="nav-link {% block nav_quality %}{% endblock %}">Qualité</a></li>
@@ -31,11 +96,12 @@
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </a></li>
         </ul>
-        <button class="nav-toggle" aria-label="Menu" onclick="this.closest('.main-nav').classList.toggle('open')">
+        <button class="nav-toggle" aria-label="Menu" aria-expanded="false" onclick="this.setAttribute('aria-expanded', this.closest('.main-nav').classList.toggle('open'))">
             <span></span><span></span><span></span>
         </button>
     </nav>
     <main class="content">
+        <div id="share-banner" hx-get="/share/status" hx-trigger="load" hx-swap="outerHTML"></div>
         {% block content %}{% endblock %}
     </main>
     <footer class="main-footer">
@@ -65,6 +131,83 @@
                 wrapper.classList.add('popover-right');
             }
         }
+    }
+    /* Lecture sur le téléphone : ouvre VLC (Android) sur le fichier diffusé
+       par CineOrg. Sans VLC installé, Android propose le Play Store. */
+    function openInVlc(btn) {
+        var url = location.host + btn.dataset.stream;
+        var scheme = location.protocol.replace(':', '');
+        location.href = 'intent://' + url + '#Intent;scheme=' + scheme
+            + ';type=video/*;package=org.videolan.vlc;end';
+        btn.closest('.play-wrapper').classList.remove('popover-open', 'popover-above', 'popover-right');
+    }
+    /* Identité « qui regarde » mémorisée dans CE navigateur (jamais côté serveur) */
+    var VIEWER_KEY = 'cineorg.viewer';
+    function getViewerProfile() {
+        try { return localStorage.getItem(VIEWER_KEY) || 'Local'; }
+        catch (e) { return 'Local'; }
+    }
+    function setViewerProfile(name) {
+        try { localStorage.setItem(VIEWER_KEY, name); } catch (e) {}
+    }
+    /* Initialiser le sélecteur depuis localStorage ; repli sur Local si profil disparu */
+    document.addEventListener('DOMContentLoaded', function() {
+        var sel = document.getElementById('viewer-select');
+        if (!sel) return;
+        var stored = getViewerProfile();
+        var found = false;
+        for (var i = 0; i < sel.options.length; i++) {
+            if (sel.options[i].value === stored) { found = true; break; }
+        }
+        if (!found) { stored = 'Local'; setViewerProfile('Local'); }
+        sel.value = stored;
+    });
+    document.addEventListener('DOMContentLoaded', function() {
+        var sel = document.getElementById('theme-select');
+        if (sel) sel.value = getTheme();
+    });
+    /* « Visionner » en un clic : injecter l'identité dans les requêtes /play
+       qui n'ont pas déjà un profil explicite (les options du ▾ en portent un). */
+    document.body.addEventListener('htmx:configRequest', function(evt) {
+        var path = evt.detail.path || '';
+        if (evt.detail.verb === 'post' && /\/play(\?|$)/.test(path)
+            && path.indexOf('profile=') === -1) {
+            var sep = path.indexOf('?') === -1 ? '?' : '&';
+            evt.detail.path = path + sep + 'profile=' + encodeURIComponent(getViewerProfile());
+        }
+    });
+    /* Copie de la liste des manques (cartouche de complétude) : le texte est
+       porté par le bouton, aucun aller-retour serveur n'est nécessaire. */
+    function copyMissingList(btn) {
+        var label = btn.querySelector('.completeness-copy-label');
+        var original = label ? label.textContent : '';
+        function feedback(message) {
+            if (!label) return;
+            label.textContent = message;
+            setTimeout(function() { label.textContent = original; }, 2000);
+        }
+        var text = btn.dataset.copy || '';
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(text).then(
+                function() { feedback('Copié'); },
+                function() { feedback('Échec de la copie'); }
+            );
+            return;
+        }
+        /* Repli pour les accès en HTTP simple, où l'API presse-papiers est absente */
+        var area = document.createElement('textarea');
+        area.value = text;
+        area.setAttribute('readonly', '');
+        area.style.position = 'absolute';
+        area.style.left = '-9999px';
+        document.body.appendChild(area);
+        area.select();
+        try {
+            feedback(document.execCommand('copy') ? 'Copié' : 'Échec de la copie');
+        } catch (e) {
+            feedback('Échec de la copie');
+        }
+        document.body.removeChild(area);
     }
     /* Tooltip résultats workflow : click-to-toggle (évite le problème de scroll hover) */
     function toggleResultTooltip(el) {

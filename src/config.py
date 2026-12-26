@@ -40,13 +40,19 @@ class Settings(BaseSettings):
     downloads_dir: Path = Field(default=Path("~/Downloads"))
     storage_dir: Path = Field(default=Path("~/Videos/storage"))
     video_dir: Path = Field(default=Path("~/Videos/video"))
+    jellyfin_dir: Path = Field(default=Path("/media/Serveur/JellyfinLib"))
+    jellyfin_partage_dir: Path = Field(
+        default=Path("/media/Serveur/JellyfinLib/Partage")
+    )
 
-    # Base de données
-    database_url: str = Field(default="sqlite:///cineorg.db")
+    # Base de données (ancrée sur la racine du projet pour éviter les bases parasites selon le CWD)
+    database_url: str = Field(default=f"sqlite:///{_PROJECT_ROOT / 'cineorg.db'}")
 
     # Clés API (OPTIONNELLES - fonctionnalités API désactivées si non définies)
     tmdb_api_key: Optional[str] = Field(default=None)
     tvdb_api_key: Optional[str] = Field(default=None)
+    jellyfin_url: str = Field(default="http://localhost:8096")
+    jellyfin_api_key: Optional[str] = Field(default=None)
 
     # Traitement
     min_file_size_mb: int = Field(default=100, ge=1)
@@ -57,7 +63,18 @@ class Settings(BaseSettings):
     sandbox_dir: Optional[Path] = Field(default=None)
 
     # Hardlinks seeding (durée de rétention des hardlinks dans downloads/)
-    hardlink_retention_days: int = Field(default=30, ge=1)
+    hardlink_retention_days: int = Field(default=90, ge=1)
+
+    # Deluge (retrait des torrents à l'expiration du seeding ; actif si identifiants)
+    deluge_host: str = Field(default="127.0.0.1")
+    deluge_port: int = Field(default=58846)
+    deluge_username: Optional[str] = Field(default=None)
+    deluge_password: Optional[str] = Field(default=None)
+
+    @property
+    def deluge_enabled(self) -> bool:
+        """Vrai si les identifiants Deluge sont renseignés."""
+        return bool(self.deluge_username and self.deluge_password)
 
     @property
     def resolved_sandbox_dir(self) -> Path:
@@ -76,6 +93,8 @@ class Settings(BaseSettings):
         "downloads_dir",
         "storage_dir",
         "video_dir",
+        "jellyfin_dir",
+        "jellyfin_partage_dir",
         "sandbox_dir",
         "log_file",
         mode="before",
@@ -90,9 +109,14 @@ class Settings(BaseSettings):
     @property
     def tmdb_enabled(self) -> bool:
         """Vérifie si l'API TMDB est configurée."""
-        return self.tmdb_api_key is not None
+        return bool(self.tmdb_api_key and self.tmdb_api_key.strip())
 
     @property
     def tvdb_enabled(self) -> bool:
         """Vérifie si l'API TVDB est configurée."""
-        return self.tvdb_api_key is not None
+        return bool(self.tvdb_api_key and self.tvdb_api_key.strip())
+
+    @property
+    def jellyfin_api_enabled(self) -> bool:
+        """Vérifie si la clé API Jellyfin est configurée (partage SP3b)."""
+        return bool(self.jellyfin_api_key and self.jellyfin_api_key.strip())

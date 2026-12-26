@@ -54,6 +54,16 @@ class ScanStepMixin:
         # Gestion des fichiers sous le seuil
         await self._handle_undersized_files(config, state)
 
+        # Téléchargements inachevés écartés par le garde-fou : repris au scan suivant
+        incomplete = list(self._scanner.incomplete_files)
+        if incomplete:
+            self._console.print(
+                f"\n[yellow]{len(incomplete)} fichier(s) en cours de téléchargement "
+                "ignoré(s) :[/yellow]"
+            )
+            for path, reason in incomplete:
+                self._console.print(f"  [dim]{path.name} — {reason}[/dim]")
+
     def _should_filter(self, scan_result, filter_type: str) -> bool:
         """Détermine si un résultat doit être filtré selon le type."""
         if filter_type == "all":

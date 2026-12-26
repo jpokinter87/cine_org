@@ -5,12 +5,40 @@ Ce module centralise les fonctions reutilisees a travers le codebase :
 - normalize_accents : suppression des diacritiques pour comparaison
 - strip_article : retrait de l'article initial d'un titre
 - parse_candidate / parse_candidates : conversion dict -> SearchResult
+- resolve_episode_end : validation d'une plage d'episodes (fichiers multi-episodes)
 """
 
 import unicodedata
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Optional
 
 from src.core.ports.api_clients import SearchResult
 from src.utils.constants import IGNORED_ARTICLES
+
+# Ecart maximal tolere entre le premier et le dernier episode d'un meme
+# fichier. Au-dela, la « plage » vient presque toujours d'un faux positif de
+# parsing (ex. « S05E28-40 detectives plus tard » ou 40 est un mot du titre).
+MAX_EPISODE_SPAN = 3
+
+
+def resolve_episode_end(start: Optional[int], end: Optional[int]) -> Optional[int]:
+    """
+    Valide la plage d'episodes couverte par un fichier multi-episodes.
+
+    Args:
+        start : Premier episode couvert (numero du fichier)
+        end : Dernier episode couvert, tel que parse
+
+    Returns:
+        Le dernier episode couvert, ou None si la plage est absente,
+        degeneree (end <= start) ou invraisemblable (ecart trop grand).
+    """
+    if start is None or end is None:
+        return None
+    if end <= start or end - start > MAX_EPISODE_SPAN:
+        return None
+    return end
 
 
 def strip_invisible_chars(text: str) -> str:
@@ -123,13 +151,13 @@ def strip_article(title: str) -> str:
     if not title:
         return title
 
-    title_lower = title.lower()
+    title_norm = title.lower().replace("\u2019", "'")
 
-    # Cas special de l'apostrophe (L'Odyssee, L'Amour, etc.)
+    # Cas special de l'apostrophe (L'Odyssee, L’Odyssee, L'Amour, etc.)
     for article in IGNORED_ARTICLES:
         if article.endswith("'"):
-            if title_lower.startswith(article):
-                rest = title[len(article):]
+            if title_norm.startswith(article):
+                rest = title[len(article) :]
                 if rest:
                     return rest
 
@@ -179,3 +207,33 @@ def parse_candidates(candidates: list) -> list[SearchResult]:
     if not candidates:
         return []
     return [parse_candidate(c) for c in candidates]
+
+
+def managed_roots(base: Path, subdirs: Optional[Sequence[str]] = None) -> list[Path]:
+    """
+    Retourne les racines a balayer sous ``base``, limitees aux dossiers geres.
+
+    storage/ et video/ hebergent aussi des contenus etrangers a la videotheque.
+    Restreindre les parcours aux sous-repertoires geres evite d'indexer des
+    dizaines de milliers de fichiers inutiles et de rapporter des anomalies sur
+    des contenus hors perimetre.
+
+    Si aucun des sous-repertoires geres n'existe, ``base`` est renvoye tel quel :
+    une installation organisee autrement continue de fonctionner.
+
+    Args:
+        base: Racine (storage_dir ou video_dir)
+        subdirs: Noms des sous-repertoires geres (defaut: MANAGED_SUBDIRS)
+
+    Returns:
+        Liste des repertoires a parcourir, dans l'ordre de ``subdirs``
+    """
+    from src.utils.constants import MANAGED_SUBDIRS
+
+    base = Path(base)
+    roots = [
+        base / name
+        for name in (subdirs if subdirs is not None else MANAGED_SUBDIRS)
+        if (base / name).is_dir()
+    ]
+    return roots or [base]

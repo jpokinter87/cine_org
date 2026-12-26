@@ -180,12 +180,17 @@ class CreditsAnalyzer:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-            stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
+            try:
+                stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+                return None
 
             if process.returncode != 0:
                 return None
 
-            data = json.loads(stdout.decode())
+            data = json.loads(stdout.decode("utf-8", errors="replace"))
             chapters = data.get("chapters", [])
 
             if not chapters:
@@ -279,10 +284,18 @@ class CreditsAnalyzer:
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
             )
-            _, stderr = await asyncio.wait_for(process.communicate(), timeout=120)
+            try:
+                _, stderr = await asyncio.wait_for(process.communicate(), timeout=120)
+            except asyncio.TimeoutError:
+                process.kill()
+                await process.wait()
+                logger.warning("Timeout extraction ffmpeg")
+                return []
 
             if process.returncode != 0:
-                logger.warning(f"ffmpeg erreur: {stderr.decode()}")
+                logger.warning(
+                    "ffmpeg erreur: {}", stderr.decode("utf-8", errors="replace")
+                )
                 return []
 
             # Lister les frames extraites

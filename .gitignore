@@ -44,6 +44,9 @@ logs/
 # Database
 data/
 *.db
+*.db-wal
+*.db-shm
+*.db.bak.*
 
 # Cache
 .cache/
@@ -57,3 +60,12 @@ data/
 
 drame.txt
 player_profiles.json
+
+# Working dirs / scratch (local only)
+migration/
+sc/
+.understand-anything/
+
+# Tooling / docs locaux
+.claude/
+docs/superpowers/

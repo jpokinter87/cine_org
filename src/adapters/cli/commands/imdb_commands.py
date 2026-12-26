@@ -216,12 +216,12 @@ def imdb_stats() -> None:
 async def _imdb_stats_async(container) -> None:
     """Implementation async de la commande imdb stats."""
     from src.adapters.imdb.dataset_importer import IMDbDatasetImporter
+    from src.infrastructure.persistence.database import session_scope
 
     cache_dir = Path(".cache/imdb")
-    session = next(container.session.provider())
-    importer = IMDbDatasetImporter(cache_dir=cache_dir, session=session)
-
-    stats = importer.get_stats()
+    with session_scope() as session:
+        importer = IMDbDatasetImporter(cache_dir=cache_dir, session=session)
+        stats = importer.get_stats()
 
     console.print("[bold cyan]Statistiques du cache IMDb[/bold cyan]\n")
     console.print(f"  Nombre d'enregistrements: [bold]{stats['count']:,}[/bold]")

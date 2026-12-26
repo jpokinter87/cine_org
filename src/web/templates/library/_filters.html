@@ -4,6 +4,11 @@
       hx-push-url="true"
       hx-trigger="change from:select, change from:input[type=checkbox], change from:input[name=order], keyup changed delay:1000ms from:find input[name=q]">
 
+    {% set tech_active = current_resolution or current_codec_video or current_codec_audio or current_language %}
+    {% set tech_count = (1 if current_resolution else 0) + (1 if current_codec_video else 0) + (1 if current_codec_audio else 0) + (1 if current_language else 0) %}
+    {% set state_active = current_unwatched or current_no_file or current_no_poster or current_missing_episodes or current_missing_seasons %}
+    {% set state_count = (1 if current_unwatched else 0) + (1 if current_no_file else 0) + (1 if current_no_poster else 0) + (1 if current_missing_episodes else 0) + (1 if current_missing_seasons else 0) %}
+
     {# ── Ligne 1 : recherche, mode, type, genre, année ── #}
     <div class="lib-filters-main">
         <div class="lib-search-wrap">
@@ -18,6 +23,17 @@
                    hx-preserve="true"
                    id="lib-search-input">
         </div>
+
+        {# Bouton « Filtres » : visible sur petit écran seulement (CSS), il
+           replie les autres réglages pour laisser les affiches au premier écran. #}
+        {% set mobile_filter_count = (1 if current_type != 'all' else 0) + (1 if current_genre else 0) + (1 if current_year else 0) + (1 if current_search_mode == 'extended' else 0) + state_count + tech_count %}
+        <button type="button" class="lib-filters-mobile-toggle" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
+            <span>Filtres</span>
+            {% if mobile_filter_count > 0 %}
+            <span class="lib-tech-badge">{{ mobile_filter_count }}</span>
+            {% endif %}
+        </button>
 
         <select name="search_mode" class="lib-filter-select lib-filter-search-mode">
             <option value="title" {{ 'selected' if current_search_mode == 'title' }}>Titre seul</option>
@@ -46,8 +62,6 @@
     </div>
 
     {# ── Ligne 2 : tri+flèches, checkboxes, filtres techniques toggle, suppression ── #}
-    {% set tech_active = current_resolution or current_codec_video or current_codec_audio or current_language %}
-    {% set tech_count = (1 if current_resolution else 0) + (1 if current_codec_video else 0) + (1 if current_codec_audio else 0) + (1 if current_language else 0) %}
     <div class="lib-filters-secondary">
         <div class="lib-sort-group">
             <select name="sort" class="lib-filter-select lib-sort-select">
@@ -74,23 +88,13 @@
             </button>
         </div>
 
-        <label class="lib-filter-checkbox lib-filter-checkbox-sm">
-            <input type="checkbox" name="unwatched" value="1"
-                   {{ 'checked' if current_unwatched }}>
-            Non-vus
-        </label>
-
-        <label class="lib-filter-checkbox lib-filter-checkbox-sm">
-            <input type="checkbox" name="no_file" value="1"
-                   {{ 'checked' if current_no_file }}>
-            Sans fichier
-        </label>
-
-        <label class="lib-filter-checkbox lib-filter-checkbox-sm">
-            <input type="checkbox" name="no_poster" value="1"
-                   {{ 'checked' if current_no_poster }}>
-            Sans poster
-        </label>
+        <button type="button" class="lib-tech-toggle" data-target="lib-filters-state-panel">
+            <svg class="lib-tech-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            <span>État</span>
+            {% if state_count > 0 %}
+            <span class="lib-tech-badge">{{ state_count }}</span>
+            {% endif %}
+        </button>
 
         <button type="button" class="lib-tech-toggle" data-target="lib-filters-tech-panel">
             <svg class="lib-tech-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
@@ -103,9 +107,44 @@
         {% if is_local %}
         <button type="button" id="delete-mode-toggle" class="delete-mode-btn delete-mode-btn-subtle">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-            Suppression
+            Supprimer / Fusionner
         </button>
         {% endif %}
+    </div>
+
+    {# ── Panneau état dépliable (sous la ligne 2) ── #}
+    <div id="lib-filters-state-panel" class="lib-filters-tech{{ '' if state_active else ' collapsed' }}">
+        <div class="lib-tech-content">
+            <label class="lib-filter-checkbox lib-filter-checkbox-sm">
+                <input type="checkbox" name="unwatched" value="1"
+                       {{ 'checked' if current_unwatched }}>
+                Non-vus
+            </label>
+
+            <label class="lib-filter-checkbox lib-filter-checkbox-sm">
+                <input type="checkbox" name="no_file" value="1"
+                       {{ 'checked' if current_no_file }}>
+                Sans fichier
+            </label>
+
+            <label class="lib-filter-checkbox lib-filter-checkbox-sm">
+                <input type="checkbox" name="no_poster" value="1"
+                       {{ 'checked' if current_no_poster }}>
+                Sans poster
+            </label>
+
+            <label class="lib-filter-checkbox lib-filter-checkbox-sm">
+                <input type="checkbox" name="missing_episodes" value="1"
+                       {{ 'checked' if current_missing_episodes }}>
+                Épisodes manquants
+            </label>
+
+            <label class="lib-filter-checkbox lib-filter-checkbox-sm">
+                <input type="checkbox" name="missing_seasons" value="1"
+                       {{ 'checked' if current_missing_seasons }}>
+                Saisons manquantes
+            </label>
+        </div>
     </div>
 
     {# ── Panneau technique dépliable (sous la ligne 2) ── #}
@@ -152,14 +191,16 @@
     {% set unwatched_param = "&unwatched=1" if current_unwatched else "" %}
     {% set no_file_param = "&no_file=1" if current_no_file else "" %}
     {% set no_poster_param = "&no_poster=1" if current_no_poster else "" %}
+    {% set missing_episodes_param = "&missing_episodes=1" if current_missing_episodes else "" %}
+    {% set missing_seasons_param = "&missing_seasons=1" if current_missing_seasons else "" %}
     {% set language_param = "&language=" ~ current_language %}
-    {% set base_params = "type=" ~ current_type ~ "&genre=" ~ (current_genre or '') ~ "&year=" ~ (current_year or '') ~ "&q=" ~ current_q ~ person_params ~ "&resolution=" ~ current_resolution ~ "&codec_video=" ~ current_codec_video ~ "&codec_audio=" ~ current_codec_audio ~ language_param ~ "&search_mode=" ~ current_search_mode ~ "&sort=" ~ current_sort ~ "&order=" ~ current_order ~ unwatched_param ~ no_file_param ~ no_poster_param %}
+    {% set base_params = "type=" ~ current_type ~ "&genre=" ~ (current_genre or '') ~ "&year=" ~ (current_year or '') ~ "&q=" ~ current_q ~ person_params ~ "&resolution=" ~ current_resolution ~ "&codec_video=" ~ current_codec_video ~ "&codec_audio=" ~ current_codec_audio ~ language_param ~ "&search_mode=" ~ current_search_mode ~ "&sort=" ~ current_sort ~ "&order=" ~ current_order ~ unwatched_param ~ no_file_param ~ no_poster_param ~ missing_episodes_param ~ missing_seasons_param %}
 
-    {% if current_genre or current_year or current_q or current_type != 'all' or current_person or current_resolution or current_codec_video or current_codec_audio or current_language %}
+    {% if current_genre or current_year or current_q or current_type != 'all' or current_person or current_resolution or current_codec_video or current_codec_audio or current_language or current_missing_episodes or current_missing_seasons %}
     <div class="lib-active-filters">
         {% if current_type != 'all' %}
         <span class="lib-filter-tag">
-            {{ 'Film' if current_type == 'movie' else 'Serie' }}
+            {{ 'Film' if current_type == 'movie' else 'Série' }}
             <a href="/library/?type=all&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}"
                class="lib-filter-tag-remove">&times;</a>
         </span>
@@ -225,6 +266,20 @@
                class="lib-filter-tag-remove">&times;</a>
         </span>
         {% endif %}
+        {% if current_missing_episodes %}
+        <span class="lib-filter-tag">
+            Épisodes manquants
+            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&language={{ current_language }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}{{ '&missing_seasons=1' if current_missing_seasons else '' }}"
+               class="lib-filter-tag-remove">&times;</a>
+        </span>
+        {% endif %}
+        {% if current_missing_seasons %}
+        <span class="lib-filter-tag">
+            Saisons manquantes
+            <a href="/library/?type={{ current_type }}&genre={{ current_genre or '' }}&year={{ current_year or '' }}&q={{ current_q }}&person={{ current_person }}&person_role={{ current_person_role }}&resolution={{ current_resolution }}&codec_video={{ current_codec_video }}&codec_audio={{ current_codec_audio }}&language={{ current_language }}&search_mode={{ current_search_mode }}&sort={{ current_sort }}&order={{ current_order }}{{ '&missing_episodes=1' if current_missing_episodes else '' }}"
+               class="lib-filter-tag-remove">&times;</a>
+        </span>
+        {% endif %}
     </div>
     {% endif %}
 </form>
@@ -266,6 +321,24 @@
             hidden.dispatchEvent(new Event('change', { bubbles: true }));
         });
     });
+
+    /* Repli mobile des filtres : l'état ouvert survit au re-rendu HTMX du
+       formulaire (chaque changement de filtre le remplace). */
+    var MOBILE_KEY = 'lib_filters_open';
+    var form = document.querySelector('.lib-filters');
+    var mobileToggle = form && form.querySelector('.lib-filters-mobile-toggle');
+    function setMobileOpen(open) {
+        form.classList.toggle('filters-open', open);
+        mobileToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    if (mobileToggle) {
+        try { setMobileOpen(sessionStorage.getItem(MOBILE_KEY) === '1'); } catch (e) {}
+        mobileToggle.addEventListener('click', function() {
+            var open = !form.classList.contains('filters-open');
+            setMobileOpen(open);
+            try { sessionStorage.setItem(MOBILE_KEY, open ? '1' : '0'); } catch (e) {}
+        });
+    }
 
     /* Toggle section technique */
     document.querySelectorAll('.lib-tech-toggle').forEach(function(btn) {

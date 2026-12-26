@@ -6,7 +6,7 @@
 {% block content %}
 <div class="library-page">
     <div class="hero">
-        <h1 class="hero-title">Bibliothèque</h1>
+        <h1 class="hero-title"><a href="/library/" class="hero-title-link" title="Revenir à l'accueil de la bibliothèque">Bibliothèque</a></h1>
         <p class="hero-subtitle" id="library-count">{{ total_items }} titre{{ 's' if total_items != 1 else '' }} dans votre collection</p>
     </div>
 
@@ -29,6 +29,10 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 3px;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
         Supprimer la sélection
     </button>
+    <button class="delete-bar-btn merge-bar-btn" id="merge-confirm-btn" style="display:none;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:3px;"><path d="M7 8 3 12l4 4"/><path d="M17 8l4 4-4 4"/><line x1="14" y1="4" x2="10" y2="20"/></svg>
+        Fusionner
+    </button>
     <button class="delete-bar-btn delete-bar-btn-cancel" id="delete-cancel-btn">Annuler</button>
 </div>
 
@@ -48,7 +52,10 @@
     </div>
 </div>
 
-<script src="/static/js/delete.js"></script>
+<!-- Point de montage de l'overlay de fusion -->
+<div id="merge-overlay-container"></div>
+
+<script src="/static/js/delete.js?v={{ asset_version() }}"></script>
 {% endif %}
 
 <script>

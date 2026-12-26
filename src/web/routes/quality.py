@@ -243,53 +243,53 @@ async def suspicious_scan_sse(
         )
 
     async def generate() -> AsyncGenerator[str, None]:
-        session = next(get_session())
-        try:
-            checker = AssociationChecker(session)
-            progress_queue: asyncio.Queue[tuple[int, int, str]] = asyncio.Queue()
+        progress_queue: asyncio.Queue[tuple[int, int, str]] = asyncio.Queue()
+        loop = asyncio.get_running_loop()
 
-            def on_progress(current: int, total: int, label: str) -> None:
-                progress_queue.put_nowait((current, total, label))
+        def on_progress(current: int, total: int, label: str) -> None:
+            loop.call_soon_threadsafe(progress_queue.put_nowait, (current, total, label))
 
-            # Lancer le scan dans un thread (I/O bound — mediainfo)
-            loop = asyncio.get_event_loop()
-            scan_task = loop.run_in_executor(
-                None, lambda: checker.scan_suspicious(on_progress=on_progress)
-            )
+        def _run_scan() -> list[SuspiciousAssociation]:
+            # Ouvrir et fermer la session dans le thread worker (thread-safe même si le client déconnecte)
+            worker_session = next(get_session())
+            try:
+                checker = AssociationChecker(worker_session)
+                return checker.scan_suspicious(on_progress=on_progress)
+            finally:
+                worker_session.close()
 
-            # Émettre les événements de progression
-            while not scan_task.done():
-                try:
-                    current, total, label = await asyncio.wait_for(
-                        progress_queue.get(), timeout=0.3
-                    )
-                    pct = int(current / total * 100) if total > 0 else 0
-                    yield _sse_event(
-                        "progress",
-                        {"current": current, "total": total, "pct": pct, "label": label},
-                    )
-                except asyncio.TimeoutError:
-                    pass
+        scan_task = loop.run_in_executor(None, _run_scan)
 
-            results: list[SuspiciousAssociation] = scan_task.result()
-
-            # Vider les événements restants
-            while not progress_queue.empty():
-                current, total, label = progress_queue.get_nowait()
+        # Émettre les événements de progression
+        while not scan_task.done():
+            try:
+                current, total, label = await asyncio.wait_for(
+                    progress_queue.get(), timeout=0.3
+                )
                 pct = int(current / total * 100) if total > 0 else 0
                 yield _sse_event(
                     "progress",
                     {"current": current, "total": total, "pct": pct, "label": label},
                 )
+            except asyncio.TimeoutError:
+                pass
 
-            # Mettre en cache les résultats complets (avant filtrage)
-            _set_cache(results)
+        results: list[SuspiciousAssociation] = scan_task.result()
 
-            html = _render_results(results, filter)
-            yield _sse_event("complete", {"html": html})
+        # Vider les événements restants
+        while not progress_queue.empty():
+            current, total, label = progress_queue.get_nowait()
+            pct = int(current / total * 100) if total > 0 else 0
+            yield _sse_event(
+                "progress",
+                {"current": current, "total": total, "pct": pct, "label": label},
+            )
 
-        finally:
-            session.close()
+        # Mettre en cache les résultats complets (avant filtrage)
+        _set_cache(results)
+
+        html = _render_results(results, filter)
+        yield _sse_event("complete", {"html": html})
 
     return StreamingResponse(
         generate(),

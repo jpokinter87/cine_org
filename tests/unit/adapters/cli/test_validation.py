@@ -661,6 +661,7 @@ class TestValidationLoop:
         mock_service = MagicMock()
         mock_details = MagicMock()
         mock_details.id = "12345"
+        mock_details.is_tv = False
         mock_details.title = "Avatar"
         mock_details.year = 2009
         mock_details.genres = ("Action", "Science-Fiction")
@@ -681,14 +682,17 @@ class TestValidationLoop:
         assert result.title == "Avatar"
         assert result.year == 2009
         assert result.source == "tmdb"
-        mock_service.search_by_external_id.assert_called_once_with("tmdb", "12345")
+        mock_service.search_by_external_id.assert_called_once_with(
+            "tmdb", "12345", is_series=False
+        )
 
     @pytest.mark.asyncio
     async def test_validation_loop_imdb_id_search(self, pending_movie):
         """ID IMDB detecte automatiquement sans demander la source et retourne un SearchResult."""
         mock_service = MagicMock()
         mock_details = MagicMock()
-        mock_details.id = "tt1234567"
+        mock_details.id = "19995"
+        mock_details.is_tv = False
         mock_details.title = "Avatar"
         mock_details.year = 2009
         mock_details.genres = ()
@@ -703,9 +707,11 @@ class TestValidationLoop:
 
             result = await validation_loop(pending_movie, mock_service)
 
-        # Un SearchResult avec l'ID IMDB et les infos du candidat
+        # Un SearchResult avec la fiche TMDB resolue depuis l'ID IMDB
         assert isinstance(result, SearchResult)
-        assert result.id == "tt1234567"
+        assert result.id == "19995"
         assert result.title == "Avatar"
-        assert result.source == "imdb"
-        mock_service.search_by_external_id.assert_called_once_with("imdb", "tt1234567")
+        assert result.source == "tmdb"
+        mock_service.search_by_external_id.assert_called_once_with(
+            "imdb", "tt1234567", is_series=False
+        )

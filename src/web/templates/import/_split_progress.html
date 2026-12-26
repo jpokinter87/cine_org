@@ -1,0 +1,13 @@
+{# Fusion des parties d'un épisode en cours ; remplacée par la vue d'ensemble à la fin. #}
+<div class="workflow-progress" hx-get="/import/split/progress" hx-trigger="every 1s" hx-target="#import-main" hx-swap="innerHTML">
+    <div class="progress-header">
+        <div class="progress-title-row">
+            <h2 class="progress-title">Fusion en cours</h2>
+            <div class="progress-spinner"><div class="spinner"></div></div>
+        </div>
+        <p class="progress-message" role="status">{{ progress.label }}{% if progress.total > 1 %} · {{ progress.total }} fusions{% endif %} · une minute environ par fusion</p>
+    </div>
+    <div class="progress-bar-container">
+        <div class="progress-bar indeterminate"></div>
+    </div>
+</div>

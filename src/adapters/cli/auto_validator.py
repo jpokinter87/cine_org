@@ -170,9 +170,7 @@ async def _filter_by_duration_compatibility(
         console=console,
     ) as progress:
         task = progress.add_task(
-            "Verification durees TMDB...",
-            total=len(remaining),
-            status=""
+            "Verification durees TMDB...", total=len(remaining), status=""
         )
 
         for pending in remaining:
@@ -192,9 +190,7 @@ async def _filter_by_duration_compatibility(
             compatible_candidates = []
             for candidate in pending.candidates[:3]:
                 candidate_id = (
-                    candidate.get("id")
-                    if isinstance(candidate, dict)
-                    else candidate.id
+                    candidate.get("id") if isinstance(candidate, dict) else candidate.id
                 )
                 candidate_source = (
                     candidate.get("source", "")
@@ -255,7 +251,7 @@ async def _filter_by_episode_count_compatibility(
     if not remaining or not tvdb_client:
         return [], remaining
 
-    from src.adapters.cli.helpers import _extract_series_info
+    from src.services.episode_remap import find_remap, resolve_series_info
     from src.services.workflow.pending_factory import _lookup_override_count
 
     episode_validated = []
@@ -268,9 +264,14 @@ async def _filter_by_episode_count_compatibility(
             continue
 
         # Extraire saison/episode du nom de fichier
-        season, episode = _extract_series_info(filename)
-        # _extract_series_info retourne (1, 1) par defaut, ignorer ce cas
-        if season == 1 and episode == 1 and "s01e01" not in filename.lower():
+        season, episode = resolve_series_info(session, pending.video_file)
+        # La lecture du nom retourne (1, 1) par defaut, ignorer ce cas
+        if (
+            season == 1
+            and episode == 1
+            and "s01e01" not in filename.lower()
+            and find_remap(session, pending.video_file.path) is None
+        ):
             still_remaining.append(pending)
             continue
 
@@ -286,9 +287,7 @@ async def _filter_by_episode_count_compatibility(
                 continue
 
             candidate_id = (
-                candidate.get("id")
-                if isinstance(candidate, dict)
-                else candidate.id
+                candidate.get("id") if isinstance(candidate, dict) else candidate.id
             )
 
             try:
@@ -358,8 +357,33 @@ async def auto_validate_files(
 
     console.print(f"[bold]{len(pending_list)}[/bold] fichier(s) a valider.\n")
 
+    # Etape 0: Arcs livres en cours separes (S01/S02/S03) alors que le
+    # fournisseur les range dans une saison a numerotation continue. Le
+    # realignement est propose, jamais applique seul : ces fichiers sont
+    # ecartes de l'auto-validation.
+    season_remaps = await service.collect_season_remap_ids(pending_list)
+    if season_remaps:
+        console.print(
+            f"[yellow]{len(season_remaps)}[/yellow] fichier(s) a numerotation "
+            "decalee, laisse(s) en validation manuelle :"
+        )
+        for remap in season_remaps.values():
+            console.print(f"  [cyan]-> {remap.label}[/cyan]")
+        console.print()
+
+    # Saisons avec plus de fichiers que TVDB n'a d'episodes : la fusion des
+    # parties se propose depuis l'ecran Import.
+    excess = await service.collect_excess_seasons(pending_list)
+    for label in excess.labels:
+        console.print(f"[yellow]Decoupage different de TVDB[/yellow] : {label}")
+
+    manual_only = set(season_remaps) | excess.pending_ids
+    remapped = [p for p in pending_list if p.id in manual_only]
+    pending_list = [p for p in pending_list if p.id not in manual_only]
+
     # Etape 1: Filtrage par score de confiance
-    auto_validated, remaining = _filter_by_score_confidence(pending_list)
+    score_validated, remaining = _filter_by_score_confidence(pending_list)
+    extra_validated: list["PendingValidation"] = []
 
     # Etape 2: Filtrage par compatibilite de duree (TMDB)
     if remaining and tmdb_client:
@@ -375,9 +399,7 @@ async def auto_validate_files(
             )
             for pending in duration_validated:
                 candidate = pending._duration_validated_candidate
-                filename = (
-                    pending.video_file.filename if pending.video_file else "?"
-                )
+                filename = pending.video_file.filename if pending.video_file else "?"
 
                 search_result = parse_candidate(candidate)
 
@@ -386,12 +408,15 @@ async def auto_validate_files(
                     f"[green]{filename}[/green] -> {details.title} (duree compatible)"
                 )
 
-        auto_validated.extend(duration_validated)
+        extra_validated.extend(duration_validated)
         remaining = still_remaining
 
     # Etape 3: Filtrage par compatibilite nombre d'episodes (TVDB)
     if remaining and tvdb_client:
-        episode_validated, still_remaining = await _filter_by_episode_count_compatibility(
+        (
+            episode_validated,
+            still_remaining,
+        ) = await _filter_by_episode_count_compatibility(
             remaining, tvdb_client, session=session
         )
 
@@ -403,9 +428,7 @@ async def auto_validate_files(
             )
             for pending in episode_validated:
                 candidate = pending._episode_validated_candidate
-                filename = (
-                    pending.video_file.filename if pending.video_file else "?"
-                )
+                filename = pending.video_file.filename if pending.video_file else "?"
 
                 search_result = parse_candidate(candidate)
 
@@ -414,16 +437,17 @@ async def auto_validate_files(
                     f"[green]{filename}[/green] -> {details.title} (episode compatible)"
                 )
 
-        auto_validated.extend(episode_validated)
+        extra_validated.extend(episode_validated)
         remaining = still_remaining
 
-    # Valider automatiquement les cas evidents par score
-    if auto_validated:
+    # Valider automatiquement uniquement les cas evidents par score
+    # (ne pas ecraser les candidats deja valides aux etapes 2 et 3 !)
+    if score_validated:
         console.print(
             f"[bold cyan]Auto-validation[/bold cyan]: "
-            f"{len(auto_validated)} fichier(s) (haute confiance)\n"
+            f"{len(score_validated)} fichier(s) (haute confiance)\n"
         )
-        for pending in auto_validated:
+        for pending in score_validated:
             candidate = pending.candidates[0]
             filename = pending.video_file.filename if pending.video_file else "?"
 
@@ -437,4 +461,9 @@ async def auto_validate_files(
 
         console.print()
 
-    return ValidationResult(auto_validated=auto_validated, remaining=remaining)
+    # Les arcs a numerotation decalee n'ont traverse aucune etape
+    # d'auto-validation : ils rejoignent le lot manuel en fin de parcours.
+    return ValidationResult(
+        auto_validated=score_validated + extra_validated,
+        remaining=remapped + remaining,
+    )

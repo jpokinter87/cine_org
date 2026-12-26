@@ -1,13 +1,15 @@
 """
-Routes du workflow de traitement des vidéos.
+Workflow de traitement des vidéos (scan → matching → auto-validation).
 
-Permet de lancer le workflow complet (scan → matching → auto-validation)
-depuis l'interface web avec suivi de progression en temps réel via SSE.
+Lancé depuis l'écran Import (« Rescanner »), avec suivi de progression en
+temps réel via SSE et actions sur les cas particuliers TVDB. L'ancienne page
+Traitement redirige vers /import.
 """
 
 import asyncio
 import json
 import logging
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Form, Request
@@ -25,9 +27,10 @@ from ...infrastructure.persistence.models import (
 )
 from ...core.ports.api_clients import SearchResult
 from ...services.anomaly_detector import AnomalyDetector, ExcessEpisodeGroup
+from ...services.episode_remap import drop_stale_remaps
 from ...services.workflow.pending_factory import create_pending_validation
 from ...utils.helpers import parse_candidates
-from ..deps import templates
+from .transfer import mark_batch_stale
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +53,9 @@ class WorkflowProgress:
         # Résultats finaux
         self.scanned: int = 0
         self.undersized_ignored: int = 0
-        self.orphans_cleaned: int = 0
+        # Scan incrémental : entrées de la file conservées / retirées
+        self.kept: int = 0
+        self.removed: int = 0
         self.auto_validated: int = 0
         self.pending_remaining: int = 0
         # Noms de fichiers par catégorie (pour tooltips)
@@ -58,8 +63,12 @@ class WorkflowProgress:
         self.auto_validated_files: list[str] = []
         self.pending_files: list[str] = []
         self.undersized_files: list[str] = []
+        # Téléchargements inachevés écartés au scan : « nom — motif »
+        self.incomplete_files: list[str] = []
         # Groupes (serie, saison) avec episodes au-dela du canon TVDB
         self.anomaly_groups: list[ExcessEpisodeGroup] = []
+        # Heure de fin du scan (affichée par l'écran Import)
+        self.finished_at: Optional[datetime] = None
 
 
 async def _run_web_workflow(
@@ -90,27 +99,19 @@ async def _run_web_workflow(
         pending_repo = container.pending_validation_repository()
         video_file_repo = container.video_file_repository()
 
-        # ── Étape 1/4 : Réinitialisation de la base ──
-        progress.step = "Nettoyage"
-        progress.step_number = 1
-        progress.message = "Suppression des traitements précédents…"
-
-        # Suppression batch (un seul commit au lieu d'un par entrée)
-        session = pending_repo._session
-        count = len(session.exec(select(PendingValidationModel)).all())
-        if count > 0:
-            session.exec(delete(PendingValidationModel))
-            session.exec(delete(VideoFileModel))
-            session.commit()
-            progress.orphans_cleaned = count
-            progress.message = f"{count} enregistrement(s) précédent(s) supprimé(s)"
-        await asyncio.sleep(0.1)
-
-        # ── Étape 2/4 : Scan des téléchargements ──
+        # ── Étape 1/4 : Scan des téléchargements ──
         progress.step = "Scan"
-        progress.step_number = 2
+        progress.step_number = 1
         progress.message = "Scan des téléchargements…"
         await asyncio.sleep(0.1)
+
+        # Fichier fusionné disparu : les numéros retenus pour sa saison ne valent
+        # plus, ses fichiers repassent en attente.
+        stale_paths = drop_stale_remaps(pending_repo._session)
+        if stale_paths:
+            for entry in validation_service.list_validated():
+                if entry.video_file and str(entry.video_file.path) in stale_paths:
+                    validation_service.reset_to_pending(entry)
 
         # Exécuter le scan dans un thread pour libérer l'event loop
         # (mediainfo ouvre chaque fichier — lent sur NAS réseau)
@@ -132,15 +133,28 @@ async def _run_web_workflow(
         undersized_filtered = await asyncio.to_thread(_collect_undersized)
         progress.undersized_ignored = len(undersized_filtered)
         progress.undersized_files = [r.video_file.filename for r in undersized_filtered]
+        progress.incomplete_files = [
+            f"{path.name} — {reason}" for path, reason in scanner.incomplete_files
+        ]
+
+        # ── Étape 2/4 : Comparaison avec la file ──
+        # La file n'est plus vidée : un fichier déjà en file garde son statut
+        # et le choix fait (même non rangé) ; seuls les nouveaux sont analysés.
+        progress.step = "Comparaison"
+        progress.step_number = 2
+        progress.message = "Comparaison avec la file d'attente…"
+        existing = (
+            validation_service.list_pending() + validation_service.list_validated()
+        )
+        kept, scan_results = _split_queue(
+            existing, scan_results, prune=scan_media_type is None
+        )
+        if scan_media_type is None:
+            progress.removed = _prune_queue(pending_repo._session, kept)
+        progress.kept = len(kept)
 
         progress.total = len(scan_results)
-
-        if not scan_results:
-            progress.message = "Aucun fichier à traiter."
-            progress.complete = True
-            return
-
-        progress.message = f"{len(scan_results)} fichier(s) trouvé(s)"
+        progress.message = f"{len(scan_results)} nouveau(x) fichier(s)"
         await asyncio.sleep(0.2)
 
         # ── Étape 3/4 : Matching avec les APIs ──
@@ -194,20 +208,74 @@ async def _run_web_workflow(
         progress.step_number = 4
         progress.message = "Auto-validation en cours…"
 
+        # Homonymes et décalages de saison : évalués sur toute la file en
+        # attente (anciens compris) ; validation automatique des seuls nouveaux.
         pending_list = validation_service.list_pending()
+        new_vf_ids = set(created_video_file_ids)
+        new_pendings = [
+            p for p in pending_list if p.video_file and p.video_file.id in new_vf_ids
+        ]
         progress.current = 0
-        progress.total = len(pending_list)
+        progress.total = len(new_pendings)
+
+        # Fichiers d'un même titre dont l'auto-validation éclaterait la série
+        # sur deux fiches homonymes : laissés en validation manuelle.
+        ambiguous_ids = validation_service.collect_ambiguous_ids(pending_list)
+        if ambiguous_ids:
+            logger.info(
+                "Séries homonymes détectées : %d fichier(s) laissé(s) en validation manuelle",
+                len(ambiguous_ids),
+            )
+
+        # Arcs livres en cours separes (S01/S02/S03) alors que le fournisseur
+        # les range dans une saison a numerotation continue : realignement
+        # propose, jamais applique seul.
+        season_remaps = await validation_service.collect_season_remap_ids(pending_list)
+        if season_remaps:
+            logger.info(
+                "Decalage de saison detecte : %d fichier(s) laisse(s) en validation manuelle",
+                len(season_remaps),
+            )
+            for remap in season_remaps.values():
+                logger.info("  proposition : %s", remap.label)
+
+        # Saisons ayant plus de fichiers que TVDB n'a d'épisodes. Détectées avant
+        # la validation automatique : si un épisode est en deux parties, tous les
+        # numéros suivants sont décalés. Ne bloque jamais le workflow.
+        try:
+            detector = AnomalyDetector(
+                session=pending_repo._session,
+                tvdb_client=tvdb_client,
+                pending_repo=validation_service,
+            )
+            progress.anomaly_groups = await detector.find_excess_episode_groups(
+                pendings=pending_list, validated=validation_service.list_validated()
+            )
+        except Exception as exc:
+            logger.warning("Détection anomalies échouée : %s", exc)
+            progress.anomaly_groups = []
+
+        excess_ids: set[str] = set()
+        for group in progress.anomaly_groups:
+            logger.info("Découpage différent de TVDB : %s", group.summary)
+            excess_ids |= group.season_pending_ids
+            for entry in group.season_pendings:
+                if entry.auto_validated:
+                    validation_service.reset_to_pending(entry)
+
+        manual_only = ambiguous_ids | set(season_remaps) | excess_ids
 
         auto_count = 0
-        for i, pend in enumerate(pending_list):
+        for i, pend in enumerate(new_pendings):
             progress.current = i + 1
             progress.filename = pend.video_file.filename if pend.video_file else ""
 
             fname = pend.video_file.filename if pend.video_file else "?"
-            result = await validation_service.process_auto_validation(pend)
-            if result.auto_validated:
-                auto_count += 1
-                progress.auto_validated_files.append(fname)
+            if pend.id not in manual_only:
+                result = await validation_service.process_auto_validation(pend)
+                if result.auto_validated:
+                    auto_count += 1
+                    progress.auto_validated_files.append(fname)
             progress.message = f"Auto-validation : {auto_count} validé(s)"
 
             if i % 5 == 0:
@@ -215,11 +283,13 @@ async def _run_web_workflow(
 
         progress.auto_validated = auto_count
 
-        # Compter les pending restants (PENDING uniquement, pas VALIDATED)
+        # Nouveaux fichiers restés à arbitrer (PENDING uniquement)
         remaining = [
             p
             for p in validation_service.list_pending()
             if p.validation_status == ValidationStatus.PENDING
+            and p.video_file
+            and p.video_file.id in new_vf_ids
         ]
         progress.pending_remaining = len(remaining)
         progress.pending_files = [
@@ -235,20 +305,6 @@ async def _run_web_workflow(
                 progress.pending_remaining,
             )
 
-        # Détection des anomalies de découpage (séries hors canon TVDB).
-        # Ne bloque jamais le workflow : les erreurs sont loggées et la
-        # liste reste vide.
-        try:
-            detector = AnomalyDetector(
-                session=pending_repo._session,
-                tvdb_client=tvdb_client,
-                pending_repo=validation_service,
-            )
-            progress.anomaly_groups = await detector.find_excess_episode_groups()
-        except Exception as exc:
-            logger.warning("Détection anomalies échouée : %s", exc)
-            progress.anomaly_groups = []
-
         progress.message = "Traitement terminé"
         progress.complete = True
 
@@ -258,67 +314,80 @@ async def _run_web_workflow(
         progress.complete = True
 
 
+def _split_queue(existing: list, scan_results: list, prune: bool) -> tuple[list, list]:
+    """
+    Compare la file d'attente au résultat du scan, par chemin de fichier.
+
+    Args:
+        existing: Entrées PENDING et VALIDATED de la file.
+        scan_results: Fichiers trouvés par le scan.
+        prune: True pour un scan complet : une entrée dont le fichier n'a pas
+            été trouvé n'est pas conservée. False (scan filtré) : tout est
+            conservé, le scan ne voyant pas les fichiers de l'autre type.
+
+    Returns:
+        (entrées conservées, résultats de scan nouveaux à analyser)
+    """
+    scanned = {str(r.video_file.path) for r in scan_results}
+    kept = [
+        p
+        for p in existing
+        if p.video_file and (not prune or str(p.video_file.path) in scanned)
+    ]
+    kept_paths = {str(p.video_file.path) for p in kept}
+    new_results = [r for r in scan_results if str(r.video_file.path) not in kept_paths]
+    return kept, new_results
+
+
+def _prune_queue(session, kept: list) -> int:
+    """
+    Retire de la file tout ce qui n'est pas conservé (fichiers disparus,
+    fichiers ignorés, qui seront réanalysés s'ils sont encore là).
+
+    Returns:
+        Nombre d'entrées retirées.
+    """
+    kept_ids = [int(p.id) for p in kept]
+    kept_vf_ids = [int(p.video_file.id) for p in kept if p.video_file.id]
+    stale = session.exec(
+        select(PendingValidationModel).where(PendingValidationModel.id.not_in(kept_ids))
+    ).all()
+    session.exec(
+        delete(PendingValidationModel).where(PendingValidationModel.id.not_in(kept_ids))
+    )
+    session.exec(delete(VideoFileModel).where(VideoFileModel.id.not_in(kept_vf_ids)))
+    session.commit()
+    return len(stale)
+
+
 # ═══════════════════════════════════════
 # Routes
 # ═══════════════════════════════════════
 
 
-@router.get("/", response_class=HTMLResponse)
-async def workflow_index(request: Request):
-    """Page principale du workflow."""
-    container = request.app.state.container
-    validation_service = container.validation_service()
-
-    pending_count = len(validation_service.list_pending())
-    validated_count = len(validation_service.list_validated())
-
-    # Vérifier si un workflow est en cours
-    progress = getattr(request.app.state, "workflow_progress", None)
-    running = progress is not None and not progress.complete
-
-    return templates.TemplateResponse(
-        request,
-        "workflow/index.html",
-        {
-            "pending_count": pending_count,
-            "validated_count": validated_count,
-            "running": running,
-            "progress": progress,
-        },
-    )
+@router.get("/")
+async def workflow_index():
+    """Ancienne page Traitement : remplacée par l'écran Import."""
+    return RedirectResponse(url="/import", status_code=303)
 
 
-@router.post("/start", response_class=HTMLResponse)
-async def workflow_start(
-    request: Request,
-    filter_type: str = Form("all"),
-):
-    """Lance le workflow en arrière-plan."""
-    container = request.app.state.container
+async def _run_then_refresh(app_state, container, filter_type, progress) -> None:
+    """Lance le workflow, note l'heure de fin et marque le lot préparé périmé."""
+    try:
+        await _run_web_workflow(container, filter_type, progress)
+    finally:
+        progress.finished_at = datetime.now()
+        mark_batch_stale(app_state)
 
-    # Vérifier qu'un workflow n'est pas déjà en cours
-    existing = getattr(request.app.state, "workflow_progress", None)
-    if existing and not existing.complete:
-        return HTMLResponse(
-            '<div class="action-msg action-warning">'
-            "Un traitement est déjà en cours."
-            "</div>"
-        )
 
-    # Créer l'état de progression
+def start_workflow(app_state, container, filter_type: str = "all") -> WorkflowProgress:
+    """Lance le workflow en arrière-plan (l'appelant vérifie qu'aucun ne tourne)."""
     progress = WorkflowProgress()
-    request.app.state.workflow_progress = progress
-
-    # Lancer le workflow en arrière-plan
-    task = asyncio.create_task(_run_web_workflow(container, filter_type, progress))
-    request.app.state.workflow_task = task
-
-    # Retourner le fragment qui active le suivi SSE
-    return templates.TemplateResponse(
-        request,
-        "workflow/_progress.html",
-        {"progress": progress},
+    app_state.workflow_progress = progress
+    app_state.workflow_task = asyncio.create_task(
+        _run_then_refresh(app_state, container, filter_type, progress)
     )
+    return progress
 
 
 @router.get("/progress")
@@ -333,15 +402,18 @@ async def workflow_progress_sse(request: Request):
 
         last_sent = ""
         while not progress.complete:
-            # Construire les données de progression
-            data = (
-                f'{{"step": "{progress.step}", '
-                f'"step_number": {progress.step_number}, '
-                f'"total_steps": {progress.total_steps}, '
-                f'"current": {progress.current}, '
-                f'"total": {progress.total}, '
-                f'"filename": "{_escape_json(progress.filename)}", '
-                f'"message": "{_escape_json(progress.message)}"}}'
+            # Construire les données de progression via json.dumps (échappe \r, \t, contrôles)
+            data = json.dumps(
+                {
+                    "step": progress.step,
+                    "step_number": progress.step_number,
+                    "total_steps": progress.total_steps,
+                    "current": progress.current,
+                    "total": progress.total,
+                    "filename": progress.filename,
+                    "message": progress.message,
+                },
+                ensure_ascii=False,
             )
 
             # N'envoyer que si les données ont changé
@@ -353,10 +425,8 @@ async def workflow_progress_sse(request: Request):
 
         # Envoyer le résultat final
         if progress.error:
-            yield (
-                f"event: error\n"
-                f'data: {{"message": "{_escape_json(progress.error)}"}}\n\n'
-            )
+            err_data = json.dumps({"message": progress.error}, ensure_ascii=False)
+            yield f"event: error\ndata: {err_data}\n\n"
         else:
             complete_data = json.dumps(
                 {
@@ -364,11 +434,13 @@ async def workflow_progress_sse(request: Request):
                     "auto_validated": progress.auto_validated,
                     "pending_remaining": progress.pending_remaining,
                     "undersized_ignored": progress.undersized_ignored,
-                    "orphans_cleaned": progress.orphans_cleaned,
+                    "kept": progress.kept,
+                    "removed": progress.removed,
                     "scanned_files": progress.scanned_files,
                     "auto_validated_files": progress.auto_validated_files,
                     "pending_files": progress.pending_files,
                     "undersized_files": progress.undersized_files,
+                    "incomplete_files": progress.incomplete_files,
                     "anomaly_groups": [
                         {
                             "tvdb_id": g.tvdb_id,
@@ -396,31 +468,6 @@ async def workflow_progress_sse(request: Request):
             "X-Accel-Buffering": "no",
         },
     )
-
-
-@router.post("/reset", response_class=HTMLResponse)
-async def workflow_reset(request: Request):
-    """Réinitialise le workflow en supprimant toutes les données intermédiaires."""
-    container = request.app.state.container
-    session = container.pending_validation_repository()._session
-
-    pending_count = session.exec(select(PendingValidationModel)).all()
-    video_count = session.exec(select(VideoFileModel)).all()
-
-    session.exec(delete(PendingValidationModel))
-    session.exec(delete(VideoFileModel))
-    session.commit()
-
-    logger.info(
-        "Workflow réinitialisé : %d validations et %d fichiers supprimés",
-        len(pending_count),
-        len(video_count),
-    )
-
-    # Nettoyer l'état de progression
-    request.app.state.workflow_progress = None
-
-    return RedirectResponse(url="/workflow/", status_code=303)
 
 
 def _escape_json(s: str) -> str:
@@ -496,6 +543,8 @@ async def anomalies_accept(
 
     episode_count = max(group.max_episode_number, group.tvdb_count)
     _upsert_season_override(session, tvdb_id, season, episode_count)
+    # Les épisodes validés ici entrent dans le lot préparé (écran Import)
+    mark_batch_stale(request.app.state)
 
     # Fallback : quand le filtre filter_by_episode_count a elimine la serie
     # cible du set de candidats (cas The Big C S04E05+), les pendings
@@ -511,8 +560,16 @@ async def anomalies_accept(
     )
 
     # Valider chaque pending avec son top candidat TVDB (ou le fallback)
+    # Toute la saison, pas seulement les épisodes au-delà du canon : elle a été
+    # tenue à l'écart de la validation automatique.
+    pending_ids = {p.id for p in group.pendings}
+    season_files = group.pendings + [
+        p
+        for p in group.season_pendings
+        if p.id not in pending_ids and p.validation_status == ValidationStatus.PENDING
+    ]
     validated = 0
-    for pending in group.pendings:
+    for pending in season_files:
         candidates = parse_candidates(pending.candidates)
         match = next(
             (c for c in candidates if c.source == "tvdb" and str(c.id) == str(tvdb_id)),
@@ -578,7 +635,7 @@ async def anomalies_trash(
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         'width="18" height="18"><polyline points="3 6 5 6 21 6"/>'
         '<path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>'
-        '</svg>'
+        "</svg>"
         f"<span>{trashed} fichier(s) mis à la corbeille — "
         f"{group.series_title} S{season:02d}.</span>"
         "</div>"

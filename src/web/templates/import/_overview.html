@@ -1,0 +1,93 @@
+<div class="import-overview"
+     {% if preparing %}hx-get="/import/overview?filter={{ active_filter }}" hx-trigger="every 1s" hx-target="#import-main" hx-swap="innerHTML"{% endif %}>
+    <h2 class="import-heading">Vue d'ensemble</h2>
+    {% include "import/_message.html" %}
+
+    {% if not (counts.arbitrate or counts.duplicate or counts.ready or counts.preparing) %}
+    <div class="empty-state">
+        <h3 class="empty-title">Rien à importer</h3>
+        <p class="empty-text">Aucun fichier en attente. Lance un scan pour chercher de nouveaux téléchargements.</p>
+    </div>
+    {% endif %}
+
+    {% if view.to_arbitrate %}
+    <div class="import-banner">
+        <span class="import-banner-text">
+            {% with status = "arbitrate" %}{% include "import/_dot.html" %}{% endwith %}
+            <span><strong>{{ counts.arbitrate }} fichier{{ "s attendent" if counts.arbitrate > 1 else " attend" }} ton choix</strong>
+            · {{ view.to_arbitrate[:3] | map(attribute='label') | join(", ") }}{% if view.to_arbitrate | length > 3 %}…{% endif %}</span>
+        </span>
+        <button type="button" class="action-btn action-primary" hx-get="/import/next" hx-target="#import-main" hx-swap="innerHTML">Arbitrer →</button>
+    </div>
+    {% endif %}
+
+    {% if view.duplicates %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-duplicate">{% with status = "duplicate" %}{% include "import/_dot.html" %}{% endwith %}Doublon</h3>
+        {% for g in view.duplicates %}
+        {% set item = dup_entries[g.label] %}
+        {% set d = item.duplicate %}
+        <article class="import-card">
+            <div class="import-card-text">
+                <strong>{{ g.label }}{% if g.items | length > 1 %} · {{ g.items | length }} ép.{% endif %}</strong>
+                <span class="import-muted">
+                    {% if d and d.quality_existing is defined %}Existant {{ d.existing_resolution }} {{ d.existing_video_codec }} ({{ d.quality_existing | round | int }}) · nouveau {{ d.new_resolution }} {{ d.new_video_codec }} ({{ d.quality_new | round | int }}){% elif d %}Déjà présent : « {{ d.existing_title }} »{% else %}Déjà présent dans la bibliothèque{% endif %}
+                </span>
+            </div>
+            {% if d and d.recommended in ("new", "old") %}
+            <form hx-post="/import/duplicate" hx-target="#import-main" hx-swap="innerHTML">
+                <input type="hidden" name="title" value="{{ item.title }}">
+                <input type="hidden" name="year" value="{{ item.year or '' }}">
+                <input type="hidden" name="choice" value="{{ 'keep_new' if d.recommended == 'new' else 'keep_old' }}">
+                <button type="submit" class="action-btn import-btn-recommended">{{ "Garder le nouveau" if d.recommended == "new" else "Garder l'ancien" }} ★</button>
+            </form>
+            {% endif %}
+            {% if d %}
+            <button type="button" class="action-btn action-secondary" onclick="showDuplicateDialog(this)"
+                {% include "import/_dup_data_attrs.html" %}>Comparer…</button>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if view.ready %}
+    <section class="import-section">
+        <h3 class="import-section-title heading-ready">{% with status = "ready" %}{% include "import/_dot.html" %}{% endwith %}Prêts · où ils seront rangés</h3>
+        <div class="import-ready-table">
+            {% for g in view.ready %}
+            <div class="import-ready-row">
+                <strong class="import-ready-label">{{ g.label }}{% if g.items | length > 1 %} · {{ g.items | length }} ép.{% endif %}</strong>
+                <span class="import-path">{{ g.items[0].destination }}</span>
+                <span class="import-score">{{ g.items[0].score | round | int }} %</span>
+                {% set res = g.items[0].transfer.get("duplicate_resolution") %}
+                {% if res %}<span class="import-muted">doublon : {{ {"keep_old": "garder l'ancien", "keep_old_trash": "garder l'ancien + corbeille", "keep_new": "garder le nouveau", "keep_both": "garder les deux", "skip": "passer"}.get(res, res) }}</span>{% endif %}
+                <button type="button" class="action-btn action-secondary import-btn-change"
+                        hx-post="/import/item/{{ g.items[0].pending_id }}/change" hx-target="#import-main" hx-swap="innerHTML"
+                        title="Renvoyer en arbitrage{% if g.items | length > 1 %} (toute la série){% endif %}">Changer</button>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if last_scan and last_scan.anomaly_groups %}
+    {% with progress = last_scan %}{% include "import/_anomalies.html" %}{% endwith %}
+    {% endif %}
+
+    {% if view.preparing %}
+    <section class="import-section">
+        {% if prepare_error %}
+        <h3 class="import-section-title heading-preparing">En préparation</h3>
+        <div class="action-msg action-error import-message" role="alert">La préparation a échoué : {{ prepare_error }}. Le détail est dans le journal ; un nouveau choix ou « Rescanner » la relance.</div>
+        {% else %}
+        <h3 class="import-section-title heading-preparing"><span class="spinner import-spinner" aria-hidden="true"></span>En préparation</h3>
+        {% endif %}
+        <p class="import-muted">{{ view.preparing | map(attribute='label') | join(", ") }}</p>
+    </section>
+    {% endif %}
+</div>
+{% if oob %}
+{% include "import/_sidebar.html" %}
+{% include "import/_footer.html" %}
+{% endif %}

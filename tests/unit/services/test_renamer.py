@@ -127,6 +127,16 @@ def media_info_minimal() -> MediaInfo:
 class TestSanitizeForFilesystem:
     """Tests pour la fonction de nettoyage des noms de fichiers."""
 
+    @pytest.mark.parametrize(
+        "invisible", ["\u200e", "\u200f", "\u200b", "\ufeff", "\u202a", "\u00ad"]
+    )
+    def test_sanitize_retire_les_caracteres_invisibles(self, invisible: str) -> None:
+        """Les marques de direction et espaces de largeur nulle sont retirés."""
+        assert (
+            sanitize_for_filesystem(f"{invisible}Zoe, mon amie{invisible} morte")
+            == "Zoe, mon amie morte"
+        )
+
     def test_sanitize_replaces_colon_with_dash(self) -> None:
         """Le deux-points est remplacé par un tiret."""
         assert sanitize_for_filesystem("Test: Subtitle") == "Test- Subtitle"

@@ -2,6 +2,8 @@
 Routes de détail — fiches film et série.
 """
 
+import json
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import select
@@ -10,9 +12,20 @@ from ....infrastructure.persistence.database import get_session
 from ....infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
+    MoviePartModel,
+    MovieVersionModel,
     SeriesModel,
     VideoFileModel,
 )
+from ....services.completeness.missing_export import (
+    build_missing_entries,
+    format_entries,
+)
+from ....services.completeness.quality_profile import (
+    build_quality_targets,
+    format_profile,
+)
+from ....services.completeness.recompute import recompute_completeness_for_series
 from ...deps import templates
 from .helpers import (
     _find_movie_file,
@@ -51,6 +64,20 @@ async def movie_detail(request: Request, movie_id: int):
                 select(VideoFileModel).where(VideoFileModel.path == movie.file_path)
             ).first()
 
+        # Charger les parties supplementaires (>= Partie 2)
+        parts = session.exec(
+            select(MoviePartModel)
+            .where(MoviePartModel.movie_id == movie_id)
+            .order_by(MoviePartModel.part_number)
+        ).all()
+
+        # Versions supplementaires (la version par defaut reste sur la fiche)
+        extra_versions = session.exec(
+            select(MovieVersionModel)
+            .where(MovieVersionModel.movie_id == movie_id)
+            .order_by(MovieVersionModel.id)
+        ).all()
+
     finally:
         session.close()
 
@@ -69,12 +96,32 @@ async def movie_detail(request: Request, movie_id: int):
     # Genre de rangement (prioritaire selon hiérarchie + dossier réel)
     storage_genre, storage_folder = _get_storage_genre_info(genres)
 
+    # Fiche fantôme : ni file_path en base, ni fichier retrouvé sur disque.
+    is_phantom = not movie.file_path and video_file is None and file_info is None
+
+    # Partage Jellyfin : ce film est-il le partage actif ?
+    share_is_active = False
+    if hasattr(request.app.state, "container"):
+        share_svc = request.app.state.container.share_service()
+        try:
+            active_share = share_svc.get_active_share()
+        finally:
+            if hasattr(share_svc, "close"):
+                share_svc.close()
+        share_is_active = bool(
+            active_share
+            and active_share.media_type == "movie"
+            and active_share.media_id == movie.id
+        )
+
     return templates.TemplateResponse(
         request,
         "library/movie_detail.html",
         {
             "movie": movie,
             "movie_id": movie.id,
+            "parts": parts,
+            "versions": _build_versions(movie, extra_versions),
             "watched": movie.watched,
             "personal_rating": movie.personal_rating,
             "genres": genres,
@@ -86,8 +133,45 @@ async def movie_detail(request: Request, movie_id: int):
             "languages": languages,
             "storage_genre": storage_genre,
             "storage_folder": storage_folder,
+            "is_phantom": is_phantom,
+            "share_is_active": share_is_active,
         },
     )
+
+
+def _version_row(source, *, entity_type: str, entity_id: int, default: bool) -> dict:
+    """Ligne du bloc « Versions » : libellé technique d'un fichier."""
+    from ....services.duplicate_detector import _format_size
+
+    path = source.file_path or source.symlink_path or ""
+    details = [
+        _resolution_label(source.resolution),
+        source.codec_video,
+        source.codec_audio,
+        _format_size(source.file_size_bytes) if source.file_size_bytes else None,
+    ]
+    return {
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "label": " · ".join(d for d in details if d),
+        "filename": path.split("/")[-1],
+        "is_default": default,
+    }
+
+
+def _build_versions(movie, extra_versions) -> list[dict]:
+    """Versions affichées sur la fiche : la version par défaut puis les autres.
+
+    Vide si le film n'a qu'une version (pas de bloc affiché).
+    """
+    if not extra_versions:
+        return []
+    rows = [_version_row(movie, entity_type="movies", entity_id=movie.id, default=True)]
+    rows += [
+        _version_row(v, entity_type="movie-versions", entity_id=v.id, default=False)
+        for v in extra_versions
+    ]
+    return rows
 
 
 @router.post("/movies/{movie_id}/toggle-watched")
@@ -138,6 +222,34 @@ async def rate_movie(request: Request, movie_id: int, rating: int = Form(...)):
     )
 
 
+def _quality_targets(episodes, detail: dict | None) -> list[dict]:
+    """Formate pour l'affichage les qualités à rechercher."""
+    return [
+        {
+            "scope": profile.scope_label,
+            "label": format_profile(profile),
+            "sample_size": profile.sample_size,
+            "mixed": profile.mixed,
+        }
+        for profile in build_quality_targets(episodes, detail)
+    ]
+
+
+def _missing_export_text(session, series_id: int) -> str:
+    """Liste des manques d'une série, prête à copier depuis le cartouche."""
+    return format_entries(build_missing_entries(session, series_ids=[series_id]), "text")
+
+
+def _parse_completeness_detail(series: SeriesModel) -> dict | None:
+    """Décode le détail de complétude persisté (None si absent ou illisible)."""
+    if not series.completeness_missing_json:
+        return None
+    try:
+        return json.loads(series.completeness_missing_json)
+    except (ValueError, TypeError):
+        return None
+
+
 @router.get("/series/{series_id}")
 async def series_detail(request: Request, series_id: int):
     """Page de detail d'une serie avec episodes groupes par saison."""
@@ -171,6 +283,10 @@ async def series_detail(request: Request, series_id: int):
 
         total_episodes = len(episodes)
 
+        # Fiche fantôme : aucun épisode ne porte de fichier réel. Permet
+        # d'offrir la suppression d'un doublon laissé par un mauvais matching.
+        is_phantom = not any(ep.file_path for ep in episodes)
+
         # Agreger les metadonnees techniques des episodes
         ep_resolutions: set[str] = set()
         ep_codecs_video: set[str] = set()
@@ -186,8 +302,29 @@ async def series_detail(request: Request, series_id: int):
             for lang in ep.languages:
                 ep_languages.add(lang)
 
+        # Détail de complétude (phase série-completeness) pour la fiche série,
+        # et qualités à rechercher qui en découlent (session encore ouverte).
+        completeness_detail = _parse_completeness_detail(series)
+        quality_targets = _quality_targets(episodes, completeness_detail)
+        missing_export_text = _missing_export_text(session, series_id)
+
     finally:
         session.close()
+
+    # Partage Jellyfin : cette série est-elle le partage actif ?
+    share_is_active = False
+    if hasattr(request.app.state, "container"):
+        share_svc = request.app.state.container.share_service()
+        try:
+            active_share = share_svc.get_active_share()
+        finally:
+            if hasattr(share_svc, "close"):
+                share_svc.close()
+        share_is_active = bool(
+            active_share
+            and active_share.media_type == "series"
+            and active_share.media_id == series.id
+        )
 
     return templates.TemplateResponse(
         request,
@@ -195,6 +332,10 @@ async def series_detail(request: Request, series_id: int):
         {
             "series": series,
             "series_id": series.id,
+            "completeness_status": series.completeness_status,
+            "completeness_detail": completeness_detail,
+            "quality_targets": quality_targets,
+            "missing_export_text": missing_export_text,
             "watched": series.watched,
             "personal_rating": series.personal_rating,
             "genres": genres,
@@ -206,6 +347,8 @@ async def series_detail(request: Request, series_id: int):
             "ep_codecs_audio": sorted(ep_codecs_audio),
             "ep_languages": sorted(ep_languages),
             "first_episode": episodes[0] if episodes else None,
+            "is_phantom": is_phantom,
+            "share_is_active": share_is_active,
         },
     )
 
@@ -229,6 +372,50 @@ async def toggle_series_watched(request: Request, series_id: int):
         request,
         "library/_watched_btn_series.html",
         {"series_id": series_id, "watched": watched},
+    )
+
+
+@router.post("/series/{series_id}/completeness/recheck")
+async def recheck_series_completeness(request: Request, series_id: int):
+    """Relance la vérification TVDB de complétude et rend le cartouche à jour.
+
+    Le verdict persisté devient périmé dès que la série gagne des épisodes hors
+    transfert (ré-association, import manuel) : ce endpoint le recalcule pour
+    cette seule série, sans attendre la vérification globale de maintenance.
+    """
+    session = next(get_session())
+    try:
+        series = session.get(SeriesModel, series_id)
+        if not series:
+            return HTMLResponse("Série non trouvée", status_code=404)
+
+        tvdb_client = request.app.state.container.tvdb_client()
+        recomputed = await recompute_completeness_for_series(
+            session, tvdb_client, [series_id]
+        )
+        session.refresh(series)
+        completeness_status = series.completeness_status
+        completeness_detail = _parse_completeness_detail(series)
+        episodes = session.exec(
+            select(EpisodeModel).where(EpisodeModel.series_id == series_id)
+        ).all()
+        quality_targets = _quality_targets(episodes, completeness_detail)
+        missing_export_text = _missing_export_text(session, series_id)
+    finally:
+        session.close()
+
+    return templates.TemplateResponse(
+        request,
+        "library/_completeness_block.html",
+        {
+            "series_id": series_id,
+            "completeness_status": completeness_status,
+            "completeness_detail": completeness_detail,
+            "quality_targets": quality_targets,
+            "missing_export_text": missing_export_text,
+            "recheck_error": recomputed == 0,
+            "badge_oob": True,
+        },
     )
 
 

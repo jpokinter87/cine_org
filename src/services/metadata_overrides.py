@@ -133,6 +133,9 @@ def _extension_from_response(
     return None
 
 
+MAX_POSTER_SIZE_BYTES = 10 * 1024 * 1024  # 10 Mo
+
+
 def save_poster_from_url(
     storage_dir: Path,
     entity_type: EntityType,
@@ -155,7 +158,8 @@ def save_poster_from_url(
 
     Raises:
         ValueError: Si le statut n'est pas 200, le Content-Type n'est pas
-            image, ou aucune extension ne peut etre determinee.
+            image, le fichier depasse MAX_POSTER_SIZE_BYTES ou aucune extension
+            ne peut etre determinee.
     """
     if not re.match(r"^https?://", url):
         raise ValueError(f"URL invalide : {url!r}")
@@ -184,6 +188,9 @@ def save_poster_from_url(
             f"Extension d'image introuvable pour Content-Type {content_type!r} "
             f"et URL {url!r}"
         )
+
+    if len(response.content) > MAX_POSTER_SIZE_BYTES:
+        raise ValueError("Image trop volumineuse (max 10 Mo)")
 
     posters_dir = get_metadata_dir(storage_dir)
     target = posters_dir / poster_filename(entity_type, entity_id, ext)
@@ -216,7 +223,7 @@ def delete_poster(
                 p.unlink()
                 deleted = True
             except OSError as exc:
-                logger.debug("Suppression %s echouee : %s", p, exc)
+                logger.debug("Suppression {} echouee : {}", p, exc)
     return deleted
 
 

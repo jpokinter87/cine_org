@@ -213,13 +213,17 @@ class TMDBClient(IMediaAPIClient):
         data = response.json()
 
         # Extract year from release_date
-        release_date = data.get("release_date", "")
-        year = int(release_date[:4]) if release_date else None
+        release_date = data.get("release_date") or ""
+        try:
+            year = int(release_date[:4]) if len(release_date) >= 4 else None
+        except ValueError:
+            year = None
 
         # Extract genres (French names from API, fallback to mapping)
         genres = tuple(
-            genre.get("name", TMDB_GENRE_MAPPING.get(genre["id"], "Inconnu"))
-            for genre in data.get("genres", [])
+            genre.get("name") or TMDB_GENRE_MAPPING.get(genre.get("id"), "Inconnu")
+            for genre in (data.get("genres") or [])
+            if isinstance(genre, dict)
         )
 
         # Build poster URL
@@ -233,16 +237,16 @@ class TMDBClient(IMediaAPIClient):
         # Extract credits: director and main cast
         director = None
         cast: tuple[str, ...] = ()
-        credits_data = data.get("credits", {})
+        credits_data = data.get("credits") or {}
 
         # Find director in crew
-        for crew_member in credits_data.get("crew", []):
+        for crew_member in credits_data.get("crew") or []:
             if crew_member.get("job") == "Director":
                 director = crew_member.get("name")
                 break
 
         # Get top 4 actors from cast
-        cast_list = credits_data.get("cast", [])[:4]
+        cast_list = (credits_data.get("cast") or [])[:4]
         cast = tuple(actor.get("name", "") for actor in cast_list if actor.get("name"))
 
         # Extract vote data
@@ -251,8 +255,10 @@ class TMDBClient(IMediaAPIClient):
 
         # Extract collection (saga)
         collection = data.get("belongs_to_collection")
-        collection_id = collection["id"] if collection else None
-        collection_name = collection["name"] if collection else None
+        collection_id = collection.get("id") if isinstance(collection, dict) else None
+        collection_name = (
+            collection.get("name") if isinstance(collection, dict) else None
+        )
 
         details = MediaDetails(
             id=str(data["id"]),
@@ -423,11 +429,26 @@ class TMDBClient(IMediaAPIClient):
         """
         Recherche un film ou une série via son ID IMDb.
 
-        Utilise l'endpoint TMDB /find/{external_id} avec source=imdb_id.
+        Args:
+            imdb_id: ID IMDb (format ttXXXXXXX)
+
+        Returns:
+            MediaDetails si trouvé, None sinon
+        """
+        return await self.find_by_external_id(imdb_id, "imdb_id")
+
+    async def find_by_external_id(
+        self, external_id: str, external_source: str
+    ) -> Optional[MediaDetails]:
+        """
+        Recherche un film ou une série via un ID externe.
+
+        Utilise l'endpoint TMDB /find/{external_id}.
         Si un film est trouvé, retourne ses détails complets via get_details.
 
         Args:
-            imdb_id: ID IMDb (format ttXXXXXXX)
+            external_id: Valeur de l'ID externe
+            external_source: Source TMDB (ex. "imdb_id", "tvdb_id")
 
         Returns:
             MediaDetails si trouvé, None sinon
@@ -437,8 +458,8 @@ class TMDBClient(IMediaAPIClient):
             response = await request_with_retry(
                 client,
                 "GET",
-                f"/find/{imdb_id}",
-                params={"language": "fr-FR", "external_source": "imdb_id"},
+                f"/find/{external_id}",
+                params={"language": "fr-FR", "external_source": external_source},
             )
         except httpx.HTTPStatusError:
             return None

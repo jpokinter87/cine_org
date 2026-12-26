@@ -9,8 +9,10 @@ Ce module fournit :
 La base de donnees est configuree via CINEORG_DATABASE_URL (defaut: sqlite:///cineorg.db).
 """
 
+import json
 import sqlite3
 from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -53,6 +55,19 @@ def _register_sqlite_udfs(dbapi_connection, connection_record) -> None:
         # Ancienne version : signature sans deterministic
         dbapi_connection.create_function("unaccent", 1, _safe_unaccent)
 
+    # Configuration SQLite robuste pour concurrence web/CLI et intégrité FK
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+    except sqlite3.OperationalError:
+        # Ex. base ouverte en lecture seule
+        pass
+    finally:
+        cursor.close()
+
 
 def get_engine() -> Engine:
     """
@@ -94,12 +109,19 @@ def get_session() -> Generator[Session, None, None]:
             session.close()
 
     Ou avec context manager :
-        with Session(get_engine()) as session:
+        with session_scope() as session:
             # operations
 
     Yields:
         Session SQLModel connectee a l'engine SQLite
     """
+    with Session(get_engine()) as session:
+        yield session
+
+
+@contextmanager
+def session_scope() -> Generator[Session, None, None]:
+    """Context manager garantissant la fermeture de la session SQLModel."""
     with Session(get_engine()) as session:
         yield session
 
@@ -123,6 +145,66 @@ def init_db() -> None:
 
     # Migrations automatiques
     _run_migrations()
+
+
+def _backfill_completeness_flags(conn) -> None:
+    """Rétro-remplit has_missing_episodes/seasons depuis completeness_missing_json.
+
+    Utilisé par la Migration 14 pour peupler les nouvelles colonnes sans exiger
+    une re-vérification complète (appels TVDB) de toutes les séries.
+    """
+    from sqlalchemy import text
+
+    rows = conn.execute(
+        text(
+            "SELECT id, completeness_missing_json FROM series "
+            "WHERE completeness_missing_json IS NOT NULL"
+        )
+    ).fetchall()
+    for row in rows:
+        series_id, raw = row[0], row[1]
+        try:
+            detail = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        has_eps = 1 if detail.get("missing_episodes") else 0
+        has_seasons = 1 if detail.get("missing_seasons") else 0
+        conn.execute(
+            text(
+                "UPDATE series SET has_missing_episodes = :eps, "
+                "has_missing_seasons = :seasons WHERE id = :id"
+            ),
+            {"eps": has_eps, "seasons": has_seasons, "id": series_id},
+        )
+
+
+def _backfill_episode_end(conn) -> None:
+    """Rétro-remplit episode_end depuis les noms de fichiers existants.
+
+    Utilisé par la Migration 15. Le pré-filtre SQL restreint l'analyse aux
+    quelques chemins ressemblant à une plage d'épisodes ; le parsing réel (et
+    le garde-fou sur l'écart) est délégué à _extract_episode_end.
+    """
+    from sqlalchemy import text
+
+    from src.adapters.cli.helpers import _extract_episode_end
+
+    rows = conn.execute(
+        text(
+            "SELECT id, file_path FROM episodes "
+            "WHERE episode_end IS NULL AND file_path IS NOT NULL "
+            "AND (file_path GLOB '*[Ee][0-9][0-9]-[Ee][0-9][0-9]*' "
+            "  OR file_path GLOB '*[Ee][0-9][0-9]-[0-9][0-9]*')"
+        )
+    ).fetchall()
+    for episode_id, file_path in rows:
+        episode_end = _extract_episode_end(Path(file_path).name)
+        if episode_end is None:
+            continue
+        conn.execute(
+            text("UPDATE episodes SET episode_end = :end WHERE id = :id"),
+            {"end": episode_end, "id": episode_id},
+        )
 
 
 def _run_migrations() -> None:
@@ -368,4 +450,73 @@ def _run_migrations() -> None:
                     "ON series(preserve_overrides)"
                 )
             )
+            conn.commit()
+
+        # Migration 13: Colonnes de complétude sur series (phase série-completeness)
+        result = conn.execute(text("PRAGMA table_info(series)"))
+        series_columns = [row[1] for row in result.fetchall()]
+
+        if "completeness_status" not in series_columns:
+            conn.execute(
+                text("ALTER TABLE series ADD COLUMN completeness_status VARCHAR")
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_series_completeness_status "
+                    "ON series(completeness_status)"
+                )
+            )
+            conn.commit()
+        if "completeness_checked_at" not in series_columns:
+            conn.execute(
+                text("ALTER TABLE series ADD COLUMN completeness_checked_at DATETIME")
+            )
+            conn.commit()
+        if "completeness_missing_json" not in series_columns:
+            conn.execute(
+                text("ALTER TABLE series ADD COLUMN completeness_missing_json VARCHAR")
+            )
+            conn.commit()
+
+        # Migration 14: granularité de complétude (épisodes vs saisons manquantes)
+        result = conn.execute(text("PRAGMA table_info(series)"))
+        series_columns = [row[1] for row in result.fetchall()]
+
+        if "has_missing_episodes" not in series_columns:
+            conn.execute(
+                text(
+                    "ALTER TABLE series ADD COLUMN has_missing_episodes "
+                    "BOOLEAN NOT NULL DEFAULT 0"
+                )
+            )
+            conn.execute(
+                text(
+                    "ALTER TABLE series ADD COLUMN has_missing_seasons "
+                    "BOOLEAN NOT NULL DEFAULT 0"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_series_has_missing_episodes "
+                    "ON series(has_missing_episodes)"
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS ix_series_has_missing_seasons "
+                    "ON series(has_missing_seasons)"
+                )
+            )
+            _backfill_completeness_flags(conn)
+            conn.commit()
+
+        # Migration 15: episode_end sur episodes (fichiers multi-episodes)
+        result = conn.execute(text("PRAGMA table_info(episodes)"))
+        episode_columns = [row[1] for row in result.fetchall()]
+
+        if "episode_end" not in episode_columns:
+            conn.execute(
+                text("ALTER TABLE episodes ADD COLUMN episode_end INTEGER")
+            )
+            _backfill_episode_end(conn)
             conn.commit()

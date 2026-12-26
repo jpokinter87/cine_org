@@ -22,25 +22,32 @@
     {% set has_any_override = series.poster_override or series.overview_override or series.cast_override_json %}
 
     <div class="lib-detail-header">
-        <div class="lib-detail-poster poster-zoomable" {% if effective_poster %}onclick="openPosterLightbox('{{ effective_poster_large or effective_poster }}')"{% endif %}>
-            {% if effective_poster %}
-            <img src="{{ effective_poster_large or effective_poster }}" alt="{{ series.title }}">
-            <div class="poster-zoom-hint">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+        <div class="lib-detail-aside">
+            <div class="lib-detail-poster poster-zoomable" {% if effective_poster %}role="button" tabindex="0" aria-label="Agrandir l'affiche" data-poster-url="{{ effective_poster_large or effective_poster }}" onclick="openPosterLightbox(this.dataset.posterUrl)"{% endif %}>
+                {% if effective_poster %}
+                <img src="{{ effective_poster_large or effective_poster }}" alt="{{ series.title }}">
+                <div class="poster-zoom-hint">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </div>
+                {% if series.poster_override %}
+                <span class="override-badge" title="Affiche modifiée manuellement">✎ manuel</span>
+                {% endif %}
+                {% else %}
+                <div class="lib-card-no-poster lib-detail-no-poster">
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg>
+                </div>
+                {% endif %}
             </div>
-            {% if series.poster_override %}
-            <span class="override-badge" title="Affiche modifiée manuellement">✎ manuel</span>
-            {% endif %}
-            {% else %}
-            <div class="lib-card-no-poster lib-detail-no-poster">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg>
-            </div>
-            {% endif %}
+
+            {% with action_entity_type="series", action_entity_id=series.id, action_is_phantom=is_phantom, action_show_play=false, action_phantom_confirm="Doublon fantôme : aucun fichier n'est rattaché à cette fiche. Elle (et ses épisodes) sera déplacée dans la corbeille. Les fichiers physiques éventuels ne sont pas touchés." %}
+            {% include "library/_detail_poster_actions.html" %}
+            {% endwith %}
         </div>
 
         <div class="lib-detail-info">
             <div class="lib-detail-badges">
-                <span class="type-badge badge-series">Serie</span>
+                <span class="type-badge badge-series">Série</span>
+                {% include "library/_incomplete_badge.html" %}
                 {% if series.imdb_rating %}
                 <span class="lib-rating-badge lib-rating-imdb">
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -61,14 +68,6 @@
                 {% if series.tvdb_id %}
                 <a href="https://thetvdb.com/dereferrer/series/{{ series.tvdb_id }}" target="_blank" rel="noopener" class="lib-external-link lib-external-tvdb">TVDB</a>
                 {% endif %}
-                <button class="reassociate-btn" hx-get="/library/series/{{ series.id }}/reassociate" hx-target="#reassociate-container" hx-swap="innerHTML" title="Corriger l'association TMDB">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                    Corriger
-                </button>
-                <button class="edit-metadata-btn" hx-get="/library/series/{{ series.id }}/edit" hx-target="#edit-metadata-container" hx-swap="innerHTML" title="Éditer affiche, synopsis, casting">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                    Éditer
-                </button>
                 {% if has_any_override %}
                 <span class="override-badge override-badge-inline" title="Contient des modifications manuelles">✎ modifié</span>
                 {% endif %}
@@ -149,12 +148,12 @@
 
             {% if effective_overview %}
             <div class="lib-detail-synopsis">
-                <h3 class="lib-detail-section-title">
+                <h2 class="lib-detail-section-title">
                     Synopsis
                     {% if series.overview_override %}
                     <span class="override-badge override-badge-mini" title="Synopsis modifié manuellement">✎</span>
                     {% endif %}
-                </h3>
+                </h2>
                 <p>{{ effective_overview }}</p>
             </div>
             {% endif %}
@@ -187,6 +186,10 @@
         </div>
     </div>
 
+    {% if completeness_status == 'incomplete' and completeness_detail %}
+    {% include "library/_completeness_block.html" %}
+    {% endif %}
+
     <!-- Saisons et episodes -->
     <div class="lib-seasons">
         {% for season_num, episodes in seasons.items() %}
@@ -204,7 +207,17 @@
                     onclick="episodeRowClick(event, this)"
                     {% endif %}>
                     <span class="lib-episode-num">E{{ '%02d'|format(ep.episode_number) }}</span>
+                    {% if ep.overview %}
+                    {# Titre cliquable : déplie le résumé (le reste de la ligne lance la lecture) #}
+                    <button type="button" class="lib-episode-title lib-episode-title-toggle"
+                        aria-expanded="false" title="Afficher le résumé"
+                        onclick="toggleEpisodeOverview(event, this)">
+                        {{ ep.title or 'Épisode ' ~ ep.episode_number }}
+                        <svg class="lib-episode-overview-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    {% else %}
                     <span class="lib-episode-title">{{ ep.title or 'Épisode ' ~ ep.episode_number }}</span>
+                    {% endif %}
                     {% if ep.file_path %}
                     {% with play_entity_type="episodes", play_entity_id=ep.id, play_btn_class="lib-episode-play-btn", play_show_label=false %}
                     {% include "library/_play_btn.html" %}
@@ -215,6 +228,9 @@
                     <div class="lib-episode-file-path">
                         <code>{{ ep.file_path }}</code>
                     </div>
+                    {% endif %}
+                    {% if ep.overview %}
+                    <p class="lib-episode-overview">{{ ep.overview }}</p>
                     {% endif %}
                 </div>
                 {% endfor %}
@@ -229,6 +245,8 @@
 
 <!-- Container pour l'overlay d'edition des metadonnees (phase 42-02) -->
 <div id="edit-metadata-container"></div>
+
+<!-- Confirmation à la charte pour la suppression de fiche fantôme -->
 
 <!-- Lightbox zoom jaquette -->
 <div class="poster-lightbox" id="poster-lightbox" onclick="this.classList.remove('active')">
@@ -274,9 +292,17 @@ function openPosterLightbox(src) {
 })();
 
 /* Navigation épisodes : clic ligne + clavier */
+function toggleEpisodeOverview(e, btn) {
+    e.stopPropagation();
+    var open = btn.closest('.lib-episode-row').classList.toggle('overview-open');
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
 function episodeRowClick(e, row) {
     /* Ignorer si clic sur le bouton fichier ou le chemin du fichier */
     if (e.target.closest('.lib-episode-file-btn, .lib-episode-file-path')) return;
+    /* Ignorer le titre dépliable et le résumé (lecture du texte) */
+    if (e.target.closest('.lib-episode-title-toggle, .lib-episode-overview')) return;
     /* Ignorer si clic directement sur le bouton play (il a son propre handler) */
     if (e.target.closest('.lib-episode-play-btn, .play-popover-trigger, .play-profile-popover')) return;
     /* Ouvrir le popover ou lancer directement */

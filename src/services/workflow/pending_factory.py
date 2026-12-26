@@ -12,6 +12,7 @@ from sqlmodel import Session
 
 from src.core.entities.video import PendingValidation, VideoFile
 from src.core.value_objects.parsed_info import MediaType
+from src.services.episode_remap import find_remap
 
 
 async def create_pending_validation(
@@ -64,6 +65,9 @@ async def create_pending_validation(
         # Filtrer les candidats incompatibles par nombre d'épisodes
         season = scan_result.parsed_info.season
         episode = scan_result.parsed_info.episode
+        remap = find_remap(session, video_file.path)
+        if remap is not None:
+            season, episode = remap.target_season, remap.target_episode
         if candidates and season is not None and episode is not None:
             filtered = await filter_by_episode_count(
                 tvdb_client, candidates, season, episode, session=session
@@ -190,6 +194,10 @@ async def _search_and_score_movie(
     return candidates
 
 
+# Nombre maximum de candidats séries proposés à la validation.
+MAX_SERIES_CANDIDATES = 8
+
+
 async def _search_and_score_series(
     title: str,
     year: Optional[int],
@@ -197,13 +205,16 @@ async def _search_and_score_series(
     tvdb_client,
     series_cache: Optional[dict[tuple[str, Optional[int]], list]] = None,
 ) -> list:
-    """Recherche et score les séries via TVDB.
+    """Recherche et score les séries directement sur TVDB.
 
-    Utilise un cache mémoire par (titre, année) pour éviter les recherches
-    API et le scoring redondants quand plusieurs épisodes de la même série
-    sont traités dans le même batch.
+    L'API TVDB v4 a restauré la recherche par nom que la v3 avait retirée : les
+    candidats sortent donc de TVDB avec leur identifiant natif, sans le détour
+    par TMDB (search_tv puis get_tv_external_ids) qui servait à retrouver le
+    tvdb_id. Tout l'aval (épisodes, complétude) reste sur TVDB par ID.
+
+    Utilise un cache mémoire par (titre, année) pour éviter les recherches et le
+    scoring redondants quand plusieurs épisodes de la même série sont dans le batch.
     """
-    # Vérifier le cache mémoire (recherche + scoring déjà faits pour ce titre)
     cache_key = (title.lower(), year) if title else None
     if series_cache is not None and cache_key and cache_key in series_cache:
         logger.debug(f"Cache mémoire série hit pour '{title}' ({year})")
@@ -216,17 +227,112 @@ async def _search_and_score_series(
 
     try:
         api_results = await tvdb_client.search(title, year=year)
-        candidates = matcher.score_results(
-            api_results, title, year, None, is_series=True
-        )
+        scored = matcher.score_results(api_results, title, year, None, is_series=True)
+        # Garde-fou anti-homonymes : le scoring séries est à 100 % titre, deux
+        # séries homonymes d'époques différentes sortent toutes deux à 100 %.
+        scored = filter_by_year(scored, year)
+        candidates = scored[:MAX_SERIES_CANDIDATES]
+        # Exclusion stricte des séries documentaires (le dossier temp/Séries n'en
+        # contient jamais). Opère sur des candidats à id=tvdb_id → get_details TVDB OK.
+        candidates = await filter_documentary_series(tvdb_client, candidates)
     except Exception as e:
-        logger.warning(f"Erreur TVDB pour {title}: {e}")
+        logger.warning(f"Erreur recherche série TVDB pour {title}: {e}")
 
     # Stocker dans le cache mémoire pour les prochains épisodes
     if series_cache is not None and cache_key:
         series_cache[cache_key] = candidates
 
     return candidates
+
+
+# Genres identifiant une série documentaire (TVDB renvoie l'anglais,
+# TMDB le français selon la langue de la requête).
+def filter_by_year(candidates: list, year: Optional[int]) -> list:
+    """Écarte les candidats séries dont l'année de diffusion diverge du fichier.
+
+    Le scoring séries repose à 100 % sur le titre : deux séries homonymes
+    d'époques différentes obtiennent le même score et l'ambiguïté qui en résulte
+    bloque l'auto-validation (cas « Miracle Workers » 2006 vs 2019).
+
+    Deux précautions, dans l'esprit du reste du matching :
+    - un candidat sans année n'est pas « formellement divergent » → conservé ;
+    - si aucun candidat n'est aligné (année du nom de fichier fausse, fréquent
+      sur les releases), la liste d'origine est rendue intacte et l'arbitrage
+      revient à l'utilisateur.
+
+    Args:
+        candidates: Liste de SearchResult scorés.
+        year: Année extraite du nom de fichier (None si absente).
+
+    Returns:
+        Liste filtrée, ou ``candidates`` inchangée si le filtrage n'est pas
+        applicable.
+    """
+    if year is None or not candidates:
+        return candidates
+
+    kept = [c for c in candidates if c.year is None or abs(c.year - year) <= 1]
+
+    if not kept:
+        return candidates
+
+    for candidate in candidates:
+        if candidate not in kept:
+            logger.info(
+                "Candidat série écarté (année {} ≠ {}) : « {} » (id {})",
+                candidate.year,
+                year,
+                candidate.title,
+                candidate.id,
+            )
+
+    return kept
+
+
+_DOCUMENTARY_GENRES = {"documentaire", "documentary"}
+
+
+def _is_documentary_genres(genres) -> bool:
+    """Vrai si les genres dénotent une série documentaire (FR ou EN)."""
+    return any((g or "").lower() in _DOCUMENTARY_GENRES for g in (genres or ()))
+
+
+async def filter_documentary_series(tvdb_client, candidates: list) -> list:
+    """Écarte strictement les candidats séries documentaires.
+
+    Récupère les genres de chaque candidat via ``get_details()`` et exclut
+    ceux marqués « Documentaire »/« Documentary ». En cas d'erreur API ou
+    d'absence de genres, le candidat est conservé par précaution : on
+    n'exclut que ce qu'on identifie formellement comme documentaire.
+
+    Args:
+        tvdb_client: Client TVDB exposant ``get_details(id)`` -> MediaDetails.
+        candidates: Liste de SearchResult scorés.
+
+    Returns:
+        Liste filtrée (potentiellement vide si tous les candidats sont des
+        documentaires — comportement voulu : pas de repli sur un documentaire).
+    """
+    if not tvdb_client or not candidates:
+        return candidates
+
+    kept = []
+    for candidate in candidates:
+        try:
+            details = await tvdb_client.get_details(candidate.id)
+            if details is not None and _is_documentary_genres(details.genres):
+                logger.info(
+                    "Candidat documentaire écarté : « {} » (id {})",
+                    candidate.title,
+                    candidate.id,
+                )
+                continue
+        except Exception:
+            # Erreur API : conserver par précaution.
+            pass
+        kept.append(candidate)
+
+    return kept
 
 
 async def filter_by_episode_count(

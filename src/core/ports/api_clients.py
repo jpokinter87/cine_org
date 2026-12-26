@@ -90,6 +90,7 @@ class EpisodeDetails:
         episode_number : Numero d'episode
         overview : Resume de l'episode (optionnel)
         air_date : Date de diffusion (optionnel)
+        runtime : Duree officielle en minutes (optionnel)
     """
 
     id: str
@@ -98,6 +99,7 @@ class EpisodeDetails:
     episode_number: int
     overview: Optional[str] = None
     air_date: Optional[str] = None
+    runtime: Optional[int] = None
 
 
 class IMediaAPIClient(ABC):

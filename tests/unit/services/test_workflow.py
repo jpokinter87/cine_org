@@ -11,8 +11,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.services.anomaly_detector import ExcessSeasons
 from src.core.entities.video import PendingValidation, ValidationStatus, VideoFile
-from src.core.ports.api_clients import SearchResult
+from src.core.ports.api_clients import MediaDetails, SearchResult
 from src.core.value_objects.parsed_info import MediaType, ParsedFilename
 from src.services.scanner import ScanResult
 from src.services.workflow import WorkflowService, WorkflowState
@@ -386,14 +387,24 @@ class TestSeriesCache:
     """Tests pour le cache mémoire série dans create_pending_validation."""
 
     @pytest.fixture
+    def tmdb_client(self) -> MagicMock:
+        """Client TMDB mocké : ne porte plus la recherche série (passée sur TVDB)."""
+        client = MagicMock()
+        client._api_key = "fake-key"
+        return client
+
+    @pytest.fixture
     def tvdb_client(self) -> MagicMock:
-        """Client TVDB mocké retournant des résultats pour 'From'."""
+        """Client TVDB mocké : recherche + détails (filtre doc) + comptage."""
         client = MagicMock()
         client._api_key = "fake-key"
         client.search = AsyncMock(
             return_value=[
                 SearchResult(id="374506", title="From", year=2022, source="tvdb"),
             ]
+        )
+        client.get_details = AsyncMock(
+            return_value=MediaDetails(id="374506", title="From", genres=("Drama",))
         )
         client.get_season_episode_count = AsyncMock(return_value=10)
         return client
@@ -410,7 +421,9 @@ class TestSeriesCache:
         return m
 
     @pytest.mark.asyncio
-    async def test_cache_avoids_repeated_search_same_season(self, tvdb_client, matcher):
+    async def test_cache_avoids_repeated_search_same_season(
+        self, tmdb_client, tvdb_client, matcher
+    ):
         """Plusieurs épisodes de la même saison ne déclenchent qu'une seule recherche API."""
         series_cache: dict[tuple[str, int | None], list] = {}
 
@@ -419,7 +432,7 @@ class TestSeriesCache:
             await create_pending_validation(
                 scan,
                 matcher,
-                None,
+                tmdb_client,
                 tvdb_client,
                 series_cache=series_cache,
             )
@@ -430,7 +443,7 @@ class TestSeriesCache:
 
     @pytest.mark.asyncio
     async def test_cache_avoids_repeated_search_across_seasons(
-        self, tvdb_client, matcher
+        self, tmdb_client, tvdb_client, matcher
     ):
         """Épisodes de saisons différentes partagent le même cache de recherche."""
         series_cache: dict[tuple[str, int | None], list] = {}
@@ -447,7 +460,7 @@ class TestSeriesCache:
             await create_pending_validation(
                 scan,
                 matcher,
-                None,
+                tmdb_client,
                 tvdb_client,
                 series_cache=series_cache,
             )
@@ -458,7 +471,7 @@ class TestSeriesCache:
 
     @pytest.mark.asyncio
     async def test_filter_by_episode_count_still_called_per_episode(
-        self, tvdb_client, matcher
+        self, tmdb_client, tvdb_client, matcher
     ):
         """Le filtrage par episode count est toujours fait par épisode (dépend de la saison)."""
         series_cache: dict[tuple[str, int | None], list] = {}
@@ -468,7 +481,7 @@ class TestSeriesCache:
             await create_pending_validation(
                 scan,
                 matcher,
-                None,
+                tmdb_client,
                 tvdb_client,
                 series_cache=series_cache,
             )
@@ -477,7 +490,9 @@ class TestSeriesCache:
         assert tvdb_client.get_season_episode_count.call_count == 3
 
     @pytest.mark.asyncio
-    async def test_different_series_not_mixed_in_cache(self, tvdb_client, matcher):
+    async def test_different_series_not_mixed_in_cache(
+        self, tmdb_client, tvdb_client, matcher
+    ):
         """Deux séries différentes ont des entrées de cache distinctes."""
 
         # Configurer des réponses différentes par titre
@@ -512,21 +527,21 @@ class TestSeriesCache:
         vf1, p1 = await create_pending_validation(
             scan_from,
             matcher,
-            None,
+            tmdb_client,
             tvdb_client,
             series_cache=series_cache,
         )
         vf2, p2 = await create_pending_validation(
             scan_lost,
             matcher,
-            None,
+            tmdb_client,
             tvdb_client,
             series_cache=series_cache,
         )
         vf3, p3 = await create_pending_validation(
             scan_from2,
             matcher,
-            None,
+            tmdb_client,
             tvdb_client,
             series_cache=series_cache,
         )
@@ -539,17 +554,113 @@ class TestSeriesCache:
         assert p3.candidates[0]["id"] == "374506"
 
     @pytest.mark.asyncio
-    async def test_without_cache_search_repeated(self, tvdb_client, matcher):
+    async def test_without_cache_search_repeated(
+        self, tmdb_client, tvdb_client, matcher
+    ):
         """Sans series_cache, chaque épisode déclenche une recherche."""
         for ep in range(1, 4):
             scan = _make_scan_result("From", season=1, episode=ep)
             await create_pending_validation(
                 scan,
                 matcher,
-                None,
+                tmdb_client,
                 tvdb_client,
             )
 
         # 3 appels search sans cache
         assert tvdb_client.search.call_count == 3
         assert matcher.score_results.call_count == 3
+
+
+class TestAutoValidateSkipsAmbiguous:
+    """L'étape d'auto-validation doit épargner les lots homonymes."""
+
+    @pytest.fixture
+    def workflow(self) -> WorkflowService:
+        import io
+
+        from rich.console import Console
+
+        service = WorkflowService(MagicMock())
+        # Console réelle (silencieuse) : rich.Progress a besoin d'une horloge
+        service._console = Console(file=io.StringIO())
+        service._validation_service = MagicMock()
+        service._validation_service.process_auto_validation = AsyncMock(
+            return_value=MagicMock(auto_validated=True)
+        )
+        service._validation_service.collect_excess_seasons = AsyncMock(
+            return_value=ExcessSeasons()
+        )
+        service._validation_service.collect_season_remap_ids = AsyncMock(
+            return_value={}
+        )
+        return service
+
+    @pytest.mark.asyncio
+    async def test_lot_homonyme_non_auto_valide(self, workflow: WorkflowService):
+        """Les fichiers signalés ambigus partent en validation manuelle."""
+        pendings = [
+            _make_pending("1", "The.Killing.S01E01.mkv", []),
+            _make_pending("2", "The.Killing.S01E14.mkv", []),
+        ]
+        workflow._validation_service.list_pending.return_value = pendings
+        workflow._validation_service.collect_ambiguous_ids.return_value = {"1", "2"}
+
+        state = WorkflowState()
+        await workflow._auto_validate(state)
+
+        workflow._validation_service.process_auto_validation.assert_not_called()
+        assert state.auto_validated_count == 0
+
+    @pytest.mark.asyncio
+    async def test_lot_coherent_auto_valide_normalement(
+        self, workflow: WorkflowService
+    ):
+        """Sans ambiguïté, l'auto-validation garde son comportement."""
+        pendings = [
+            _make_pending("1", "Fargo.S01E01.mkv", []),
+            _make_pending("2", "Fargo.S01E02.mkv", []),
+        ]
+        workflow._validation_service.list_pending.return_value = pendings
+        workflow._validation_service.collect_ambiguous_ids.return_value = set()
+
+        state = WorkflowState()
+        await workflow._auto_validate(state)
+
+        assert workflow._validation_service.process_auto_validation.await_count == 2
+        assert state.auto_validated_count == 2
+
+    @pytest.mark.asyncio
+    async def test_numerotation_decalee_part_en_validation_manuelle(
+        self, workflow: WorkflowService
+    ):
+        """Un arc livré en cours n'est jamais auto-validé : l'humain arbitre."""
+        from src.services.season_remap import SeasonRemap
+
+        pendings = [
+            _make_pending("1", "BLEACH.Thousand-Year.Blood.War.S02E05.mkv", []),
+            _make_pending("2", "Fargo.S01E01.mkv", []),
+        ]
+        workflow._validation_service.list_pending.return_value = pendings
+        workflow._validation_service.collect_ambiguous_ids.return_value = set()
+        workflow._validation_service.collect_excess_seasons = AsyncMock(
+            return_value=ExcessSeasons()
+        )
+        workflow._validation_service.collect_season_remap_ids = AsyncMock(
+            return_value={
+                "1": SeasonRemap(
+                    source_season=2,
+                    source_episode=5,
+                    target_season=17,
+                    target_episode=18,
+                    season_name="Bleach: Thousand-Year Blood War",
+                    cour=2,
+                )
+            }
+        )
+
+        state = WorkflowState()
+        await workflow._auto_validate(state)
+
+        assert workflow._validation_service.process_auto_validation.await_count == 1
+        assert state.auto_validated_count == 1

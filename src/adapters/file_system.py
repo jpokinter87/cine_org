@@ -134,7 +134,11 @@ class FileSystemAdapter(IFileSystem, ISymlinkManager):
             # Tentative de rename atomique (fonctionne sur le meme filesystem)
             try:
                 os.replace(source, destination)
-            except OSError:
+            except OSError as exc:
+                import errno
+
+                if exc.errno != errno.EXDEV:
+                    raise
                 # Cross-filesystem: copie intermediaire avec fichier temporaire
                 # Nom temporaire unique pour eviter les collisions
                 temp_name = f".tmp_{uuid.uuid4().hex}_{destination.name}"
