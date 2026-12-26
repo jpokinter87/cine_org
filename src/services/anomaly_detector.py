@@ -177,11 +177,7 @@ class AnomalyDetector:
                 continue
             filename = pending.video_file.filename
             parsed = parser.parse(filename, MediaType.SERIES)
-            if (
-                not parsed.title
-                or parsed.season is None
-                or parsed.episode is None
-            ):
+            if not parsed.title or parsed.season is None or parsed.episode is None:
                 continue
             # Saison deja redecoupee : son numero est confirme
             if find_remap(self._session, pending.video_file.path):
@@ -263,15 +259,11 @@ class AnomalyDetector:
 
             # Decoupage alternatif deja accepte pour cette saison
             allowed = max(canonical_count, self._override_count(tvdb_id, season))
-            excess = [
-                pending
-                for ep, pending in items
-                if ep > allowed
-            ]
+            excess = [pending for ep, pending in items if ep > allowed]
             if not excess:
                 continue
 
-            excess.sort(key=lambda p: (_parse_season_episode(p)[1] or 0))
+            excess.sort(key=lambda p: _parse_season_episode(p)[1] or 0)
 
             split = await self._propose_split(
                 tvdb_id, season, items, ambiguous=len(homonyms) > 1
@@ -280,9 +272,7 @@ class AnomalyDetector:
             result_groups.append(
                 ExcessEpisodeGroup(
                     tvdb_id=tvdb_id,
-                    series_title=str(
-                        getattr(best, "title", None) or title_lower
-                    ),
+                    series_title=str(getattr(best, "title", None) or title_lower),
                     series_year=_safe_int(getattr(best, "year", None)),
                     season_number=season,
                     tvdb_count=canonical_count,

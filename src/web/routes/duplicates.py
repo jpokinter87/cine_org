@@ -200,8 +200,6 @@ async def whitelist_remove(request: Request, tmdb_id: int = Form(...)):
     )
 
 
-
-
 def _serialize_model(model) -> str:
     """Serialise un SQLModel en JSON pour restauration depuis la corbeille."""
     data = {}
@@ -288,7 +286,10 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
                 for version in versions:
                     if other_with_same_path == 0:
                         forget_video_file(
-                            session, version.file_path, version.symlink_path, file_system
+                            session,
+                            version.file_path,
+                            version.symlink_path,
+                            file_system,
                         )
                     session.delete(version)
                 session.flush()

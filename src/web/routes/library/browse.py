@@ -22,7 +22,6 @@ from .helpers import (
     _genre_json_escaped,
     _parse_genres,
     _effective_poster_url,
-    _poster_url,
     _resolution_label,
     _resolution_pixels,
     _title_search_filter,

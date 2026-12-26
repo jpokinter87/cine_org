@@ -52,8 +52,16 @@ def _populate_tech_from_filename(movie: MovieModel) -> None:
     best_score = -1
     for path in paths_to_try:
         parsed = _parser.parse(Path(path).name)
-        score = sum(1 for v in (parsed.video_codec, parsed.audio_codec,
-                                parsed.resolution, parsed.language) if v)
+        score = sum(
+            1
+            for v in (
+                parsed.video_codec,
+                parsed.audio_codec,
+                parsed.resolution,
+                parsed.language,
+            )
+            if v
+        )
         if score > best_score:
             best_score = score
             best_parsed = parsed
@@ -68,8 +76,13 @@ def _populate_tech_from_filename(movie: MovieModel) -> None:
     if not movie.resolution and best_parsed.resolution:
         movie.resolution = best_parsed.resolution
     if not movie.languages_json and best_parsed.language:
-        langs = [best_parsed.language] if isinstance(best_parsed.language, str) else list(best_parsed.language)
+        langs = (
+            [best_parsed.language]
+            if isinstance(best_parsed.language, str)
+            else list(best_parsed.language)
+        )
         movie.languages_json = json.dumps(langs)
+
 
 def _rename_symlink_if_needed(
     movie: MovieModel, owner: MoviePartModel | MovieVersionModel | None = None
@@ -443,10 +456,7 @@ async def movie_reassociate_search_by_id(
         details, problem = None, "Cet ID désigne une série, pas un film."
 
     if details is None:
-        return HTMLResponse(
-            '<p class="reassociate-empty">'
-            f"{problem}</p>"
-        )
+        return HTMLResponse(f'<p class="reassociate-empty">{problem}</p>')
 
     # Récupérer la durée locale et le tmdb_id actuel
     session = next(get_session())
@@ -575,9 +585,12 @@ async def movie_reassociate_apply(
             )
         ).first()
         if not existing:
-            session.add(ConfirmedAssociationModel(
-                entity_type="movie", entity_id=movie_id,
-            ))
+            session.add(
+                ConfirmedAssociationModel(
+                    entity_type="movie",
+                    entity_id=movie_id,
+                )
+            )
 
         session.add(movie)
         session.commit()
@@ -743,10 +756,7 @@ async def series_reassociate_search_by_id(
     )
 
     if details is None:
-        return HTMLResponse(
-            '<p class="reassociate-empty">'
-            f"{problem}</p>"
-        )
+        return HTMLResponse(f'<p class="reassociate-empty">{problem}</p>')
 
     # Récupérer le tmdb_id actuel et les stats locales
     session = next(get_session())
@@ -923,9 +933,12 @@ async def series_reassociate_apply(
             )
         ).first()
         if not existing:
-            session.add(ConfirmedAssociationModel(
-                entity_type="series", entity_id=series_id,
-            ))
+            session.add(
+                ConfirmedAssociationModel(
+                    entity_type="series",
+                    entity_id=series_id,
+                )
+            )
 
         session.add(series)
         session.commit()

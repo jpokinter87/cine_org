@@ -200,7 +200,6 @@ def render_enriched_candidate_card(
     Returns:
         Un Panel Rich avec les informations enrichies du candidat.
     """
-    from src.core.ports.api_clients import MediaDetails
 
     lines = []
 
@@ -234,11 +233,19 @@ def render_enriched_candidate_card(
 
         # Durees avec code couleur
         if details.duration_seconds or file_duration_seconds:
-            api_dur_str = format_duration(details.duration_seconds) if details.duration_seconds else "?"
-            file_dur_str = format_duration(file_duration_seconds) if file_duration_seconds else "?"
+            api_dur_str = (
+                format_duration(details.duration_seconds)
+                if details.duration_seconds
+                else "?"
+            )
+            file_dur_str = (
+                format_duration(file_duration_seconds) if file_duration_seconds else "?"
+            )
 
             if details.duration_seconds and file_duration_seconds:
-                color = _get_duration_color(file_duration_seconds, details.duration_seconds)
+                color = _get_duration_color(
+                    file_duration_seconds, details.duration_seconds
+                )
                 lines.append(
                     f"[cyan]Duree:[/cyan] fichier [{color}]{file_dur_str}[/{color}] / "
                     f"TMDB {api_dur_str}"
@@ -310,8 +317,6 @@ def display_enriched_candidates(
         details_map: Dict candidate_id -> MediaDetails pour les candidats de la page
     """
     from . import console
-
-    from src.core.ports.api_clients import MediaDetails
 
     # Header avec nom du fichier
     filename = pending.video_file.filename if pending.video_file else "Fichier inconnu"

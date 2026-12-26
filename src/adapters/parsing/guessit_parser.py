@@ -287,7 +287,16 @@ class GuessitFilenameParser(IFilenameParser):
         return code.upper()
 
     # Mapping chiffres romains vers entiers
-    _ROMAN_MAP = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7, "VIII": 8}
+    _ROMAN_MAP = {
+        "I": 1,
+        "II": 2,
+        "III": 3,
+        "IV": 4,
+        "V": 5,
+        "VI": 6,
+        "VII": 7,
+        "VIII": 8,
+    }
 
     def _roman_to_int(self, roman: str) -> Optional[int]:
         """
@@ -301,7 +310,9 @@ class GuessitFilenameParser(IFilenameParser):
         """
         return self._ROMAN_MAP.get(roman.upper())
 
-    def _extract_part(self, result: dict[str, Any], title: str) -> tuple[Optional[int], str]:
+    def _extract_part(
+        self, result: dict[str, Any], title: str
+    ) -> tuple[Optional[int], str]:
         """
         Extrait le numero de partie depuis le resultat guessit ou le titre.
 

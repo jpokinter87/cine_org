@@ -12,8 +12,7 @@ import pytest
 import respx
 from fastapi import FastAPI
 from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, select
-from starlette.templating import Jinja2Templates
+from sqlmodel import Session, SQLModel, create_engine
 from starlette.testclient import TestClient
 
 from src.infrastructure.persistence.models import MovieModel, SeriesModel
@@ -56,9 +55,7 @@ def client(engine, storage_dir, monkeypatch):
     monkeypatch.setattr(edit_metadata, "get_session", _fake_get_session)
 
     # Brancher le storage_dir via Settings
-    monkeypatch.setattr(
-        edit_metadata, "_get_storage_dir", lambda: storage_dir
-    )
+    monkeypatch.setattr(edit_metadata, "_get_storage_dir", lambda: storage_dir)
 
     # Stubber templates : la route GET renvoie un template, on se
     # concentre sur le JSON-like (on veut juste verifier status 200 et
@@ -66,6 +63,7 @@ def client(engine, storage_dir, monkeypatch):
     def _fake_template_response(request, name, ctx, **kwargs):
         # Renvoyer les donnees pertinentes sous forme HTML simple
         from fastapi.responses import HTMLResponse
+
         body = (
             f"<form data-type='{ctx.get('entity_type')}' "
             f"data-id='{ctx.get('entity_id')}' "
@@ -77,7 +75,9 @@ def client(engine, storage_dir, monkeypatch):
         )
         return HTMLResponse(body)
 
-    monkeypatch.setattr(edit_metadata.templates, "TemplateResponse", _fake_template_response)
+    monkeypatch.setattr(
+        edit_metadata.templates, "TemplateResponse", _fake_template_response
+    )
 
     app = FastAPI()
     app.include_router(edit_metadata.router, prefix="/library")
@@ -108,7 +108,9 @@ def _create_series(session, **kwargs) -> int:
 
 
 def test_get_edit_form_pre_fills_api_values(client, session):
-    movie_id = _create_movie(session, overview="Synopsis API", cast_json='["Alice","Bob"]')
+    movie_id = _create_movie(
+        session, overview="Synopsis API", cast_json='["Alice","Bob"]'
+    )
     r = client.get(f"/library/movies/{movie_id}/edit")
     assert r.status_code == 200
     assert "Synopsis API" in r.text
@@ -247,9 +249,7 @@ def test_post_cast_pairs_names_and_roles(client, session):
 
 
 def test_post_empty_cast_clears_override(client, session):
-    movie_id = _create_movie(
-        session, cast_override_json='[{"name":"X","role":"Y"}]'
-    )
+    movie_id = _create_movie(session, cast_override_json='[{"name":"X","role":"Y"}]')
     data = {"poster_mode": "keep", "overview_override": ""}
     r = client.post(f"/library/movies/{movie_id}/edit", data=data)
     assert r.status_code == 200

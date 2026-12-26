@@ -87,8 +87,10 @@ def determine_is_series(pending: PendingValidation) -> bool:
     if pending.candidates:
         for candidate in pending.candidates:
             source = (
-                candidate.source if hasattr(candidate, "source")
-                else candidate.get("source", "") if isinstance(candidate, dict)
+                candidate.source
+                if hasattr(candidate, "source")
+                else candidate.get("source", "")
+                if isinstance(candidate, dict)
                 else ""
             )
             if source == "tvdb":
@@ -255,7 +257,9 @@ async def validation_loop(
                 display_enriched_candidates(paginator, pending, details_map)
             else:
                 filename = (
-                    pending.video_file.filename if pending.video_file else "Fichier inconnu"
+                    pending.video_file.filename
+                    if pending.video_file
+                    else "Fichier inconnu"
                 )
                 console.print(f"\n[bold cyan]Fichier:[/bold cyan] {filename}")
                 console.print("[yellow]Aucun candidat disponible[/yellow]")
@@ -334,7 +338,9 @@ async def validation_loop(
                     paginator = CandidatePaginator(scored_results)
                     # Reinitialiser le cache des details pour les nouveaux candidats
                     details_cache.clear()
-                    console.print(f"[green]{len(results)} resultat(s) trouve(s)[/green]")
+                    console.print(
+                        f"[green]{len(results)} resultat(s) trouve(s)[/green]"
+                    )
                 else:
                     console.print("[yellow]Aucun resultat[/yellow]")
 
@@ -345,13 +351,13 @@ async def validation_loop(
 
             if id_type == "numeric":
                 # Demander la source pour un ID numerique
-                source = Prompt.ask(
-                    "Source", choices=["tmdb", "tvdb"], default="tmdb"
-                )
+                source = Prompt.ask("Source", choices=["tmdb", "tvdb"], default="tmdb")
                 id_type = source
 
             if id_type and id_value:
-                console.print(f"[dim]Recherche {id_type.upper()} ID {id_value}...[/dim]")
+                console.print(
+                    f"[dim]Recherche {id_type.upper()} ID {id_value}...[/dim]"
+                )
                 # Import differe : helpers importe deja ce paquet
                 from src.adapters.cli.helpers import _looks_like_episode
 
@@ -409,11 +415,16 @@ async def validation_loop(
             if pending.video_file and pending.video_file.path:
                 import subprocess
                 import sys
+
                 file_path = str(pending.video_file.path)
                 console.print(f"[dim]Ouverture de {file_path}...[/dim]")
                 try:
                     if sys.platform == "linux":
-                        subprocess.Popen(["xdg-open", file_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        subprocess.Popen(
+                            ["xdg-open", file_path],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
                     elif sys.platform == "darwin":
                         subprocess.Popen(["open", file_path])
                     else:
@@ -429,6 +440,7 @@ async def validation_loop(
             # y ou y1, y2, etc.
             import urllib.parse
             import webbrowser
+
             num = 1
             if len(choice) > 1 and choice[1:].isdigit():
                 num = int(choice[1:])

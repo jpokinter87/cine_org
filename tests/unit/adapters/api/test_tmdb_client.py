@@ -8,14 +8,13 @@ Uses respx to mock httpx calls and verifies:
 - 429 responses trigger retry
 """
 
-from unittest.mock import AsyncMock, MagicMock, call
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 import respx
 
 from src.adapters.api.cache import APICache
-from src.adapters.api.retry import RateLimitError
 from src.adapters.api.tmdb_client import TMDBClient
 from src.core.ports.api_clients import IMediaAPIClient, MediaDetails, SearchResult
 from tests.fixtures.tmdb_responses import (
@@ -193,9 +192,7 @@ class TestTMDBSearch:
         assert call_order[0][0] == "cache.get", (
             f"Expected cache.get first, got {call_order[0]}"
         )
-        assert call_order[1][0] == "http", (
-            f"Expected http second, got {call_order[1]}"
-        )
+        assert call_order[1][0] == "http", f"Expected http second, got {call_order[1]}"
 
 
 class TestTMDBGetDetails:
@@ -342,9 +339,7 @@ class TestTMDBGetDetails:
         assert call_order[0][0] == "cache.get", (
             f"Expected cache.get first, got {call_order[0]}"
         )
-        assert call_order[1][0] == "http", (
-            f"Expected http second, got {call_order[1]}"
-        )
+        assert call_order[1][0] == "http", f"Expected http second, got {call_order[1]}"
 
 
 class TestTMDBGetDetailsCollection:
@@ -390,8 +385,12 @@ class TestTMDBGetDetailsCollection:
         """get_details(skip_cache=True) ne doit PAS consulter le cache."""
         # Setup: cache has stale data without collection
         stale_details = MediaDetails(
-            id="19995", title="Avatar", year=2009,
-            genres=("Action",), collection_id=None, collection_name=None,
+            id="19995",
+            title="Avatar",
+            year=2009,
+            genres=("Action",),
+            collection_id=None,
+            collection_name=None,
         )
         mock_cache.get.return_value = stale_details
 
@@ -454,9 +453,7 @@ class TestTMDBRetry:
 
     @pytest.mark.asyncio
     @respx.mock
-    async def test_retries_on_429(
-        self, tmdb_client: TMDBClient, mock_cache: AsyncMock
-    ):
+    async def test_retries_on_429(self, tmdb_client: TMDBClient, mock_cache: AsyncMock):
         """Client should retry on 429 rate limit response."""
         # Setup: first call returns 429, second succeeds
         call_count = 0
@@ -466,7 +463,9 @@ class TestTMDBRetry:
             call_count += 1
             if call_count == 1:
                 return httpx.Response(
-                    429, headers={"Retry-After": "1"}, json={"status_message": "Rate limited"}
+                    429,
+                    headers={"Retry-After": "1"},
+                    json={"status_message": "Rate limited"},
                 )
             return httpx.Response(200, json=TMDB_SEARCH_RESPONSE)
 

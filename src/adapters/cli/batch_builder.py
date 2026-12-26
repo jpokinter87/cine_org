@@ -33,7 +33,7 @@ from src.adapters.cli.helpers import (
 
 if TYPE_CHECKING:
     from src.container import Container
-    from src.core.entities.media import Episode, Movie, Series
+    from src.core.entities.media import Movie
     from src.core.entities.video import PendingValidation
     from src.core.ports.api_clients import MediaDetails
 
@@ -406,13 +406,9 @@ async def _build_series_transfer_data(
     if isinstance(candidate, dict):
         candidate_title = candidate.get("title", "")
         candidate_year = candidate.get("year")
-        candidate_source = candidate.get("source", "")
-        series_id = candidate.get("id", "")
     else:
         candidate_title = candidate.title
         candidate_year = candidate.year
-        candidate_source = candidate.source
-        series_id = candidate.id
 
     # Extraire l'extension et langue
     source_path = (
@@ -610,7 +606,9 @@ async def build_transfers_batch(
                 f"{candidate_id} n'a pas d'équivalent TVDB — fichier ignoré "
                 "(le ranger en film créerait une entrée erronée)."
             )
-            skipped[pending.id] = "c'est un épisode, mais sa série n'existe pas sur TVDB"
+            skipped[pending.id] = (
+                "c'est un épisode, mais sa série n'existe pas sur TVDB"
+            )
             continue
         is_series, candidate_source, candidate_id = resolved
 
@@ -644,9 +642,7 @@ async def build_transfers_batch(
             session = getattr(series_repo, "_session", None)
             remapped = find_remap(session, source_path) is not None
             season_num, episode_num = resolve_series_info(session, pending.video_file)
-            episode_end = (
-                None if remapped else _extract_episode_end(original_filename)
-            )
+            episode_end = None if remapped else _extract_episode_end(original_filename)
 
             # Arc livre en cours separes (S01/S02/S03) alors que le fournisseur
             # le range dans une saison a numerotation continue : realigner avant
@@ -682,7 +678,9 @@ async def build_transfers_batch(
                 tvdb_client, candidate_id, season_num, episode_num
             )
             series_genres: tuple[str, ...] = (
-                series_details.genres if series_details and series_details.genres else ()
+                series_details.genres
+                if series_details and series_details.genres
+                else ()
             )
 
             # Extraire les metadonnees techniques du fichier
@@ -741,7 +739,8 @@ async def build_transfers_batch(
                     or (existing_series.original_title if existing_series else None)
                 ),
                 year=candidate_year,
-                genres=series_genres or (existing_series.genres if existing_series else ()),
+                genres=series_genres
+                or (existing_series.genres if existing_series else ()),
                 overview=(
                     (series_details.overview if series_details else None)
                     or (existing_series.overview if existing_series else None)
@@ -759,13 +758,15 @@ async def build_transfers_batch(
                     or (existing_series.director if existing_series else None)
                 ),
                 cast=(
-                    (series_details.cast if series_details and series_details.cast else ())
+                    (
+                        series_details.cast
+                        if series_details and series_details.cast
+                        else ()
+                    )
                     or (existing_series.cast if existing_series else ())
                 ),
             )
-            is_extra = (
-                canonical_count is not None and episode_num > canonical_count
-            )
+            is_extra = canonical_count is not None and episode_num > canonical_count
             episode = Episode(
                 season_number=season_num,
                 episode_number=episode_num,
@@ -1128,7 +1129,10 @@ def _detect_duplicates(
                         match,
                     )
                     # Vérification par épisode exact (prioritaire)
-                    if match.existing_episodes and new_ep_key not in match.existing_episodes:
+                    if (
+                        match.existing_episodes
+                        and new_ep_key not in match.existing_episodes
+                    ):
                         t["has_duplicate"] = False
                         t["duplicate_match"] = None
                         continue

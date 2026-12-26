@@ -237,7 +237,9 @@ def _quality_targets(episodes, detail: dict | None) -> list[dict]:
 
 def _missing_export_text(session, series_id: int) -> str:
     """Liste des manques d'une série, prête à copier depuis le cartouche."""
-    return format_entries(build_missing_entries(session, series_ids=[series_id]), "text")
+    return format_entries(
+        build_missing_entries(session, series_ids=[series_id]), "text"
+    )
 
 
 def _parse_completeness_detail(series: SeriesModel) -> dict | None:

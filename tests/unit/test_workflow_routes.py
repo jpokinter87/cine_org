@@ -220,9 +220,7 @@ def test_dismiss_noop(client_with_group, session, validation_service):
 
     assert response.status_code == 200
     # Aucun override cree
-    assert (
-        session.exec(select(SeasonOverrideModel)).first() is None
-    )
+    assert session.exec(select(SeasonOverrideModel)).first() is None
     # Ni validate_candidate, ni reject_pending
     validation_service.validate_candidate.assert_not_awaited()
     validation_service.reject_pending.assert_not_called()

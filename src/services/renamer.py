@@ -167,7 +167,11 @@ def _build_tech_suffix(
     elif fallback_language:
         # Fallback sur la langue du nom de fichier (guessit)
         # Garder la casse d'origine (ex: "Multi" pas "MULTI")
-        audio_lang_str = fallback_language if fallback_language == "Multi" else fallback_language.upper()
+        audio_lang_str = (
+            fallback_language
+            if fallback_language == "Multi"
+            else fallback_language.upper()
+        )
         parts.append(audio_lang_str)
 
     # VOSTFR : sous-titres FR avec audio non français et non Multi
@@ -257,12 +261,16 @@ def generate_movie_filename(
     if part is not None:
         tail_parts.append(f"Partie {part}")
 
-    tech_suffix = _build_tech_suffix(media_info, fallback_language, fallback_subtitle_language)
+    tech_suffix = _build_tech_suffix(
+        media_info, fallback_language, fallback_subtitle_language
+    )
     if tech_suffix:
         tail_parts.append(tech_suffix)
 
     tail = (" " + " ".join(tail_parts)) if tail_parts else ""
-    budget = _MAX_FILENAME_BYTES - len(tail.encode("utf-8")) - len(extension.encode("utf-8"))
+    budget = (
+        _MAX_FILENAME_BYTES - len(tail.encode("utf-8")) - len(extension.encode("utf-8"))
+    )
     title = _truncate_utf8(title, budget)
 
     return f"{title}{tail}{extension}"
@@ -293,7 +301,9 @@ def generate_series_filename(
     part_str = f" Partie {part}" if part is not None else ""
 
     episode_title = sanitize_for_filesystem(episode.title) if episode.title else ""
-    tech_suffix = _build_tech_suffix(media_info, fallback_language, fallback_subtitle_language)
+    tech_suffix = _build_tech_suffix(
+        media_info, fallback_language, fallback_subtitle_language
+    )
     tech_part = f" - {tech_suffix}" if tech_suffix else ""
 
     def _assemble(s_title: str, ep_title: str) -> str:
@@ -348,7 +358,12 @@ class RenamerService:
         Voir generate_movie_filename() pour les détails.
         """
         return generate_movie_filename(
-            movie, media_info, extension, fallback_language, fallback_subtitle_language, part
+            movie,
+            media_info,
+            extension,
+            fallback_language,
+            fallback_subtitle_language,
+            part,
         )
 
     def generate_series_filename(
@@ -367,6 +382,11 @@ class RenamerService:
         Voir generate_series_filename() pour les détails.
         """
         return generate_series_filename(
-            series, episode, media_info, extension, fallback_language, fallback_subtitle_language,
+            series,
+            episode,
+            media_info,
+            extension,
+            fallback_language,
+            fallback_subtitle_language,
             part,
         )

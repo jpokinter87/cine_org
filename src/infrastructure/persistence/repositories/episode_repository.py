@@ -87,7 +87,9 @@ class SQLModelEpisodeRepository(IEpisodeRepository):
             codec_video=entity.codec_video,
             codec_audio=entity.codec_audio,
             resolution=entity.resolution,
-            languages_json=json.dumps(list(entity.languages)) if entity.languages else None,
+            languages_json=json.dumps(list(entity.languages))
+            if entity.languages
+            else None,
             file_size_bytes=entity.file_size_bytes,
             is_extra=bool(entity.is_extra),
         )
@@ -120,9 +122,7 @@ class SQLModelEpisodeRepository(IEpisodeRepository):
         Retourne :
             Liste des episodes correspondants
         """
-        statement = select(EpisodeModel).where(
-            EpisodeModel.series_id == int(series_id)
-        )
+        statement = select(EpisodeModel).where(EpisodeModel.series_id == int(series_id))
         if season is not None:
             statement = statement.where(EpisodeModel.season_number == season)
             if episode is not None:
