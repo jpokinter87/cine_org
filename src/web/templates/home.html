@@ -4,62 +4,163 @@
 {% block nav_home %}active{% endblock %}
 
 {% block content %}
-<section class="hero">
-    <h1 class="hero-title">Vidéothèque</h1>
-    <p class="hero-subtitle">Gestion et organisation de votre collection</p>
-</section>
+<section class="salon-hero">
+    <div class="salon-hero-head">
+        <div>
+            <h1 class="hero-title">Vidéothèque</h1>
+            <p class="hero-subtitle">Bonsoir {{ viewer }} — que regarde-t-on ce soir ?</p>
+        </div>
+        <div class="salon-hero-actions">
+            <a href="/library" class="action-btn action-primary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                Parcourir la bibliothèque
+            </a>
+            <a href="/library/suggest" class="action-btn action-surprise" id="btn-surprise">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                Surprends-moi
+            </a>
+        </div>
+    </div>
 
-<section class="stats-grid">
-    <a href="/library/?type=movie" class="stat-card stat-films">
-        <div class="stat-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg>
-        </div>
-        <span class="stat-value">{{ movie_count }}</span>
-        <span class="stat-label">Films</span>
-    </a>
-    <a href="/library/?type=series" class="stat-card stat-series">
-        <div class="stat-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="15" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/></svg>
-        </div>
-        <span class="stat-value">{{ series_count }}</span>
-        <span class="stat-label">Séries</span>
-    </a>
-    <a href="/library/" class="stat-card stat-episodes">
-        <div class="stat-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-        </div>
-        <span class="stat-value">{{ episode_count }}</span>
-        <span class="stat-label">Épisodes</span>
-    </a>
     {% if is_master_request(request) %}
-    <a href="/import" class="stat-card stat-pending">
-        <div class="stat-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+    <div class="salon-admin-strip">
+        <div class="salon-admin-counts">
+            <span>{{ movie_count }} films</span>
+            <span class="salon-sep">·</span>
+            <span>{{ series_count }} séries</span>
+            <span class="salon-sep">·</span>
+            <span>{{ episode_count }} épisodes</span>
+            <span class="salon-sep">·</span>
+            <a href="/import" class="salon-admin-pending{% if pending_count > 0 %} has-pending{% endif %}">
+                {{ pending_count }} En attente
+            </a>
         </div>
-        <span class="stat-value">{{ pending_count }}</span>
-        <span class="stat-label">En attente</span>
-    </a>
+        <a href="/import" class="salon-admin-import-btn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            Importer les téléchargements
+        </a>
+    </div>
     {% endif %}
 </section>
 
-<section class="quick-actions">
-    <h2 class="section-title">Actions rapides</h2>
-    <div class="actions-row">
-        {% if is_master_request(request) %}
-        <a href="/import" class="action-btn action-primary">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            Importer les téléchargements
-        </a>
-        {% endif %}
-        <a href="/library" class="action-btn action-primary">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-            Parcourir la bibliothèque
-        </a>
-        <a href="/library/suggest" class="action-btn action-surprise" id="btn-surprise">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-            Surprends-moi
-        </a>
+{% if in_progress %}
+<section class="salon-section">
+    <div class="salon-section-header">
+        <h2 class="section-title">Reprendre la lecture</h2>
     </div>
+    <div class="salon-row">
+        {% for item in in_progress %}
+        <div class="salon-resume-card">
+            <a href="{{ item.href }}" class="salon-poster-link">
+                {% if item.poster_url %}
+                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
+                {% else %}
+                <div class="lib-card-no-poster">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+                </div>
+                {% endif %}
+                <span class="salon-resume-time">{{ item.pos_label }}</span>
+                {% if item.progress_percent > 0 %}
+                <div class="salon-resume-track">
+                    <div class="salon-resume-fill" style="width: {{ item.progress_percent }}%"></div>
+                </div>
+                {% endif %}
+            </a>
+            <div class="salon-resume-body">
+                <a href="{{ item.href }}" class="salon-card-title">{{ item.title }}</a>
+                <span class="salon-card-sub">{{ item.subtitle }}</span>
+                <button type="button" class="salon-resume-play"
+                        hx-post="{{ item.play_url }}"
+                        hx-swap="outerHTML">
+                    Reprendre
+                </button>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% if watchlist_items %}
+<section class="salon-section">
+    <div class="salon-section-header">
+        <h2 class="section-title">Ma liste À voir</h2>
+        <a href="/library/?watchlist=1" class="salon-see-all">Tout voir →</a>
+    </div>
+    <div class="salon-row">
+        {% for item in watchlist_items %}
+        <a href="{{ item.href }}" class="lib-card salon-card">
+            <div class="lib-card-poster">
+                {% if item.poster_url %}
+                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
+                {% else %}
+                <div class="lib-card-no-poster">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+                </div>
+                {% endif %}
+                <div class="lib-card-badges">
+                    <span class="lib-card-type {{ 'badge-film' if item.type == 'movie' else 'badge-series' }}">
+                        {{ 'Film' if item.type == 'movie' else 'Série' }}
+                    </span>
+                </div>
+                {% if item.rating %}
+                <span class="lib-card-rating {% if item.rating >= 7 %}rating-good{% elif item.rating >= 5 %}rating-ok{% else %}rating-low{% endif %}">
+                    {{ '%.1f'|format(item.rating) }}
+                </span>
+                {% endif %}
+            </div>
+            <div class="lib-card-body">
+                <h3 class="lib-card-title">{{ item.title }}</h3>
+                {% if item.year %}<div class="lib-card-meta"><span>{{ item.year }}</span></div>{% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% if recent_items %}
+<section class="salon-section">
+    <div class="salon-section-header">
+        <h2 class="section-title">Ajouts récents</h2>
+        <a href="/library/?sort=created_at&order=desc" class="salon-see-all">Tout voir →</a>
+    </div>
+    <div class="salon-row">
+        {% for item in recent_items %}
+        <a href="{{ item.href }}" class="lib-card salon-card">
+            <div class="lib-card-poster">
+                {% if item.poster_url %}
+                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
+                {% else %}
+                <div class="lib-card-no-poster">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+                </div>
+                {% endif %}
+                <div class="lib-card-badges">
+                    <span class="lib-card-type {{ 'badge-film' if item.type == 'movie' else 'badge-series' }}">
+                        {{ 'Film' if item.type == 'movie' else 'Série' }}
+                    </span>
+                </div>
+                {% if item.rating %}
+                <span class="lib-card-rating {% if item.rating >= 7 %}rating-good{% elif item.rating >= 5 %}rating-ok{% else %}rating-low{% endif %}">
+                    {{ '%.1f'|format(item.rating) }}
+                </span>
+                {% endif %}
+            </div>
+            <div class="lib-card-body">
+                <h3 class="lib-card-title">{{ item.title }}</h3>
+                {% if item.year %}<div class="lib-card-meta"><span>{{ item.year }}</span></div>{% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<section class="salon-stats-footer">
+    <a href="/library/?type=movie" class="salon-stat-pill"><strong>{{ movie_count }}</strong> Films</a>
+    <a href="/library/?type=series" class="salon-stat-pill"><strong>{{ series_count }}</strong> Séries</a>
+    <a href="/library/" class="salon-stat-pill"><strong>{{ episode_count }}</strong> Épisodes</a>
 </section>
 
 <script>
