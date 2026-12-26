@@ -1,3 +1,9 @@
+## v2.40.0 (2026-12-26)
+
+### Fix
+
+- **import**: lire le générique de début des séries et sauter le doublage
+
 ## v2.39.0 (2026-12-26)
 
 ### Feat
