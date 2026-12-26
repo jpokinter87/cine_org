@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
 from sqlmodel import func, select
 
-from ...infrastructure.persistence.database import get_session
+from ...infrastructure.persistence.database import session_scope
 
 from ...infrastructure.persistence.models import (
     ConfirmedAssociationModel,
@@ -139,8 +139,7 @@ def _count_coverage(session, model, fields: list[tuple[str, str]]) -> dict:
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
     """Tableau de bord qualité avec métriques de couverture et historique."""
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         # Couverture films
         movie_coverage = _count_coverage(
             session,
@@ -227,8 +226,6 @@ async def dashboard(request: Request):
                 "correction_history": correction_history,
             },
         )
-    finally:
-        session.close()
 
 
 @router.get("/suspicious", response_class=HTMLResponse)
@@ -268,12 +265,9 @@ async def suspicious_scan_sse(
 
         def _run_scan() -> list[SuspiciousAssociation]:
             # Ouvrir et fermer la session dans le thread worker (thread-safe même si le client déconnecte)
-            worker_session = next(get_session())
-            try:
+            with session_scope() as worker_session:
                 checker = AssociationChecker(worker_session)
                 return checker.scan_suspicious(on_progress=on_progress)
-            finally:
-                worker_session.close()
 
         scan_task = loop.run_in_executor(None, _run_scan)
 
@@ -324,8 +318,7 @@ async def confirm_association(
     """Confirme une association TMDB comme correcte (exclue des futurs scans)."""
     if (denied := master_only(request)) is not None:
         return denied
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         confirmed = ConfirmedAssociationModel(
             entity_type=entity_type,
             entity_id=entity_id,
@@ -340,8 +333,6 @@ async def confirm_association(
             '<polyline points="20 6 9 17 4 12"/></svg>'
             "Confirmé</span>"
         )
-    finally:
-        session.close()
 
 
 @router.get("/suspicious/check-confirmed")
@@ -351,8 +342,7 @@ async def check_confirmed(ids: str = Query(...)):
     Paramètre ids : chaîne "movie:1,series:5,movie:42"
     Retourne la liste des confirmés avec les infos mises à jour.
     """
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         confirmed = session.exec(select(ConfirmedAssociationModel)).all()
         confirmed_set = {(c.entity_type, c.entity_id) for c in confirmed}
 
@@ -378,5 +368,3 @@ async def check_confirmed(ids: str = Query(...)):
                             entry["poster_path"] = series.poster_path
                     result.append(entry)
         return JSONResponse(result)
-    finally:
-        session.close()

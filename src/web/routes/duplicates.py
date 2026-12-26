@@ -17,7 +17,7 @@ from src.adapters.cli.commands.duplicates_command import (
     _save_whitelist,
     _WHITELIST_PATH,
 )
-from src.infrastructure.persistence.database import get_session
+from src.infrastructure.persistence.database import session_scope
 from src.services.quality_scorer import calculate_quality_score
 
 from ..deps import is_master_request, master_only, templates
@@ -28,8 +28,7 @@ router = APIRouter(prefix="/duplicates", tags=["duplicates"])
 
 def _fetch_duplicate_groups() -> tuple[list[dict], list[dict], dict]:
     """Detecte les doublons et separe en groupes normaux vs whitelistes."""
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         rows = session.execute(
             text("""
                 SELECT tmdb_id, COUNT(*) as cnt, GROUP_CONCAT(id) as ids
@@ -136,8 +135,6 @@ def _fetch_duplicate_groups() -> tuple[list[dict], list[dict], dict]:
         }
 
         return duplicate_groups, whitelisted_groups, stats
-    finally:
-        session.close()
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -222,8 +219,7 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
 
     container = request.app.state.container
     file_system = container.file_system()
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         movie = session.get(MovieModel, movie_id)
         if movie:
             metadata = _serialize_model(movie)
@@ -304,8 +300,6 @@ async def delete_duplicate(request: Request, movie_id: int = Form(...)):
             session.add(trash)
             session.delete(movie)
             session.commit()
-    finally:
-        session.close()
 
     duplicate_groups, whitelisted_groups, stats = _fetch_duplicate_groups()
     return templates.TemplateResponse(

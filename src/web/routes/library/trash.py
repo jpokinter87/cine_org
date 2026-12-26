@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import session_scope
 from ....infrastructure.persistence.models import TrashModel
 from ....services.trash_service import empty_trash_items, restore_trash_item
 from ...deps import is_master_request, templates
@@ -34,8 +34,7 @@ async def trash_index(request: Request):
     """Page de la corbeille — liste des éléments supprimés."""
     is_local = is_master_request(request)
 
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         items_raw = session.exec(
             select(TrashModel).order_by(TrashModel.deleted_at.desc())
         ).all()
@@ -62,9 +61,6 @@ async def trash_index(request: Request):
             if item["entity_type"] == "series":
                 item["episode_count"] = episode_counts.get(item["id"], 0)
 
-    finally:
-        session.close()
-
     context = {
         "items": items,
         "total_items": len(items),
@@ -87,9 +83,7 @@ async def restore_item(request: Request, trash_id: int):
             status_code=403,
         )
 
-    session = next(get_session())
-
-    try:
+    with session_scope() as session:
         trash = session.get(TrashModel, trash_id)
         if not trash:
             return HTMLResponse(
@@ -98,9 +92,6 @@ async def restore_item(request: Request, trash_id: int):
             )
 
         restore_trash_item(session, trash)
-
-    finally:
-        session.close()
 
     response = HTMLResponse(
         '<div class="action-msg action-success">'
@@ -122,15 +113,11 @@ async def empty_trash(request: Request):
             status_code=403,
         )
 
-    session = next(get_session())
     container = request.app.state.container
     file_system = container.file_system()
 
-    try:
+    with session_scope() as session:
         deleted_files = empty_trash_items(session, file_system)
-
-    finally:
-        session.close()
 
     response = HTMLResponse(
         '<div class="action-msg action-success">'

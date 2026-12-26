@@ -8,7 +8,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import get_session, session_scope
 from ....infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
@@ -42,8 +42,7 @@ router = APIRouter()
 @router.get("/movies/{movie_id}")
 async def movie_detail(request: Request, movie_id: int):
     """Page de detail d'un film."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return templates.TemplateResponse(
@@ -77,9 +76,6 @@ async def movie_detail(request: Request, movie_id: int):
             .where(MovieVersionModel.movie_id == movie_id)
             .order_by(MovieVersionModel.id)
         ).all()
-
-    finally:
-        session.close()
 
     # Si pas de file_path en DB, chercher dans video/Films/ par titre
     file_info = None
@@ -177,8 +173,7 @@ def _build_versions(movie, extra_versions) -> list[dict]:
 @router.post("/movies/{movie_id}/toggle-watched")
 async def toggle_watched(request: Request, movie_id: int):
     """Toggle l'etat watched d'un film et retourne le fragment HTML mis a jour."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return HTMLResponse("Film non trouvé", status_code=404)
@@ -187,8 +182,6 @@ async def toggle_watched(request: Request, movie_id: int):
         session.commit()
         session.refresh(movie)
         watched = movie.watched
-    finally:
-        session.close()
     return templates.TemplateResponse(
         request,
         "library/_watched_btn.html",
@@ -199,8 +192,7 @@ async def toggle_watched(request: Request, movie_id: int):
 @router.post("/movies/{movie_id}/rate")
 async def rate_movie(request: Request, movie_id: int, rating: int = Form(...)):
     """Met a jour la note personnelle d'un film (toggle off si meme note)."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return HTMLResponse("Film non trouvé", status_code=404)
@@ -213,8 +205,6 @@ async def rate_movie(request: Request, movie_id: int, rating: int = Form(...)):
         session.commit()
         session.refresh(movie)
         current_rating = movie.personal_rating
-    finally:
-        session.close()
     return templates.TemplateResponse(
         request,
         "library/_star_rating.html",
@@ -255,8 +245,7 @@ def _parse_completeness_detail(series: SeriesModel) -> dict | None:
 @router.get("/series/{series_id}")
 async def series_detail(request: Request, series_id: int):
     """Page de detail d'une serie avec episodes groupes par saison."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return templates.TemplateResponse(
@@ -310,9 +299,6 @@ async def series_detail(request: Request, series_id: int):
         quality_targets = _quality_targets(episodes, completeness_detail)
         missing_export_text = _missing_export_text(session, series_id)
 
-    finally:
-        session.close()
-
     # Partage Jellyfin : cette série est-elle le partage actif ?
     share_is_active = False
     if hasattr(request.app.state, "container"):
@@ -358,8 +344,7 @@ async def series_detail(request: Request, series_id: int):
 @router.post("/series/{series_id}/toggle-watched")
 async def toggle_series_watched(request: Request, series_id: int):
     """Toggle l'etat watched d'une serie et retourne le fragment HTML mis a jour."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return HTMLResponse("Série non trouvée", status_code=404)
@@ -368,8 +353,6 @@ async def toggle_series_watched(request: Request, series_id: int):
         session.commit()
         session.refresh(series)
         watched = series.watched
-    finally:
-        session.close()
     return templates.TemplateResponse(
         request,
         "library/_watched_btn_series.html",
@@ -385,8 +368,7 @@ async def recheck_series_completeness(request: Request, series_id: int):
     transfert (ré-association, import manuel) : ce endpoint le recalcule pour
     cette seule série, sans attendre la vérification globale de maintenance.
     """
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return HTMLResponse("Série non trouvée", status_code=404)
@@ -403,8 +385,6 @@ async def recheck_series_completeness(request: Request, series_id: int):
         ).all()
         quality_targets = _quality_targets(episodes, completeness_detail)
         missing_export_text = _missing_export_text(session, series_id)
-    finally:
-        session.close()
 
     return templates.TemplateResponse(
         request,
@@ -424,8 +404,7 @@ async def recheck_series_completeness(request: Request, series_id: int):
 @router.post("/series/{series_id}/rate")
 async def rate_series(request: Request, series_id: int, rating: int = Form(...)):
     """Met a jour la note personnelle d'une serie (toggle off si meme note)."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return HTMLResponse("Série non trouvée", status_code=404)
@@ -437,8 +416,6 @@ async def rate_series(request: Request, series_id: int, rating: int = Form(...))
         session.commit()
         session.refresh(series)
         current_rating = series.personal_rating
-    finally:
-        session.close()
     return templates.TemplateResponse(
         request,
         "library/_star_rating_series.html",

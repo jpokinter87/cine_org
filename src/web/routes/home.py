@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import func
 from sqlmodel import select
 
-from ...infrastructure.persistence.database import get_session
+from ...infrastructure.persistence.database import session_scope
 from ...infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
@@ -23,14 +23,9 @@ router = APIRouter()
 @router.get("/")
 async def home(request: Request):
     """Page d'accueil avec statistiques de la vidéothèque."""
-    session = next(get_session())
-    try:
-        movie_count = session.exec(
-            select(func.count()).select_from(MovieModel)
-        ).one()
-        series_count = session.exec(
-            select(func.count()).select_from(SeriesModel)
-        ).one()
+    with session_scope() as session:
+        movie_count = session.exec(select(func.count()).select_from(MovieModel)).one()
+        series_count = session.exec(select(func.count()).select_from(SeriesModel)).one()
         episode_count = session.exec(
             select(func.count()).select_from(EpisodeModel)
         ).one()
@@ -39,8 +34,6 @@ async def home(request: Request):
             .select_from(PendingValidationModel)
             .where(PendingValidationModel.validation_status == "pending")
         ).one()
-    finally:
-        session.close()
 
     return templates.TemplateResponse(
         request,

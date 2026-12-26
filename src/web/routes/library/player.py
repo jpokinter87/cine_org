@@ -19,7 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import get_session, session_scope
 from ....infrastructure.persistence.models import (
     EpisodeModel,
     MovieModel,
@@ -445,8 +445,7 @@ async def play_status(
 @router.post("/movies/{movie_id}/play")
 async def movie_play(request: Request, movie_id: int, profile: Optional[str] = None):
     """Lance le lecteur pour visionner un film."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return Response(status_code=404)
@@ -454,8 +453,6 @@ async def movie_play(request: Request, movie_id: int, profile: Optional[str] = N
         symlink_path = movie.symlink_path
         title = movie.title
         year = movie.year
-    finally:
-        session.close()
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -482,15 +479,12 @@ async def movie_part_play(
     request: Request, part_id: int, profile: Optional[str] = None
 ):
     """Lance le lecteur pour une partie d'un film multi-parties."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         part = session.get(MoviePartModel, part_id)
         if not part:
             return Response(status_code=404)
         file_path = part.file_path or part.symlink_path
         symlink_path = part.symlink_path
-    finally:
-        session.close()
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -509,15 +503,12 @@ async def movie_version_play(
     request: Request, version_id: int, profile: Optional[str] = None
 ):
     """Lance le lecteur pour une version supplémentaire d'un film."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         version = session.get(MovieVersionModel, version_id)
         if not version:
             return Response(status_code=404)
         file_path = version.file_path or version.symlink_path
         symlink_path = version.symlink_path
-    finally:
-        session.close()
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -536,15 +527,12 @@ async def episode_play(
     request: Request, episode_id: int, profile: Optional[str] = None
 ):
     """Lance le lecteur pour visionner un episode."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         episode = session.get(EpisodeModel, episode_id)
         if not episode:
             return Response(status_code=404)
         file_path = episode.file_path
         symlink_path = episode.symlink_path
-    finally:
-        session.close()
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -561,8 +549,7 @@ async def episode_play(
 @router.post("/series/{series_id}/play")
 async def series_play(request: Request, series_id: int, profile: Optional[str] = None):
     """Lance le lecteur pour le premier episode disponible d'une serie."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return Response(status_code=404)
@@ -583,8 +570,6 @@ async def series_play(request: Request, series_id: int, profile: Optional[str] =
             )
         file_path = episode.file_path
         symlink_path = episode.symlink_path
-    finally:
-        session.close()
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -601,8 +586,7 @@ async def series_play(request: Request, series_id: int, profile: Optional[str] =
 def _entity_video_file(entity_type: str, entity_id: int) -> Path | None:
     """Fichier physique d'un film, d'une partie, d'un épisode ou du premier
     épisode d'une série (mêmes règles que les routes de lecture)."""
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         if entity_type == "movies":
             movie = session.get(MovieModel, entity_id)
             if not movie:
@@ -643,8 +627,6 @@ def _entity_video_file(entity_type: str, entity_id: int) -> Path | None:
             ).first()
             return _resolve_video_path(episode.file_path) if episode else None
         return None
-    finally:
-        session.close()
 
 
 @router.get("/{entity_type}/{entity_id}/stream")

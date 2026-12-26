@@ -9,7 +9,7 @@ from fastapi import APIRouter, Request
 from sqlalchemy import func
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import session_scope
 from ....infrastructure.persistence.models import MovieModel
 from ....utils.helpers import title_sort_key
 from ...deps import templates
@@ -28,8 +28,7 @@ async def collections_index(
     page: int = 1,
 ):
     """Page des collections/sagas avec leurs films."""
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         # Récupérer toutes les collections distinctes (collection_id > 0) avec min/max année
         stmt = (
             select(
@@ -99,9 +98,6 @@ async def collections_index(
             for col in page_collections:
                 col["poster_url"] = posters_by_col.get(col["id"])
 
-    finally:
-        session.close()
-
     context = {
         "collections": page_collections,
         "total_collections": total_collections,
@@ -128,8 +124,7 @@ async def collections_index(
 @router.get("/collections/{collection_id}")
 async def collection_detail(request: Request, collection_id: int):
     """Détail d'une collection avec tous ses films."""
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         movies_models = session.exec(
             select(MovieModel)
             .where(MovieModel.collection_id == collection_id)
@@ -162,9 +157,6 @@ async def collection_detail(request: Request, collection_id: int):
                     "watched": m.watched,
                 }
             )
-
-    finally:
-        session.close()
 
     return templates.TemplateResponse(
         request,

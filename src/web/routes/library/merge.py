@@ -7,7 +7,7 @@ from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import get_session, session_scope
 from ....infrastructure.persistence.models import SeriesModel
 from ....infrastructure.persistence.repositories.episode_repository import (
     SQLModelEpisodeRepository,
@@ -79,8 +79,7 @@ async def merge_overlay(
             {"error": "Sélectionner au moins deux fiches séries."}, status_code=400
         )
     container = request.app.state.container
-    session = next(get_session())
-    try:
+    with session_scope(get_session) as session:
         cards = [session.get(SeriesModel, i) for i in unique_ids]
         if any(c is None for c in cards):
             return JSONResponse({"error": "Fiche introuvable."}, status_code=404)
@@ -103,8 +102,6 @@ async def merge_overlay(
                 "previews": previews,
             },
         )
-    finally:
-        session.close()
 
 
 @router.post("/series/{recipient_id}/merge")
@@ -122,30 +119,28 @@ async def merge_apply(
             status_code=403,
         )
     container = request.app.state.container
-    session = next(get_session())
     done = 0
-    try:
-        service = _build_service(session, container)
-        for absorbed in dict.fromkeys(absorbed_id):
-            service.merge(recipient_id, absorbed)
-            done += 1
-        await _refresh_completeness(session, container, recipient_id)
-    except ValueError as exc:
-        return JSONResponse(
-            {"error": f"{exc} ({done} fusion(s) déjà effectuée(s))"},
-            status_code=400,
-        )
-    except Exception as exc:
-        logger.exception("Échec de la fusion de séries")
-        return JSONResponse(
-            {
-                "error": f"Échec de la fusion : {exc} "
-                f"({done} fusion(s) déjà effectuée(s))"
-            },
-            status_code=500,
-        )
-    finally:
-        session.close()
+    with session_scope(get_session) as session:
+        try:
+            service = _build_service(session, container)
+            for absorbed in dict.fromkeys(absorbed_id):
+                service.merge(recipient_id, absorbed)
+                done += 1
+            await _refresh_completeness(session, container, recipient_id)
+        except ValueError as exc:
+            return JSONResponse(
+                {"error": f"{exc} ({done} fusion(s) déjà effectuée(s))"},
+                status_code=400,
+            )
+        except Exception as exc:
+            logger.exception("Échec de la fusion de séries")
+            return JSONResponse(
+                {
+                    "error": f"Échec de la fusion : {exc} "
+                    f"({done} fusion(s) déjà effectuée(s))"
+                },
+                status_code=500,
+            )
     return JSONResponse(
         {"merged": True, "recipient_id": recipient_id, "count": done},
         headers={"HX-Redirect": f"/library/series/{recipient_id}"},

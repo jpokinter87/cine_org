@@ -8,7 +8,7 @@ from pathlib import Path
 from sqlalchemy import column as sa_column, table as sa_table
 from sqlmodel import select
 
-from ....infrastructure.persistence.database import get_session
+from ....infrastructure.persistence.database import session_scope
 from ....infrastructure.persistence.models import EpisodeModel
 from ....utils.constants import GENRE_FOLDER_MAPPING
 from ....utils.helpers import normalize_accents, search_variants
@@ -378,8 +378,7 @@ def _find_movie_file(
                 return {"symlink_path": str(f), "storage_path": storage_path}
 
     # 2) Recherche dans VideoFileModel par titre approche
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         # Chercher avec le titre principal puis le titre original
         search_titles = [title]
         if original_title and original_title != title:
@@ -409,8 +408,6 @@ def _find_movie_file(
                         "storage_path": str(vf.path),
                         "video_file": vf,
                     }
-    finally:
-        session.close()
 
     return None
 
@@ -503,8 +500,7 @@ def _series_indicator(
 
 def _get_local_series_counts(series_id: int) -> tuple[int, int]:
     """Compte les saisons et episodes locaux depuis la DB."""
-    session = next(get_session())
-    try:
+    with session_scope() as session:
         episodes = session.exec(
             select(EpisodeModel).where(EpisodeModel.series_id == series_id)
         ).all()
@@ -514,5 +510,3 @@ def _get_local_series_counts(series_id: int) -> tuple[int, int]:
         for ep in episodes:
             seasons.add(ep.season_number)
         return len(seasons), len(episodes)
-    finally:
-        session.close()
