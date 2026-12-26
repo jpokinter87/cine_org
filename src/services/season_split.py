@@ -15,9 +15,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from src.adapters.file_system import IGNORED_PATTERNS
 from src.core.entities.video import PendingValidation
 from src.services.split_merger import MediaProbe, MergeError, common_tracks, probe_media
 from src.utils.constants import VIDEO_EXTENSIONS
+from src.utils.helpers import filename_title, normalize_accents
 
 MAX_PARTS = 3
 # Écart admis avec la durée officielle, arrondie au créneau par TVDB
@@ -132,22 +134,39 @@ def _is_unstored(path: Path) -> bool:
         return False
 
 
+def _series_title(path: Path) -> str:
+    """Titre de série lu dans un nom de fichier, réduit pour la comparaison."""
+    return normalize_accents(filename_title(path.name)).lower().strip()
+
+
 def _outside_season_files(
     directory: Path,
     season: int,
     known: set[Path],
     parse: Callable[[str], tuple[Optional[int], Optional[int]]],
 ) -> list[Path]:
-    """Vidéos de la même saison présentes dans le dossier mais absentes de la file."""
+    """
+    Vidéos de la même saison présentes dans le dossier mais absentes de la file.
+
+    Dans un dossier commun à plusieurs séries, celles d'un autre titre ne
+    comptent pas, ni les extraits et bonus que le scan ignore.
+    """
+    titles = {_series_title(p) for p in known}
     try:
         candidates = [
             p
             for p in directory.iterdir()
-            if p.suffix.lower() in VIDEO_EXTENSIONS and p not in known
+            if p.suffix.lower() in VIDEO_EXTENSIONS
+            and p not in known
+            and not any(word in p.name.lower() for word in IGNORED_PATTERNS)
         ]
     except OSError:
         return []
-    return [p for p in candidates if parse(p.name)[0] == season]
+    return [
+        p
+        for p in candidates
+        if parse(p.name)[0] == season and _series_title(p) in titles | {""}
+    ]
 
 
 def propose_split(

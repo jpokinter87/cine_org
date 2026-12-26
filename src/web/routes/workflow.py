@@ -579,10 +579,13 @@ async def anomalies_accept(
     # Toute la saison, pas seulement les épisodes au-delà du canon : elle a été
     # tenue à l'écart de la validation automatique.
     pending_ids = {p.id for p in group.pendings}
-    season_files = group.pendings + [
+    season_files = [
         p
-        for p in group.season_pendings
-        if p.id not in pending_ids and p.validation_status == ValidationStatus.PENDING
+        for p in [
+            *group.pendings,
+            *(p for p in group.season_pendings if p.id not in pending_ids),
+        ]
+        if p.validation_status == ValidationStatus.PENDING
     ]
     validated = 0
     for pending in season_files:
@@ -652,6 +655,8 @@ async def anomalies_trash(
             trashed += 1
         except Exception as exc:
             logger.warning("reject_pending échec pour %s : %s", pending.id, exc)
+    # Certains étaient peut-être déjà prêts à ranger
+    mark_batch_stale(request.app.state)
 
     fragment = (
         '<div class="anomaly-resolved anomaly-resolved-trash">'

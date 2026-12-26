@@ -68,6 +68,22 @@ def _run(command: list[str], timeout: int) -> subprocess.CompletedProcess:
         raise MergeError(f"{command[0]} n'a pas répondu à temps") from exc
 
 
+def _parse_json(output: str, path: Path) -> dict:
+    """Sortie JSON de ffprobe ; une sortie tronquée vaut fichier illisible."""
+    try:
+        return json.loads(output)
+    except ValueError as exc:
+        raise MergeError(f"réponse de ffprobe illisible : {path.name}") from exc
+
+
+def _number(value) -> float:
+    """Nombre rendu par ffprobe, 0 s'il est absent ou vaut « N/A »."""
+    try:
+        return float(value or 0)
+    except ValueError:
+        return 0.0
+
+
 def _track(stream: dict) -> Track:
     kind = stream.get("codec_type", "")
     tags = stream.get("tags") or {}
@@ -104,14 +120,14 @@ def probe_media(path: Path) -> MediaProbe:
     )  # fmt: skip
     if result.returncode != 0:
         raise MergeError(f"fichier illisible : {path.name}")
-    data = json.loads(result.stdout)
+    data = _parse_json(result.stdout, path)
     streams = [
         s
         for s in data.get("streams", [])
         if not (s.get("disposition") or {}).get("attached_pic")
     ]
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
-    duration = float((data.get("format") or {}).get("duration") or 0)
+    duration = _number((data.get("format") or {}).get("duration"))
     rate = Fraction(0)
     if video:
         try:
@@ -172,8 +188,12 @@ def _video_times(path: Path, start: float, length: float) -> list[float]:
     )  # fmt: skip
     if result.returncode != 0:
         raise MergeError(f"horodatages illisibles : {path.name}")
-    packets = json.loads(result.stdout).get("packets", [])
-    return sorted(float(p["pts_time"]) for p in packets if p.get("pts_time"))
+    packets = _parse_json(result.stdout, path).get("packets", [])
+    return sorted(
+        _number(p["pts_time"])
+        for p in packets
+        if p.get("pts_time") not in (None, "", "N/A")
+    )
 
 
 def _video_duration(probe: MediaProbe) -> float:
@@ -229,7 +249,7 @@ def _check(
     for duration in durations[:-1]:
         joint += duration
         times = _video_times(output, joint - 5, 10)
-        if not times or times[0] > joint or times[-1] < joint:
+        if len(times) < 2 or times[0] > joint or times[-1] < joint:
             raise MergeError("image absente à la jointure")
         gap = max(b - a for a, b in zip(times, times[1:], strict=False))
         if gap > 2.5 * merged.frame_seconds:
