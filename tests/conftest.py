@@ -24,6 +24,7 @@ pytest_plugins = ("pytest_asyncio",)
 # Le dossier est supprimé à la fin de la session.
 _DATABASE_DIR = tempfile.TemporaryDirectory(prefix="cineorg-tests-")
 os.environ["CINEORG_DATABASE_URL"] = f"sqlite:///{_DATABASE_DIR.name}/cineorg.db"
+os.environ["CINEORG_IMDB_CACHE_PATH"] = f"{_DATABASE_DIR.name}/imdb_cache.db"
 
 from src.config import Settings
 from src.core.ports.file_system import IFileSystem
@@ -60,7 +61,9 @@ def mock_filename_parser() -> MagicMock:
     """
     mock = MagicMock(spec=IFilenameParser)
 
-    def default_parse(filename: str, type_hint: Optional[MediaType] = None) -> ParsedFilename:
+    def default_parse(
+        filename: str, type_hint: Optional[MediaType] = None
+    ) -> ParsedFilename:
         """Parse basique qui utilise le type_hint ou UNKNOWN."""
         # Extraire le titre (nom sans extension)
         title = Path(filename).stem

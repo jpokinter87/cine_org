@@ -37,7 +37,7 @@ _AKAS_LANGUAGES = ("fr", "en")
 
 
 def _akas_table_exists(session) -> bool:
-    """Indique si la table ``imdb_akas`` existe (absente des bases anciennes).
+    """Indique si la table ``imdb_akas`` existe dans ``main`` ou ``imdb_cache``.
 
     Sans cette vérification, un filtre référençant ``imdb_akas`` ferait planter
     toute la requête de recherche sur les bases qui n'ont pas importé les akas.
@@ -46,9 +46,23 @@ def _akas_table_exists(session) -> bool:
 
     try:
         row = session.exec(
-            text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='imdb_akas'")
+            text(
+                "SELECT 1 FROM main.sqlite_master "
+                "WHERE type='table' AND name='imdb_akas'"
+            )
         ).first()
-        return row is not None
+        if row is not None:
+            return True
+        dbs = {r[1] for r in session.exec(text("PRAGMA database_list")).all()}
+        if "imdb_cache" in dbs:
+            row = session.exec(
+                text(
+                    "SELECT 1 FROM imdb_cache.sqlite_master "
+                    "WHERE type='table' AND name='imdb_akas'"
+                )
+            ).first()
+            return row is not None
+        return False
     except Exception:
         return False
 
