@@ -101,10 +101,8 @@ document.querySelectorAll('.reassociate-select-btn').forEach(function(btn) {
         document.getElementById('reassociate-confirm-overlay').classList.add('active');
     });
 });
-document.querySelectorAll('.reassociate-confirm-cancel').forEach(function(btn) {
-    btn.addEventListener('click', function() {
-        document.getElementById('reassociate-confirm-overlay').classList.remove('active');
-    });
-});
+window.hideReassociateConfirm = function() {
+    document.getElementById('reassociate-confirm-overlay').classList.remove('active');
+};
 </script>
 {% endif %}
