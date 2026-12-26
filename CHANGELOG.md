@@ -1,3 +1,9 @@
+## v2.42.1 (2026-12-27)
+
+### Fix
+
+- **player,home**: fiabiliser suivi IPC mpv (request_id, 1s), rafraîchir le timecode et permettre le retrait de Reprendre la lecture
+
 ## v2.42.0 (2026-12-27)
 
 ### Feat
