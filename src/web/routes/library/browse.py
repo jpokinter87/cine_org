@@ -13,9 +13,11 @@ from sqlmodel import select
 
 from ....infrastructure.persistence.database import session_scope
 from ....infrastructure.persistence.models import MovieModel, SeriesModel
+from ....services import viewer_state
 from ....services.movie_versions import count_versions_by_movie
 from ....utils.helpers import normalize_accents, title_sort_key
 from ...deps import is_master_request, templates
+from ...viewer import get_current_viewer
 from .helpers import (
     ITEMS_PER_PAGE,
     _akas_table_exists,
@@ -188,11 +190,13 @@ async def library_index(
     missing_seasons: Optional[str] = None,
     search_mode: str = "title",
     unwatched: Optional[str] = None,
+    watchlist: Optional[str] = None,
     sort: str = "title",
     order: str = "desc",
     page: int = 1,
 ):
     """Page principale de la bibliotheque avec filtres et pagination."""
+    viewer = get_current_viewer(request)
     # Convertir year en int (le formulaire envoie "" quand vide)
     year_int: int | None = None
     if year:
@@ -216,6 +220,12 @@ async def library_index(
 
         # Recherche par titre alternatif (akas IMDb) si la table est présente
         akas_available = bool(q) and _akas_table_exists(session)
+
+        # États personnels du spectateur actif (Vu & liste « À voir »)
+        watched_movie_ids = viewer_state.get_watched_ids(session, viewer, "movie")
+        watched_series_ids = viewer_state.get_watched_ids(session, viewer, "series")
+        watchlist_movie_ids = viewer_state.get_watchlist_ids(session, viewer, "movie")
+        watchlist_series_ids = viewer_state.get_watchlist_ids(session, viewer, "series")
 
         # --- Films ---
         # « Séries incomplètes » est un filtre propre aux séries : quand il est
@@ -274,10 +284,13 @@ async def library_index(
                 movie_stmt = movie_stmt.where(MovieModel.file_path.is_(None))
             if no_poster == "1":
                 movie_stmt = movie_stmt.where(MovieModel.poster_path.is_(None))
-            if unwatched == "1":
-                movie_stmt = movie_stmt.where(MovieModel.watched == False)  # noqa: E712
 
             movies = session.exec(movie_stmt).all()
+
+            if unwatched == "1":
+                movies = [m for m in movies if m.id not in watched_movie_ids]
+            if watchlist == "1":
+                movies = [m for m in movies if m.id in watchlist_movie_ids]
 
             # Filtre resolution cote Python (label converti)
             if resolution:
@@ -317,7 +330,8 @@ async def library_index(
                         "codec_video": m.codec_video,
                         "codec_audio": m.codec_audio,
                         "language_label": lang_label,
-                        "watched": m.watched,
+                        "watched": m.id in watched_movie_ids,
+                        "in_watchlist": m.id in watchlist_movie_ids,
                         "created_at": m.created_at,
                         "collection_name": m.collection_name,
                         "collection_id": m.collection_id,
@@ -379,8 +393,6 @@ async def library_index(
 
             if no_poster == "1":
                 series_stmt = series_stmt.where(SeriesModel.poster_path.is_(None))
-            if unwatched == "1":
-                series_stmt = series_stmt.where(SeriesModel.watched == False)  # noqa: E712
             if incomplete_series == "1":
                 series_stmt = series_stmt.where(
                     SeriesModel.completeness_status == "incomplete"
@@ -400,6 +412,11 @@ async def library_index(
                 series_stmt = series_stmt.where(sa_or(*granular_conditions))
 
             all_series = session.exec(series_stmt).all()
+            if unwatched == "1":
+                all_series = [s for s in all_series if s.id not in watched_series_ids]
+            if watchlist == "1":
+                all_series = [s for s in all_series if s.id in watchlist_series_ids]
+
             for s in all_series:
                 rating = _best_rating(s.vote_average, s.imdb_rating)
                 items.append(
@@ -422,7 +439,8 @@ async def library_index(
                         "resolution_label": "",
                         "codec_video": None,
                         "codec_audio": None,
-                        "watched": s.watched,
+                        "watched": s.id in watched_series_ids,
+                        "in_watchlist": s.id in watchlist_series_ids,
                         "created_at": s.created_at,
                         "completeness_status": s.completeness_status,
                     }
@@ -534,6 +552,7 @@ async def library_index(
         "current_missing_seasons": missing_seasons == "1",
         "current_search_mode": search_mode,
         "current_unwatched": unwatched == "1",
+        "current_watchlist": watchlist == "1",
         "current_sort": sort,
         "current_order": order,
     }

@@ -17,6 +17,7 @@ from ....infrastructure.persistence.models import (
     SeriesModel,
     VideoFileModel,
 )
+from ....services import viewer_state
 from ....services.completeness.missing_export import (
     build_missing_entries,
     format_entries,
@@ -27,6 +28,7 @@ from ....services.completeness.quality_profile import (
 )
 from ....services.completeness.recompute import recompute_completeness_for_series
 from ...deps import templates
+from ...viewer import get_current_viewer
 from .helpers import (
     _find_movie_file,
     _format_duration,
@@ -42,6 +44,7 @@ router = APIRouter()
 @router.get("/movies/{movie_id}")
 async def movie_detail(request: Request, movie_id: int):
     """Page de detail d'un film."""
+    viewer = get_current_viewer(request)
     with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
@@ -55,6 +58,9 @@ async def movie_detail(request: Request, movie_id: int):
         genres = _parse_genres(movie.genres_json)
         poster_url = _poster_url(movie.poster_path)
         duration = _format_duration(movie.duration_seconds)
+
+        # État personnel du spectateur actif (Vu, note, À voir, reprise)
+        vstate = viewer_state.get_state(session, viewer, "movie", movie_id)
 
         # Chercher le VideoFile associe pour les infos symlink/technique
         video_file = None
@@ -118,8 +124,11 @@ async def movie_detail(request: Request, movie_id: int):
             "movie_id": movie.id,
             "parts": parts,
             "versions": _build_versions(movie, extra_versions),
-            "watched": movie.watched,
-            "personal_rating": movie.personal_rating,
+            "watched": vstate.watched,
+            "personal_rating": vstate.personal_rating,
+            "in_watchlist": vstate.in_watchlist,
+            "resume_seconds": vstate.position_seconds,
+            "resume_duration": vstate.duration_seconds or movie.duration_seconds,
             "genres": genres,
             "poster_url": poster_url,
             "duration": duration,
@@ -172,16 +181,14 @@ def _build_versions(movie, extra_versions) -> list[dict]:
 
 @router.post("/movies/{movie_id}/toggle-watched")
 async def toggle_watched(request: Request, movie_id: int):
-    """Toggle l'etat watched d'un film et retourne le fragment HTML mis a jour."""
+    """Toggle l'etat watched d'un film pour le spectateur actif."""
+    viewer = get_current_viewer(request)
     with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return HTMLResponse("Film non trouvé", status_code=404)
-        movie.watched = not movie.watched
-        session.add(movie)
-        session.commit()
-        session.refresh(movie)
-        watched = movie.watched
+        state = viewer_state.toggle_watched(session, viewer, "movie", movie_id)
+        watched = state.watched
     return templates.TemplateResponse(
         request,
         "library/_watched_btn.html",
@@ -189,22 +196,34 @@ async def toggle_watched(request: Request, movie_id: int):
     )
 
 
-@router.post("/movies/{movie_id}/rate")
-async def rate_movie(request: Request, movie_id: int, rating: int = Form(...)):
-    """Met a jour la note personnelle d'un film (toggle off si meme note)."""
+@router.post("/movies/{movie_id}/toggle-watchlist")
+async def toggle_movie_watchlist(request: Request, movie_id: int):
+    """Ajoute ou retire un film de la liste « À voir » du spectateur actif."""
+    viewer = get_current_viewer(request)
     with session_scope(get_session) as session:
         movie = session.get(MovieModel, movie_id)
         if not movie:
             return HTMLResponse("Film non trouvé", status_code=404)
-        # Toggle off si meme note
-        if movie.personal_rating == rating:
-            movie.personal_rating = None
-        else:
-            movie.personal_rating = max(1, min(5, rating))
-        session.add(movie)
-        session.commit()
-        session.refresh(movie)
-        current_rating = movie.personal_rating
+        state = viewer_state.toggle_watchlist(session, viewer, "movie", movie_id)
+        in_watchlist = state.in_watchlist
+    return templates.TemplateResponse(
+        request,
+        "library/_watchlist_btn.html",
+        {"entity_path": "movies", "entity_id": movie_id, "in_watchlist": in_watchlist},
+    )
+
+
+@router.post("/movies/{movie_id}/rate")
+async def rate_movie(request: Request, movie_id: int, rating: int = Form(...)):
+    """Met a jour la note personnelle d'un film pour le spectateur actif."""
+    viewer = get_current_viewer(request)
+    clamped = max(1, min(5, rating))
+    with session_scope(get_session) as session:
+        movie = session.get(MovieModel, movie_id)
+        if not movie:
+            return HTMLResponse("Film non trouvé", status_code=404)
+        state = viewer_state.set_rating(session, viewer, "movie", movie_id, clamped)
+        current_rating = state.personal_rating
     return templates.TemplateResponse(
         request,
         "library/_star_rating.html",
@@ -245,6 +264,7 @@ def _parse_completeness_detail(series: SeriesModel) -> dict | None:
 @router.get("/series/{series_id}")
 async def series_detail(request: Request, series_id: int):
     """Page de detail d'une serie avec episodes groupes par saison."""
+    viewer = get_current_viewer(request)
     with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
@@ -258,12 +278,22 @@ async def series_detail(request: Request, series_id: int):
         genres = _parse_genres(series.genres_json)
         poster_url = _poster_url(series.poster_path)
 
+        # État personnel du spectateur actif sur la série
+        vstate = viewer_state.get_state(session, viewer, "series", series_id)
+
         # Charger les episodes groupes par saison
-        episodes = session.exec(
-            select(EpisodeModel)
-            .where(EpisodeModel.series_id == series_id)
-            .order_by(EpisodeModel.season_number, EpisodeModel.episode_number)
-        ).all()
+        episodes = list(
+            session.exec(
+                select(EpisodeModel)
+                .where(EpisodeModel.series_id == series_id)
+                .order_by(EpisodeModel.season_number, EpisodeModel.episode_number)
+            ).all()
+        )
+
+        # Progression par épisode pour le spectateur actif
+        series_progress = viewer_state.get_series_progress(
+            session, viewer, series_id, episodes
+        )
 
         # Grouper par saison
         seasons: dict[int, list] = {}
@@ -271,6 +301,14 @@ async def series_detail(request: Request, series_id: int):
             if ep.season_number not in seasons:
                 seasons[ep.season_number] = []
             seasons[ep.season_number].append(ep)
+
+        season_all_watched: dict[int, bool] = {}
+        for s_num, s_eps in seasons.items():
+            season_all_watched[s_num] = bool(s_eps) and all(
+                ep.id in series_progress.episode_states
+                and series_progress.episode_states[ep.id].watched
+                for ep in s_eps
+            )
 
         total_episodes = len(episodes)
 
@@ -324,8 +362,11 @@ async def series_detail(request: Request, series_id: int):
             "completeness_detail": completeness_detail,
             "quality_targets": quality_targets,
             "missing_export_text": missing_export_text,
-            "watched": series.watched,
-            "personal_rating": series.personal_rating,
+            "watched": vstate.watched,
+            "personal_rating": vstate.personal_rating,
+            "in_watchlist": vstate.in_watchlist,
+            "series_progress": series_progress,
+            "season_all_watched": season_all_watched,
             "genres": genres,
             "poster_url": poster_url,
             "seasons": dict(sorted(seasons.items())),
@@ -343,21 +384,70 @@ async def series_detail(request: Request, series_id: int):
 
 @router.post("/series/{series_id}/toggle-watched")
 async def toggle_series_watched(request: Request, series_id: int):
-    """Toggle l'etat watched d'une serie et retourne le fragment HTML mis a jour."""
+    """Toggle l'etat watched d'une serie pour le spectateur actif."""
+    viewer = get_current_viewer(request)
     with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return HTMLResponse("Série non trouvée", status_code=404)
-        series.watched = not series.watched
-        session.add(series)
-        session.commit()
-        session.refresh(series)
-        watched = series.watched
+        state = viewer_state.toggle_watched(session, viewer, "series", series_id)
+        watched = state.watched
     return templates.TemplateResponse(
         request,
         "library/_watched_btn_series.html",
         {"series_id": series_id, "watched": watched},
     )
+
+
+@router.post("/series/{series_id}/toggle-watchlist")
+async def toggle_series_watchlist(request: Request, series_id: int):
+    """Ajoute ou retire une série de la liste « À voir » du spectateur actif."""
+    viewer = get_current_viewer(request)
+    with session_scope(get_session) as session:
+        series = session.get(SeriesModel, series_id)
+        if not series:
+            return HTMLResponse("Série non trouvée", status_code=404)
+        state = viewer_state.toggle_watchlist(session, viewer, "series", series_id)
+        in_watchlist = state.in_watchlist
+    return templates.TemplateResponse(
+        request,
+        "library/_watchlist_btn.html",
+        {"entity_path": "series", "entity_id": series_id, "in_watchlist": in_watchlist},
+    )
+
+
+@router.post("/episodes/{episode_id}/toggle-watched")
+async def toggle_episode_watched(request: Request, episode_id: int):
+    """Bascule le statut Vu d'un épisode individuel pour le spectateur actif."""
+    viewer = get_current_viewer(request)
+    with session_scope(get_session) as session:
+        episode = session.get(EpisodeModel, episode_id)
+        if not episode:
+            return HTMLResponse("Épisode non trouvé", status_code=404)
+        state = viewer_state.toggle_watched(session, viewer, "episode", episode_id)
+        ep_watched = state.watched
+    return templates.TemplateResponse(
+        request,
+        "library/_episode_watched_btn.html",
+        {"episode_id": episode_id, "ep_watched": ep_watched},
+    )
+
+
+@router.post("/series/{series_id}/seasons/{season_number}/toggle-watched")
+async def toggle_season_watched_route(
+    request: Request, series_id: int, season_number: int
+):
+    """Bascule tous les épisodes d'une saison en Vu / Non-vu pour le spectateur actif."""
+    viewer = get_current_viewer(request)
+    with session_scope(get_session) as session:
+        series = session.get(SeriesModel, series_id)
+        if not series:
+            return HTMLResponse("Série non trouvée", status_code=404)
+        all_watched = viewer_state.toggle_season_watched(
+            session, viewer, series_id, season_number
+        )
+    label = "Saison vue" if all_watched else "Tout marquer vu"
+    return HTMLResponse(label, headers={"HX-Refresh": "true"})
 
 
 @router.post("/series/{series_id}/completeness/recheck")
@@ -403,19 +493,15 @@ async def recheck_series_completeness(request: Request, series_id: int):
 
 @router.post("/series/{series_id}/rate")
 async def rate_series(request: Request, series_id: int, rating: int = Form(...)):
-    """Met a jour la note personnelle d'une serie (toggle off si meme note)."""
+    """Met a jour la note personnelle d'une serie pour le spectateur actif."""
+    viewer = get_current_viewer(request)
+    clamped = max(1, min(5, rating))
     with session_scope(get_session) as session:
         series = session.get(SeriesModel, series_id)
         if not series:
             return HTMLResponse("Série non trouvée", status_code=404)
-        if series.personal_rating == rating:
-            series.personal_rating = None
-        else:
-            series.personal_rating = max(1, min(5, rating))
-        session.add(series)
-        session.commit()
-        session.refresh(series)
-        current_rating = series.personal_rating
+        state = viewer_state.set_rating(session, viewer, "series", series_id, clamped)
+        current_rating = state.personal_rating
     return templates.TemplateResponse(
         request,
         "library/_star_rating_series.html",

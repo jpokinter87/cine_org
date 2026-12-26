@@ -79,10 +79,44 @@
                 <div id="watched-zone">
                     {% include "library/_watched_btn.html" with context %}
                 </div>
+                <div id="watchlist-zone">
+                    {% with entity_path="movies", entity_id=movie.id, in_watchlist=in_watchlist %}
+                    {% include "library/_watchlist_btn.html" %}
+                    {% endwith %}
+                </div>
                 <div id="rating-zone">
                     {% include "library/_star_rating.html" with context %}
                 </div>
             </div>
+
+            {% if resume_seconds and resume_seconds >= 30 and (movie.file_path or video_file or file_info) %}
+            <div id="resume-banner" class="resume-banner">
+                <div class="resume-banner-info">
+                    <span class="resume-banner-label">En cours de lecture</span>
+                    <strong class="resume-banner-time">{{ format_timestamp(resume_seconds) }}{% if resume_duration %} / {{ format_timestamp(resume_duration) }}{% endif %}</strong>
+                </div>
+                <div class="resume-banner-actions">
+                    <button type="button" class="resume-btn resume-btn-primary"
+                            hx-post="/library/movies/{{ movie.id }}/play?resume=1"
+                            hx-swap="outerHTML">
+                        Reprendre à {{ format_timestamp(resume_seconds) }}
+                    </button>
+                    <button type="button" class="resume-btn"
+                            hx-post="/library/movies/{{ movie.id }}/play?resume=0"
+                            hx-swap="outerHTML">
+                        Depuis le début
+                    </button>
+                    <button type="button" class="resume-btn resume-btn-ghost"
+                            hx-post="/library/playback/clear"
+                            hx-vals='{"entity_type": "movie", "entity_id": {{ movie.id }}}'
+                            hx-target="#resume-banner"
+                            hx-swap="outerHTML"
+                            title="Effacer la position sauvegardée">
+                        Effacer
+                    </button>
+                </div>
+            </div>
+            {% endif %}
 
             <h1 class="lib-detail-title">{{ movie.title }}</h1>
             {% if movie.original_title and movie.original_title != movie.title %}
