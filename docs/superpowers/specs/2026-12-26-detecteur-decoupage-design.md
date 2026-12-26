@@ -1,6 +1,6 @@
 # Détecteur de découpage de saison — spec
 
-Date : 2026-12-26 · Branche `feat/detecteur-decoupage` · État : **à valider par l'utilisateur**
+Date : 2026-12-26 · Branche `feat/detecteur-decoupage` · État : validée par l'utilisateur le 2026-12-26, livrée sur la branche, critères 1 à 8 vérifiés
 
 ## Problème
 Certaines releases coupent un épisode en deux (pilote ou final double). La saison compte alors
@@ -97,3 +97,12 @@ entre ces fichiers 1080p et les 720p existants.
 1. Durées TVDB et recherche de solution. 2. Table et numéro d'épisode centralisé.
 3. Détection au scan (web et `process`). 4. Fusion et contrôles. 5. Écran. 6. Purge.
 7. Essai sur copie, README, PR.
+
+## Résultat de l'essai sur copie (2026-12-26)
+Application réelle, base neuve, réponses TVDB réelles rejouées hors ligne. E01 et E02 entiers,
+E03–E13 réduits à leurs 130 premiers Mo. 12 épisodes rangés avec les bons numéros et titres,
+90 min 5 s pour le pilote, son continu à la jointure, parties suivies dans `hardlinks`, rien de
+reproposé au scan suivant. Fusion et contrôle : environ 40 s.
+
+Écart avec la spec : la progression est une barre animée sans pourcentage. Lire la taille du
+fichier en cours d'écriture sur le NAS bloquait l'interface jusqu'à 16 s.

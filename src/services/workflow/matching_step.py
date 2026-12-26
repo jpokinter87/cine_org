@@ -140,7 +140,10 @@ class MatchingStepMixin:
         season_remaps = await self._validation_service.collect_season_remap_ids(
             pending_list
         )
-        manual_only = ambiguous_ids | set(season_remaps)
+        # Saisons avec plus de fichiers que TVDB n'a d'épisodes : fusion des
+        # parties proposée depuis l'écran Import, jamais appliquée seule.
+        excess = await self._validation_service.collect_excess_seasons(pending_list)
+        manual_only = ambiguous_ids | set(season_remaps) | excess.pending_ids
 
         with Progress(
             SpinnerColumn(),
@@ -175,6 +178,11 @@ class MatchingStepMixin:
             )
             for remap in season_remaps.values():
                 self._console.print(f"  [cyan]↻[/cyan] {remap.label}")
+
+        for label in excess.labels:
+            self._console.print(
+                f"[yellow]Découpage différent de TVDB[/yellow] : {label}"
+            )
 
         self._console.print(
             f"[bold]{state.auto_validated_count}[/bold] fichier(s) auto-validé(s)"

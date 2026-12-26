@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Optional
 from loguru import logger
 from rich.console import Console
 
+from src.services.episode_remap import find_remap, resolve_series_info
 from src.services.season_remap import detect_season_remap
 from src.adapters.cli.helpers import (
     _extract_language_from_filename,
@@ -631,21 +632,30 @@ async def build_transfers_batch(
 
         if is_series:
             # === TRAITEMENT DES SERIES ===
-            season_num, episode_num = _extract_series_info(original_filename)
-            episode_end = _extract_episode_end(original_filename)
+            # Saison redécoupée : le numéro enregistré prime sur le nom de fichier
+            session = getattr(series_repo, "_session", None)
+            remapped = find_remap(session, source_path) is not None
+            season_num, episode_num = resolve_series_info(session, pending.video_file)
+            episode_end = (
+                None if remapped else _extract_episode_end(original_filename)
+            )
 
             # Arc livre en cours separes (S01/S02/S03) alors que le fournisseur
             # le range dans une saison a numerotation continue : realigner avant
             # de nommer, sinon l'episode herite des titres d'une autre saison.
             # La detection n'a pu passer l'auto-validation qu'apres arbitrage
             # manuel (voir ValidationService.collect_season_remap_ids).
-            season_remap = await detect_season_remap(
-                tvdb_client,
-                series_id=str(candidate_id),
-                series_title=candidate_title,
-                filename=original_filename,
-                season=season_num,
-                episode=episode_num,
+            season_remap = (
+                None
+                if remapped
+                else await detect_season_remap(
+                    tvdb_client,
+                    series_id=str(candidate_id),
+                    series_title=candidate_title,
+                    filename=original_filename,
+                    season=season_num,
+                    episode=episode_num,
+                )
             )
             if season_remap is not None:
                 season_num = season_remap.target_season

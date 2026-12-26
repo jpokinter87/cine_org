@@ -226,3 +226,43 @@ def test_force_all_removes_active_torrents(engine, dirs, settings):
     assert client.removed == ["t1"]
     assert result.removed_torrents == ["Film.mkv"]
     assert _remaining(engine) == 0
+
+
+@pytest.mark.parametrize("merged_exists", [True, False])
+def test_merged_part_is_purged_only_if_merged_file_exists(
+    engine, dirs, settings, merged_exists
+):
+    """Partie d'épisode réunie : retirable si, et seulement si, la fusion est rangée."""
+    from src.infrastructure.persistence.models import EpisodeRemapModel
+
+    downloads, storage = dirs
+    part = downloads / "X.S01E02.mkv"
+    part.write_bytes(b"video")
+    merged = storage / "X - S01E01.mkv"
+    if merged_exists:
+        merged.write_bytes(b"fusion")
+    _entry(engine, part, merged, expired=True)
+    with Session(engine) as session:
+        session.add(
+            EpisodeRemapModel(
+                source_path=str(part),
+                tvdb_id=9,
+                source_season=1,
+                source_episode=2,
+                target_season=1,
+                target_episode=1,
+                merged_path=str(downloads / "X.S01E01.FUSION.mkv"),
+                storage_path=str(merged),
+            )
+        )
+        session.commit()
+
+    client = FakeTorrentClient([TorrentInfo(id="t", name="X", files=(part,))])
+    result = HardlinkService(settings, client).purge_expired()
+    assert client.removed == (["t"] if merged_exists else [])
+    assert bool(result.blocked) is not merged_exists
+
+    # Sans client BitTorrent : même règle pour la suppression du fichier
+    if not merged_exists:
+        HardlinkService(settings).purge_expired()
+        assert part.exists()

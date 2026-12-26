@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.services.anomaly_detector import ExcessSeasons
 from src.core.entities.video import PendingValidation, ValidationStatus, VideoFile
 from src.core.ports.api_clients import MediaDetails, SearchResult
 from src.core.value_objects.parsed_info import MediaType, ParsedFilename
@@ -587,6 +588,9 @@ class TestAutoValidateSkipsAmbiguous:
         service._validation_service.process_auto_validation = AsyncMock(
             return_value=MagicMock(auto_validated=True)
         )
+        service._validation_service.collect_excess_seasons = AsyncMock(
+            return_value=ExcessSeasons()
+        )
         service._validation_service.collect_season_remap_ids = AsyncMock(
             return_value={}
         )
@@ -639,6 +643,9 @@ class TestAutoValidateSkipsAmbiguous:
         ]
         workflow._validation_service.list_pending.return_value = pendings
         workflow._validation_service.collect_ambiguous_ids.return_value = set()
+        workflow._validation_service.collect_excess_seasons = AsyncMock(
+            return_value=ExcessSeasons()
+        )
         workflow._validation_service.collect_season_remap_ids = AsyncMock(
             return_value={
                 "1": SeasonRemap(

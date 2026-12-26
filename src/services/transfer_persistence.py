@@ -30,6 +30,7 @@ from src.infrastructure.persistence.repositories.movie_repository import (
 from src.infrastructure.persistence.repositories.series_repository import (
     SQLModelSeriesRepository,
 )
+from src.services.episode_remap import settle_merged_file
 from src.services.movie_versions import FileTech, attach_version, ensure_best_primary
 
 
@@ -61,6 +62,8 @@ def persist_transferred(
     try:
         if transfer.get("is_series"):
             series_id = _persist_episode(session, transfer, storage_str, symlink_str)
+            if transfer.get("source"):
+                settle_merged_file(session, transfer["source"], destination)
             return PersistOutcome(series_id=series_id)
         _persist_movie(session, transfer, storage_str, symlink_str)
         return PersistOutcome()

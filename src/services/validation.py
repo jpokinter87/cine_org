@@ -13,6 +13,8 @@ Responsabilites:
 
 from typing import TYPE_CHECKING, Optional
 
+from loguru import logger
+
 from src.core.entities.video import PendingValidation, ValidationStatus
 from src.core.ports.api_clients import MediaDetails, SearchResult
 from src.infrastructure.persistence.repositories.pending_validation_repository import (
@@ -22,6 +24,7 @@ from src.services.matcher import MatcherService
 from src.utils.helpers import parse_candidates
 
 if TYPE_CHECKING:
+    from src.services.anomaly_detector import ExcessSeasons
     from src.services.season_remap import SeasonRemap
 
 
@@ -400,6 +403,7 @@ class ValidationService:
         # transfert (cf. anomaly_detector), et evite un cycle services <-> services.
         from src.adapters.cli.helpers import _extract_series_info
         from src.services import season_remap as season_remap_module
+        from src.services.episode_remap import find_remap
         from src.services.season_remap import SeasonRemap
 
         if self._tvdb_client is None:
@@ -415,6 +419,11 @@ class ValidationService:
             filename = pending.video_file.filename if pending.video_file else ""
             if not filename:
                 continue
+            # Saison redécoupée : le numéro a déjà été confirmé
+            if find_remap(
+                getattr(self._pending_repo, "_session", None), pending.video_file.path
+            ):
+                continue
 
             season, episode = _extract_series_info(filename)
             remap = await season_remap_module.detect_season_remap(
@@ -429,6 +438,40 @@ class ValidationService:
                 detected[pending.id] = remap
 
         return detected
+
+    async def collect_excess_seasons(
+        self, pendings: list[PendingValidation]
+    ) -> "ExcessSeasons":
+        """
+        Repere les saisons ayant plus de fichiers que TVDB n'a d'episodes.
+
+        Tous leurs fichiers partent en validation manuelle : si un episode est
+        livre en deux parties, tous les numeros suivants sont decales.
+
+        Args:
+            pendings: Validations en attente du lot courant
+
+        Returns:
+            Les ids a exclure de la validation automatique et les libelles.
+        """
+        from src.services.anomaly_detector import AnomalyDetector, ExcessSeasons
+
+        found = ExcessSeasons()
+        if self._tvdb_client is None:
+            return found
+        try:
+            groups = await AnomalyDetector(
+                session=getattr(self._pending_repo, "_session", None),
+                tvdb_client=self._tvdb_client,
+                pending_repo=self._pending_repo,
+            ).find_excess_episode_groups(pendings=pendings)
+        except Exception as exc:
+            logger.warning("Détection des saisons en excédent échouée : {}", exc)
+            return found
+        for group in groups:
+            found.pending_ids |= group.season_pending_ids
+            found.labels.append(group.summary)
+        return found
 
     async def search_by_external_id(
         self, id_type: str, id_value: str

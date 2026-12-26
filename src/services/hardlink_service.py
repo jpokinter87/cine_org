@@ -24,6 +24,7 @@ from src.core.ports.torrent_client import (
 )
 from src.infrastructure.persistence.database import get_engine
 from src.infrastructure.persistence.models import HardlinkModel
+from src.services.episode_remap import purgeable_part_paths
 
 # Extensions autorisées lors du nettoyage automatique des résidus non-vidéo
 # (évite d'effacer des téléchargements en cours .part/.!qB ou des archives)
@@ -104,6 +105,7 @@ class HardlinkService:
     ):
         self._settings = settings
         self._torrent_client = torrent_client
+        self._merged_parts: set[str] = set()
 
     def purge_expired(
         self, force_all: bool = False, dry_run: bool = False
@@ -122,6 +124,8 @@ class HardlinkService:
         now = datetime.utcnow()
 
         with Session(get_engine()) as session:
+            # Parties d'épisode réunies : leur contenu vit dans le fichier fusionné
+            self._merged_parts = {_norm(p) for p in purgeable_part_paths(session)}
             all_hardlinks = list(session.exec(select(HardlinkModel)).all())
             expired = [h for h in all_hardlinks if force_all or h.expires_at < now]
             if not expired:
@@ -231,19 +235,21 @@ class HardlinkService:
                 result.freed_paths.extend(h.download_path for h in new_entries)
                 result.purged += len(new_entries)
 
-    @staticmethod
-    def _single_copies(torrent: TorrentInfo) -> list[str]:
+    def _single_copies(self, torrent: TorrentInfo) -> list[str]:
         """
         Vidéos du torrent présentes sur disque sans aucun autre lien (nlink < 2).
 
         Le nombre de liens fait foi plutôt que `storage_path` : une
         ré-association renomme le fichier storage sans mettre l'entrée à jour.
+        Exception : une partie dont le fichier fusionné est rangé.
         """
         from src.utils.constants import VIDEO_EXTENSIONS
 
         blockers: list[str] = []
         for path in torrent.files:
             if path.suffix.lower() not in VIDEO_EXTENSIONS:
+                continue
+            if _norm(path) in self._merged_parts:
                 continue
             try:
                 if path.exists() and path.stat().st_nlink < 2:
@@ -270,7 +276,7 @@ class HardlinkService:
             except OSError as e:
                 result.errors.append(f"{download_path.name}: {e}")
                 return
-            if nlink < 2:
+            if nlink < 2 and _norm(download_path) not in self._merged_parts:
                 reason = f"copie unique (st_nlink={nlink})"
                 result.blocked.append((download_path.name, reason))
                 logger.warning("Hardlink non purgé {} ({})", download_path.name, reason)

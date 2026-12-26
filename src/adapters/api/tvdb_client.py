@@ -418,7 +418,8 @@ class TVDBClient(IMediaAPIClient):
         Returns:
             Liste d'EpisodeDetails, specials (saison 0) compris
         """
-        cache_key = f"tvdb4:episodes:{series_id}"
+        # v2 : les entrées antérieures n'ont pas la durée (runtime)
+        cache_key = f"tvdb4:episodes:v2:{series_id}"
         cached = await self._cache.get(cache_key)
         if cached is not None:
             return cached
@@ -449,6 +450,7 @@ class TVDBClient(IMediaAPIClient):
                     episode_number=number,
                     overview=ep.get("overview") or en_ep.get("overview"),
                     air_date=ep.get("aired"),
+                    runtime=ep.get("runtime") or en_ep.get("runtime"),
                 )
             )
 

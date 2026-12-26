@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from src.services.anomaly_detector import ExcessSeasons
 from src.adapters.cli.auto_validator import _filter_by_episode_count_compatibility
 from src.core.entities.video import PendingValidation, ValidationStatus, VideoFile
 
@@ -197,6 +198,7 @@ class TestAutoValidateFilesSkipsRemappedArcs:
         arc.id = "arc"
 
         service = MagicMock()
+        service.collect_excess_seasons = AsyncMock(return_value=ExcessSeasons())
         service.collect_season_remap_ids = AsyncMock(
             return_value={
                 "arc": SeasonRemap(
@@ -228,6 +230,7 @@ class TestAutoValidateFilesSkipsRemappedArcs:
         pending.id = "fargo"
 
         service = MagicMock()
+        service.collect_excess_seasons = AsyncMock(return_value=ExcessSeasons())
         service.collect_season_remap_ids = AsyncMock(return_value={})
         service.validate_candidate = AsyncMock(return_value=MagicMock(title="Fargo"))
 

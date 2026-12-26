@@ -66,6 +66,28 @@ async def test_get_all_episodes_aggregates_seasons(mock_cache) -> None:
 
 @pytest.mark.asyncio
 @respx.mock
+async def test_get_all_episodes_expose_la_duree_officielle(mock_cache) -> None:
+    """Durée de l'entrée française, repli sur l'anglaise."""
+    respx.post(f"{BASE}/login").mock(
+        return_value=httpx.Response(200, json=TVDB_LOGIN_RESPONSE)
+    )
+    for lang, runtimes in (("fra", (85, None)), ("eng", (85, 45))):
+        episodes = [
+            {"id": n, "seasonNumber": 1, "number": n, "name": "x", "runtime": r}
+            for n, r in enumerate(runtimes, 1)
+        ]
+        respx.get(f"{BASE}/series/1/episodes/default/{lang}").mock(
+            return_value=httpx.Response(200, json={"data": {"episodes": episodes}})
+        )
+    client = TVDBClient(api_key="x", cache=mock_cache)
+    try:
+        assert [e.runtime for e in await client.get_all_episodes("1")] == [85, 45]
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+@respx.mock
 async def test_get_all_episodes_excludes_specials(mock_cache) -> None:
     """La saison 0 (specials) est exclue, comme le faisait la v3."""
     _mock_series()
