@@ -56,3 +56,16 @@ def test_acteur_accentue_retrouve(app, role):
     html = client.get("/library/", params=params).text
     assert "Fiche MovieModel" in html
     assert "Fiche SeriesModel" in html
+
+
+def test_doublons_sans_boutons_reserves_d_un_autre_poste(app):
+    with Session(database._engine) as session:
+        for name in ("a", "b"):
+            session.add(MovieModel(title="Dune", tmdb_id=7, file_path=f"/s/{name}.mkv"))
+        session.commit()
+    pages = [
+        TestClient(app, client=(host, 41806)).get("/duplicates/").text
+        for host in ("127.0.0.1", "192.168.1.42")
+    ]
+    assert ["whitelist-add" in page for page in pages] == [True, False]
+    assert ["movies/2/reassociate" in page for page in pages] == [True, False]

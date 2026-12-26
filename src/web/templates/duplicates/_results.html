@@ -61,6 +61,7 @@
             </span>
         </div>
         <div class="dup-group-actions">
+            {% if is_master_request(request) %}
             <button class="dup-btn-ignore"
                     hx-post="/duplicates/whitelist-add"
                     hx-vals='{"tmdb_id": {{ group.tmdb_id }}}'
@@ -72,6 +73,7 @@
                 </svg>
                 Ignorer
             </button>
+            {% endif %}
         </div>
     </div>
     <div class="dup-copies">
@@ -103,6 +105,7 @@
                             {% with play_entity_type="movies", play_entity_id=movie.id, play_btn_class="dup-btn-play", play_show_label=false %}
                                 {% include "library/_play_btn.html" %}
                             {% endwith %}
+                            {% if is_master_request(request) %}
                             <button class="dup-btn-reassoc"
                                     hx-get="/library/movies/{{ movie.id }}/reassociate"
                                     hx-target="body"
@@ -115,6 +118,7 @@
                                     <path d="M21.5 12.5a10 10 0 0 1-18.4 4.5"/>
                                 </svg>
                             </button>
+                            {% endif %}
                             <button class="dup-btn-trash"
                                     data-movie-id="{{ movie.id }}"
                                     data-filename="{{ movie.file_name }}"
@@ -207,6 +211,7 @@ document.addEventListener('keydown', function(e) {
                 </span>
                 {% if group.note %}<span class="dup-accepted-note">{{ group.note }}</span>{% endif %}
             </div>
+            {% if is_master_request(request) %}
             <button class="dup-btn-remove"
                     hx-post="/duplicates/whitelist-remove"
                     hx-vals='{"tmdb_id": {{ group.tmdb_id }}}'
@@ -218,6 +223,7 @@ document.addEventListener('keydown', function(e) {
                     <line x1="6" y1="6" x2="18" y2="18"/>
                 </svg>
             </button>
+            {% endif %}
         </div>
         {% endfor %}
     </div>
