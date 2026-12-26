@@ -1,3 +1,9 @@
+## v2.36.6 (2026-12-26)
+
+### Fix
+
+- **series**: regrouper une série coupée entre dossier sans année et avec année
+
 ## v2.36.5 (2026-12-26)
 
 ### Fix

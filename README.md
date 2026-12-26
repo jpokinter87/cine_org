@@ -261,6 +261,15 @@ video/Séries/
         └── Naruto (2002)/
 ```
 
+#### Ancien dossier sans année
+
+Les nouveaux épisodes sont toujours rangés dans `Titre (Année)`. Si une série déjà présente
+a encore des liens dans un ancien dossier `Titre`, ils sont reversés dans `Titre (Année)`
+juste après le transfert (écran Import et commande `process`), et l'ancien dossier est retiré
+s'il est vide. Seuls les liens de `video/` bougent, jamais les fichiers de `storage/`.
+Seuls les épisodes de la même fiche sont déplacés : deux séries homonymes ne sont pas
+mélangées, et un lien déjà présent n'est jamais écrasé.
+
 #### Classification par type
 
 La classification se base sur les genres retournés par l'API TVDB :
