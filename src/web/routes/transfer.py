@@ -550,6 +550,30 @@ def duplicate_info_for(t: dict, group_stats: dict[str, dict]) -> Optional[dict]:
 # ═══════════════════════════════════════
 
 
+CONFLICT_TIMEOUT = 1800.0  # secondes laissées à l'utilisateur pour trancher
+
+
+async def _wait_for_choice(progress: TransferProgress, name: str) -> Optional[str]:
+    """
+    Attend le choix de l'utilisateur sur le conflit affiché.
+
+    Sans réponse à temps, le fichier est passé. Dans tous les cas l'événement
+    finit posé : le flux SSE qui l'attend aussi repart.
+    """
+    try:
+        await asyncio.wait_for(progress.conflict_event.wait(), timeout=CONFLICT_TIMEOUT)
+        choice = progress.conflict_choice
+    except asyncio.TimeoutError:
+        logger.warning("Conflit sans réponse pour {} — passé", name)
+        choice = "skip"
+    finally:
+        progress.conflict_pending = False
+        progress.conflict_data = None
+        progress.conflict_choice = None
+        progress.conflict_event.set()
+    return choice
+
+
 async def _run_web_transfer(
     container,
     transfers: list[dict],
@@ -787,6 +811,7 @@ async def _run_web_transfer(
             elif transfer.get("has_duplicate") and duplicate_match:
                 quality = duplicate_match.quality
 
+                progress.conflict_event.clear()
                 progress.conflict_pending = True
                 progress.conflict_data = {
                     "type": "similar_content",
@@ -868,23 +893,10 @@ async def _run_web_transfer(
                     except Exception:
                         pass
 
-                progress.conflict_event.clear()
                 progress.message = (
                     f"Doublon détecté : {display_name} — en attente de résolution"
                 )
-                try:
-                    await asyncio.wait_for(progress.conflict_event.wait(), timeout=1800)
-                except asyncio.TimeoutError:
-                    logger.warning(
-                        "Timeout attente résolution conflit doublon pour {} — passé",
-                        display_name,
-                    )
-                    progress.conflict_choice = "skip"
-
-                choice = progress.conflict_choice
-                progress.conflict_pending = False
-                progress.conflict_data = None
-                progress.conflict_choice = None
+                choice = await _wait_for_choice(progress, display_name)
 
                 if choice in ("keep_old", "keep_old_trash"):
                     progress.conflicts_resolved += 1
@@ -1034,6 +1046,7 @@ async def _run_web_transfer(
                     )
                     new_size = source.stat().st_size if source.exists() else 0
 
+                    progress.conflict_event.clear()
                     progress.conflict_pending = True
                     progress.conflict_data = {
                         "type": conflict.conflict_type.value,
@@ -1073,25 +1086,10 @@ async def _run_web_transfer(
                             }
                         )
 
-                    progress.conflict_event.clear()
                     progress.message = (
                         f"Conflit : {display_name} — en attente de résolution"
                     )
-                    try:
-                        await asyncio.wait_for(
-                            progress.conflict_event.wait(), timeout=1800
-                        )
-                    except asyncio.TimeoutError:
-                        logger.warning(
-                            "Timeout attente résolution conflit pour {} — passé",
-                            display_name,
-                        )
-                        progress.conflict_choice = "skip"
-
-                    choice = progress.conflict_choice
-                    progress.conflict_pending = False
-                    progress.conflict_data = None
-                    progress.conflict_choice = None
+                    choice = await _wait_for_choice(progress, display_name)
 
                     if choice in ("keep_old", "keep_old_trash"):
                         progress.conflicts_resolved += 1
@@ -1413,12 +1411,20 @@ async def transfer_progress_sse(request: Request):
 
         last_sent = ""
         while not progress.complete:
+            if await request.is_disconnected():
+                return
             # Conflit en attente ?
             if progress.conflict_pending and progress.conflict_data:
                 conflict_json = json.dumps(progress.conflict_data, ensure_ascii=False)
                 yield f"event: conflict\ndata: {conflict_json}\n\n"
                 # Attendre que le conflit soit résolu avant de continuer
-                await progress.conflict_event.wait()
+                while not progress.conflict_event.is_set():
+                    if await request.is_disconnected():
+                        return
+                    try:
+                        await asyncio.wait_for(progress.conflict_event.wait(), 2)
+                    except asyncio.TimeoutError:
+                        yield ": attente\n\n"
                 # Petit délai pour laisser le temps au front de se mettre à jour
                 await asyncio.sleep(0.3)
                 continue

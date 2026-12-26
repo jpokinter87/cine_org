@@ -403,6 +403,8 @@ async def workflow_progress_sse(request: Request):
 
         last_sent = ""
         while not progress.complete:
+            if await request.is_disconnected():
+                return
             # Construire les données de progression via json.dumps (échappe \r, \t, contrôles)
             data = json.dumps(
                 {

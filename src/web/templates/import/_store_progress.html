@@ -171,6 +171,14 @@
         conflictZone.style.display = 'block';
     });
 
+    // Zone de droite remplacée (autre fichier ouvert) : couper le flux, sinon sa
+    // fin écraserait ce que l'utilisateur est en train de regarder
+    document.body.addEventListener('htmx:beforeCleanupElement', function onCleanup(e) {
+        if (e.target !== progressEl) return;
+        document.body.removeEventListener('htmx:beforeCleanupElement', onCleanup);
+        es.close();
+    });
+
     es.addEventListener('complete', function(e) {
         es.close();
         // Fin du rangement : compte rendu dans la zone de droite de l'écran Import
