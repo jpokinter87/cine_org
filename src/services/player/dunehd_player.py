@@ -1,26 +1,26 @@
 """
-Backend lecteur DuneHD : envoie un ordre de lecture HTTP à un media player
-Dune HD via son API `/cgi-bin/do?cmd=start_file_playback`.
+Backend lecteur DuneHD : pilotage complet d'un media player Dune HD via son
+API HTTP `/cgi-bin/do` (lecture avec position de départ, état en temps réel,
+pause/reprise, avance/retour, changement de pistes audio/sous-titres, volume, stop).
 
 Le fichier local (dans storage/Films/... ou storage/Séries/...) est traduit en
 URL SMB pointant vers le partage exporté par le serveur de fichiers. Le Dune
 lit ensuite directement l'URL SMB sur le réseau local.
-
-Limitations connues de l'API Dune :
-- pas de reprise de lecture (le Dune n'enregistre pas la position via cet endpoint)
-- pas d'intégration dans l'historique "en cours" du Dune
-- télécommande Dune fonctionnelle (pause/stop/skip)
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 from xml.etree import ElementTree as ET
 
 import httpx
 from loguru import logger
+
+_AUDIO_TRACK_RE = re.compile(r"^audio_track\.(\d+)\.(\w+)$")
+_SUB_TRACK_RE = re.compile(r"^subtitles_track\.(\d+)\.(\w+)$")
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,60 @@ class DuneHDResult:
     ok: bool
     player_state: Optional[str]
     error: Optional[str]
+
+
+@dataclass(frozen=True)
+class DuneHDTrack:
+    """Piste audio ou sous-titres exposée par `cmd=status`."""
+
+    index: int
+    lang: str
+    codec: Optional[str] = None
+
+    @property
+    def label(self) -> str:
+        lang = (self.lang or f"Piste {self.index}").upper()
+        if self.codec:
+            return f"{lang} ({self.codec})"
+        return lang
+
+
+@dataclass
+class DuneHDStatus:
+    """État détaillé de lecture renvoyé par `cmd=status`."""
+
+    ok: bool
+    player_state: Optional[str] = None
+    playback_state: Optional[str] = None
+    playback_speed: int = 0
+    position_seconds: int = 0
+    duration_seconds: int = 0
+    volume: Optional[int] = None
+    audio_tracks: list[DuneHDTrack] = field(default_factory=list)
+    current_audio_track: Optional[int] = None
+    subtitle_tracks: list[DuneHDTrack] = field(default_factory=list)
+    current_subtitle_track: Optional[int] = None
+    error: Optional[str] = None
+
+    @property
+    def is_playing(self) -> bool:
+        return self.ok and self.player_state == "file_playback"
+
+    @property
+    def is_paused(self) -> bool:
+        if not self.is_playing:
+            return False
+        if self.playback_state == "paused":
+            return True
+        return self.playback_speed == 0 and self.playback_state != "playing"
+
+    @property
+    def progress_percent(self) -> int:
+        if self.duration_seconds <= 0:
+            return 0
+        return min(
+            100, max(0, int(round(100 * self.position_seconds / self.duration_seconds)))
+        )
 
 
 class DuneHDMappingError(ValueError):
@@ -63,7 +117,7 @@ def map_to_smb(local_path: Path, profile: dict) -> str:
                 raise DuneHDMappingError(
                     f"Préfixe SMB manquant pour le type détecté via {marker.strip('/')}"
                 )
-            suffix = path_str[idx + len(marker):]
+            suffix = path_str[idx + len(marker) :]
             return f"{prefix.rstrip('/')}/{suffix}"
 
     raise DuneHDMappingError(
@@ -71,17 +125,26 @@ def map_to_smb(local_path: Path, profile: dict) -> str:
     )
 
 
-def _parse_dune_xml(xml_text: str) -> DuneHDResult:
-    """Parse la réponse XML du Dune et extrait les champs clés."""
+def _parse_xml_params(xml_text: str) -> tuple[dict[str, str], Optional[str]]:
+    """Parse les balises `<param name="..." value="..."/>` d'une réponse Dune."""
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError as exc:
-        return DuneHDResult(ok=False, player_state=None, error=f"XML invalide : {exc}")
-
+        return {}, f"XML invalide : {exc}"
     params = {
-        p.get("name"): p.get("value")
+        p.get("name", ""): p.get("value", "")
         for p in root.findall("param")
+        if p.get("name")
     }
+    return params, None
+
+
+def _parse_dune_xml(xml_text: str) -> DuneHDResult:
+    """Parse la réponse XML du Dune et extrait les champs clés."""
+    params, err = _parse_xml_params(xml_text)
+    if err:
+        return DuneHDResult(ok=False, player_state=None, error=err)
+
     status = params.get("command_status")
     if status == "ok":
         return DuneHDResult(
@@ -96,8 +159,68 @@ def _parse_dune_xml(xml_text: str) -> DuneHDResult:
     )
 
 
+def _safe_int(raw: Optional[str], default: Optional[int] = None) -> Optional[int]:
+    if raw is None or raw == "":
+        return default
+    try:
+        return int(float(raw))
+    except ValueError:
+        return default
+
+
+def _parse_tracks(
+    params: dict[str, str], pattern: re.Pattern[str]
+) -> list[DuneHDTrack]:
+    by_idx: dict[int, dict[str, str]] = {}
+    for key, val in params.items():
+        match = pattern.match(key)
+        if match:
+            idx = int(match.group(1))
+            attr = match.group(2)
+            by_idx.setdefault(idx, {})[attr] = val
+    tracks: list[DuneHDTrack] = []
+    for idx in sorted(by_idx):
+        info = by_idx[idx]
+        tracks.append(
+            DuneHDTrack(
+                index=idx,
+                lang=info.get("lang") or info.get("name") or f"Piste {idx}",
+                codec=info.get("codec"),
+            )
+        )
+    return tracks
+
+
+def _parse_dune_status(xml_text: str) -> DuneHDStatus:
+    """Parse la réponse XML de `cmd=status` en DuneHDStatus structuré."""
+    params, err = _parse_xml_params(xml_text)
+    if err:
+        return DuneHDStatus(ok=False, error=err)
+    if params.get("command_status") != "ok":
+        return DuneHDStatus(
+            ok=False,
+            player_state=params.get("player_state"),
+            error=params.get("error_description")
+            or f"command_status={params.get('command_status')}",
+        )
+
+    return DuneHDStatus(
+        ok=True,
+        player_state=params.get("player_state"),
+        playback_state=params.get("playback_state"),
+        playback_speed=_safe_int(params.get("playback_speed"), 0) or 0,
+        position_seconds=_safe_int(params.get("playback_position"), 0) or 0,
+        duration_seconds=_safe_int(params.get("playback_duration"), 0) or 0,
+        volume=_safe_int(params.get("playback_volume")),
+        audio_tracks=_parse_tracks(params, _AUDIO_TRACK_RE),
+        current_audio_track=_safe_int(params.get("audio_track")),
+        subtitle_tracks=_parse_tracks(params, _SUB_TRACK_RE),
+        current_subtitle_track=_safe_int(params.get("subtitles_track")),
+    )
+
+
 class DuneHDPlayer:
-    """Client HTTP léger pour piloter un Dune HD via start_file_playback."""
+    """Client HTTP léger pour piloter un Dune HD via `/cgi-bin/do`."""
 
     def __init__(self, profile: dict, timeout: float = 5.0) -> None:
         if profile.get("type") != "dunehd":
@@ -109,44 +232,115 @@ class DuneHDPlayer:
         self.profile = profile
         self.timeout = timeout
 
-    def play(self, file_path: Path) -> DuneHDResult:
-        """Envoie au Dune l'ordre de lire le fichier donné.
+    @property
+    def _base_url(self) -> str:
+        return f"http://{self.profile['ip']}/cgi-bin/do"
 
-        Retourne un DuneHDResult (ok=True si le Dune a accepté la commande).
-        Log loguru : info au lancement, warning si l'API répond en erreur,
-        error si le réseau échoue (timeout, DNS, refus).
-        """
+    def _call_raw(self, params: dict[str, str]) -> tuple[Optional[str], Optional[str]]:
+        try:
+            response = httpx.get(self._base_url, params=params, timeout=self.timeout)
+        except httpx.TimeoutException:
+            msg = f"Timeout (>{self.timeout}s) lors de l'appel au Dune {self.profile['ip']}"
+            logger.error(msg)
+            return None, msg
+        except httpx.HTTPError as exc:
+            msg = f"Erreur réseau Dune {self.profile['ip']} : {exc}"
+            logger.error(msg)
+            return None, msg
+
+        if response.status_code != 200:
+            msg = f"Dune HTTP {response.status_code}"
+            logger.warning(msg)
+            return None, msg
+
+        return response.text, None
+
+    def _command(self, params: dict[str, str]) -> DuneHDResult:
+        text_body, err = self._call_raw(params)
+        if err is not None or text_body is None:
+            return DuneHDResult(ok=False, player_state=None, error=err)
+        result = _parse_dune_xml(text_body)
+        if not result.ok:
+            logger.warning(
+                f"DuneHD a refusé la commande : {result.error} (state={result.player_state})"
+            )
+        return result
+
+    def play(self, file_path: Path, start_seconds: int = 0) -> DuneHDResult:
+        """Envoie au Dune l'ordre de lire le fichier donné (optionnellement à une position)."""
         try:
             smb_url = map_to_smb(file_path, self.profile)
         except DuneHDMappingError as exc:
             logger.warning(f"Mapping SMB impossible pour {file_path} : {exc}")
             return DuneHDResult(ok=False, player_state=None, error=str(exc))
 
-        url = f"http://{self.profile['ip']}/cgi-bin/do"
-        params = {"cmd": "start_file_playback", "media_url": smb_url}
+        params: dict[str, str] = {"cmd": "start_file_playback", "media_url": smb_url}
+        if start_seconds and start_seconds > 0:
+            params["position"] = str(int(start_seconds))
+
         logger.info(
             f"DuneHD play → {self.profile.get('name', '?')} ({self.profile['ip']}) : {smb_url}"
         )
+        return self._command(params)
 
-        try:
-            response = httpx.get(url, params=params, timeout=self.timeout)
-        except httpx.TimeoutException:
-            msg = f"Timeout (>{self.timeout}s) lors de l'appel au Dune {self.profile['ip']}"
-            logger.error(msg)
-            return DuneHDResult(ok=False, player_state=None, error=msg)
-        except httpx.HTTPError as exc:
-            msg = f"Erreur réseau Dune {self.profile['ip']} : {exc}"
-            logger.error(msg)
-            return DuneHDResult(ok=False, player_state=None, error=msg)
+    def get_status(self) -> DuneHDStatus:
+        """Interroge `cmd=status` pour récupérer l'état courant, la position et les pistes."""
+        text_body, err = self._call_raw({"cmd": "status"})
+        if err is not None or text_body is None:
+            return DuneHDStatus(ok=False, error=err)
+        return _parse_dune_status(text_body)
 
-        if response.status_code != 200:
-            msg = f"Dune HTTP {response.status_code}"
-            logger.warning(msg)
-            return DuneHDResult(ok=False, player_state=None, error=msg)
+    def pause(self) -> DuneHDResult:
+        """Met la lecture en pause (`speed=0`)."""
+        return self._command({"cmd": "set_playback_state", "speed": "0"})
 
-        result = _parse_dune_xml(response.text)
-        if not result.ok:
-            logger.warning(
-                f"DuneHD a refusé la commande : {result.error} (state={result.player_state})"
+    def resume(self) -> DuneHDResult:
+        """Reprend la lecture normale (`speed=256`)."""
+        return self._command({"cmd": "set_playback_state", "speed": "256"})
+
+    def toggle_play_pause(self) -> DuneHDResult:
+        """Bascule pause/reprise selon l'état courant du DuneHD."""
+        status = self.get_status()
+        if not status.ok:
+            return DuneHDResult(
+                ok=False, player_state=status.player_state, error=status.error
             )
-        return result
+        return self.resume() if status.is_paused else self.pause()
+
+    def stop(self) -> DuneHDResult:
+        """Arrête la lecture et ramène le DuneHD sur l'écran principal."""
+        return self._command({"cmd": "main_screen"})
+
+    def seek(self, position_seconds: int) -> DuneHDResult:
+        """Positionne la lecture à un instant précis (en secondes)."""
+        pos = max(0, int(position_seconds))
+        return self._command({"cmd": "set_playback_position", "position": str(pos)})
+
+    def seek_relative(self, delta_seconds: int) -> DuneHDResult:
+        """Avance ou recule de `delta_seconds` à partir de la position courante."""
+        status = self.get_status()
+        if not status.ok:
+            return DuneHDResult(
+                ok=False, player_state=status.player_state, error=status.error
+            )
+        target = max(0, status.position_seconds + int(delta_seconds))
+        if status.duration_seconds > 0:
+            target = min(status.duration_seconds, target)
+        return self.seek(target)
+
+    def set_audio_track(self, track_index: int) -> DuneHDResult:
+        """Sélectionne la piste audio par son index DuneHD."""
+        return self._command(
+            {"cmd": "set_playback_state", "audio_track": str(int(track_index))}
+        )
+
+    def set_subtitle_track(self, track_index: int) -> DuneHDResult:
+        """Sélectionne la piste de sous-titres (`-1` pour désactiver si supporté)."""
+        return self._command(
+            {"cmd": "set_playback_state", "subtitles_track": str(int(track_index))}
+        )
+
+    def set_volume(self, volume: int) -> DuneHDResult:
+        """Règle le volume du DuneHD (0-100)."""
+        level = min(100, max(0, int(volume)))
+        return self._command({"cmd": "set_playback_state", "volume": str(level)})

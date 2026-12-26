@@ -20,6 +20,7 @@ from .routes.home import router as home_router
 from .routes.import_ import router as import_router
 from .routes.maintenance import router as maintenance_router
 from .routes.library import router as library_router
+from .routes.library.player import stop_playback_monitors
 from .routes.duplicates import router as duplicates_router
 from .routes.quality import router as quality_router
 from .routes.share import router as share_router
@@ -54,6 +55,7 @@ async def lifespan(app: FastAPI):
             pass
         # Avant les clients et la base : plus aucune tâche ne doit s'en servir.
         await stop_transfer(app.state)
+        await stop_playback_monitors()
         await _cancel_background_tasks(app.state)
         # Ferme proprement les clients HTTP externes et le cache disque (best-effort au shutdown).
         for client_attr in ("jellyfin_client", "tmdb_client", "tvdb_client"):
