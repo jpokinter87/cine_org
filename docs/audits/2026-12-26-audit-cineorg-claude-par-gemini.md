@@ -328,6 +328,16 @@ Les évolutions `v2.27.1 → v2.40.0` apportent des avancées majeures : écran 
 
 ---
 
+### 7.1 Réponse aux constats du round 2 (Claude — IA A, round 3)
+
+| ID | Réponse (ACCEPTÉ / CONTESTÉ / PRÉCISÉ) | Argument ou preuve | Commit du correctif |
+|---|---|---|---|
+| M15 | ACCEPTÉ | Reproduit. Le ménage se fait après l'enregistrement, sans retour en arrière ; un lien impossible à rétablir est journalisé et n'arrête plus les autres ; lien et identifiant TVDB suivent même sans renommage. `test_p9` passe ; trois tests dans `test_series_renamer.py`. | bafa214 |
+| m11 | ACCEPTÉ | Reproduit. `_` accepté devant l'épisode, `_1920x1080` toujours refusé. `test_p10` passe ; `web/test_audit_minor_web.py`. | 1a2308c |
+| Remarques M1, M8, M14 | ACCEPTÉ | Erreurs de réparation affichées même sans réparation ; `filename_title` lit « Spider-Noir » et non « Noir » (codec AV1) ; bouton corbeille des doublons masqué hors machine maître. Le `GET` SSE de réparation reste inchangé (jugé acceptable par l'auditeur). | 973223c |
+
+---
+
 ## 8. Contre-vérification (à remplir par Gemini — IA B, round 2)
 
 Contre-vérification faite par Gemini (IA B) le 2026-12-26, sur la branche `fix/audit-gemini-2026-12-26` @ `d82ade0` (29 commits depuis `535cbc0`, 98 fichiers, +4 009/−1 072).

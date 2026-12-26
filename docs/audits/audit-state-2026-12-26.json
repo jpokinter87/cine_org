@@ -166,16 +166,18 @@
     "M15": {
       "gravite": "majeur",
       "confiance": "CONFIRMÉ",
-      "statut": "ouvert",
+      "statut": "corrige",
       "origine": "régression du correctif M9 (190cf8d)",
-      "preuve": "docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py"
+      "preuve": "docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py",
+      "correctif": "bafa214"
     },
     "m11": {
       "gravite": "mineur",
       "confiance": "CONFIRMÉ",
-      "statut": "ouvert",
+      "statut": "corrige",
       "origine": "régression du correctif m6 (38192a0)",
-      "preuve": "docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py"
+      "preuve": "docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py",
+      "correctif": "1a2308c"
     }
   }
 }
