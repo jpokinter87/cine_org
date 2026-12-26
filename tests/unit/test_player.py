@@ -156,9 +156,11 @@ class TestLaunchPlayer:
         args = mock_popen.call_args[0][0]
         assert args[0] == "scp"
         assert "Willow@192.168.1.27:C:/Apps/mpv_queue.txt" in args
-        # Vérifie que le fichier temporaire contient le chemin mappé
-        tmp = Path("/tmp/mpv_queue.txt")
+        # Le fichier envoyé (nom unique, juste avant la destination) contient
+        # le chemin mappé
+        tmp = Path(args[-2])
         content = tmp.read_text(encoding="utf-8")
+        tmp.unlink()
         assert "\\\\192.168.1.33\\nas64\\Films\\Alien (1979)\\Alien.mkv" == content
 
     @patch("src.web.routes.library.player.get_active_profile")
