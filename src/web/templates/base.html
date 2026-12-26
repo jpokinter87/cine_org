@@ -108,6 +108,7 @@
         <div id="share-banner" hx-get="/share/status" hx-trigger="load" hx-swap="outerHTML"></div>
         {% block content %}{% endblock %}
     </main>
+    <div id="dunehd-remote-bar" hx-get="/remote/dunehd/bar" hx-trigger="load, dunehdStarted from:body" hx-swap="innerHTML"></div>
     <footer class="main-footer">
         <span class="footer-text">{{ app_version }}</span>
     </footer>

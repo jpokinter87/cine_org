@@ -1,0 +1,90 @@
+<div class="dunehd-remote-bar"
+     hx-get="/remote/dunehd/bar"
+     hx-trigger="every 5s"
+     hx-target="#dunehd-remote-bar"
+     hx-swap="innerHTML">
+    <div class="dunehd-remote-top">
+        <div class="dunehd-remote-info">
+            <span class="dunehd-remote-dot" aria-hidden="true"></span>
+            <span class="dunehd-remote-title">{{ session.title }}</span>
+            <span class="dunehd-remote-meta">{{ session.profile.get('name', 'DuneHD') }} · {{ session.viewer_name }}</span>
+        </div>
+        <div class="dunehd-remote-time">
+            <span>{{ pos_label }}</span>
+            {% if status.duration_seconds > 0 %}
+            <span class="dunehd-remote-sep">/</span>
+            <span>{{ dur_label }}</span>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if status.duration_seconds > 0 %}
+    <div class="dunehd-remote-progress-track" aria-label="Avancement {{ status.progress_percent }}%">
+        <div class="dunehd-remote-progress-fill" style="width: {{ status.progress_percent }}%"></div>
+    </div>
+    {% endif %}
+
+    <div class="dunehd-remote-controls">
+        <div class="dunehd-remote-transport">
+            <button type="button" class="dunehd-btn"
+                    hx-post="/remote/dunehd/seek"
+                    hx-vals='{"delta": -30}'
+                    hx-target="#dunehd-remote-bar"
+                    hx-swap="innerHTML"
+                    title="Reculer de 30 secondes">-30s</button>
+            <button type="button" class="dunehd-btn dunehd-btn-primary"
+                    hx-post="/remote/dunehd/play-pause"
+                    hx-target="#dunehd-remote-bar"
+                    hx-swap="innerHTML"
+                    title="{{ 'Reprendre' if status.is_paused else 'Pause' }}">
+                {% if status.is_paused %}Reprendre{% else %}Pause{% endif %}
+            </button>
+            <button type="button" class="dunehd-btn"
+                    hx-post="/remote/dunehd/seek"
+                    hx-vals='{"delta": 30}'
+                    hx-target="#dunehd-remote-bar"
+                    hx-swap="innerHTML"
+                    title="Avancer de 30 secondes">+30s</button>
+            <button type="button" class="dunehd-btn dunehd-btn-stop"
+                    hx-post="/remote/dunehd/stop"
+                    hx-target="#dunehd-remote-bar"
+                    hx-swap="innerHTML"
+                    title="Arrêter et mémoriser la position">Stop</button>
+        </div>
+
+        <div class="dunehd-remote-tracks">
+            {% if status.audio_tracks %}
+            <label class="dunehd-track-label">
+                <span>Audio</span>
+                <select name="track" class="dunehd-track-select"
+                        hx-post="/remote/dunehd/audio"
+                        hx-target="#dunehd-remote-bar"
+                        hx-swap="innerHTML">
+                    {% for t in status.audio_tracks %}
+                    <option value="{{ t.index }}" {% if status.current_audio_track == t.index %}selected{% endif %}>
+                        {{ t.label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% endif %}
+
+            {% if status.subtitle_tracks %}
+            <label class="dunehd-track-label">
+                <span>Sous-titres</span>
+                <select name="track" class="dunehd-track-select"
+                        hx-post="/remote/dunehd/subtitles"
+                        hx-target="#dunehd-remote-bar"
+                        hx-swap="innerHTML">
+                    <option value="-1" {% if status.current_subtitle_track is none or status.current_subtitle_track < 0 %}selected{% endif %}>Aucun</option>
+                    {% for t in status.subtitle_tracks %}
+                    <option value="{{ t.index }}" {% if status.current_subtitle_track == t.index %}selected{% endif %}>
+                        {{ t.label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% endif %}
+        </div>
+    </div>
+</div>

@@ -23,6 +23,7 @@ from .routes.library import router as library_router
 from .routes.library.player import stop_playback_monitors
 from .routes.duplicates import router as duplicates_router
 from .routes.quality import router as quality_router
+from .routes.remote import router as remote_router
 from .routes.share import router as share_router
 from .routes.transfer import router as transfer_router
 from .routes.transfer import stop_transfer
@@ -105,3 +106,4 @@ app.include_router(duplicates_router)
 app.include_router(config_router)
 app.include_router(maintenance_router)
 app.include_router(share_router)
+app.include_router(remote_router)
