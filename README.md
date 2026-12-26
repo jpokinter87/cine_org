@@ -1629,11 +1629,12 @@ Les actions sensibles (suppression de fiches, corbeille, sandbox, fusion…) et 
 
 > ![Tableau de bord](docs/screenshots/dashboard.png)
 
-La page d'accueil (`/`) affiche un tableau de bord avec les statistiques de la vidéothèque :
+La page d'accueil (`/`) est pensée comme un écran **« Salon »** personnalisé selon le profil spectateur actif :
 
-- Nombre de **films** en base
-- Nombre de **séries** et d'**épisodes**
-- Nombre de fichiers **en attente de validation**
+- **Reprendre la lecture** : films et épisodes en cours avec position sauvegardée, barre de progression et bouton direct *Reprendre*
+- **Ma liste À voir** : raccourci vers les titres mis de côté par le spectateur actif
+- **Ajouts récents** : les 12 derniers films et séries ajoutés à la vidéothèque
+- **Bandeau d'administration discret** (machine maître uniquement) : compteurs globaux et accès rapide à l'importation des fichiers en attente
 
 ### Bibliothèque
 
@@ -1660,11 +1661,17 @@ La barre de filtres en haut de la bibliothèque permet de combiner librement plu
 | **Type** | Tous, Films, Séries |
 | **Genre** | Filtrer par genre (Action, Drame, Science-Fiction…) |
 | **Année** | Filtrer par année de sortie |
+| **Décennie** | Années 2020, 2010, 2000, 1990, 1980 ou Classiques (< 1980) |
+| **Note min.** | Filtrer sur la meilleure note IMDb/TMDB (≥ 6, ≥ 7, ≥ 8) |
+| **Durée max.** | Films ≤ 1h30, ≤ 2h00 ou ≤ 2h30 |
+| **État** | À voir (par spectateur), Non-vus (par spectateur), Sans fichier, Sans poster, Manques séries |
 | **Résolution** | 4K, 1080p, 720p, SD |
 | **Codec vidéo** | x264, x265, XviD… |
 | **Codec audio** | AAC, AC3, DTS, DTS-HD… |
 | **Tri** | Par titre, année, note, résolution, codec vidéo ou audio |
 | **Ordre** | Croissant ou décroissant |
+
+**Recherche rapide globale (`/` ou `Ctrl+K`)** — Accessible depuis n'importe quelle page (bouton loupe dans la barre de navigation ou raccourci clavier `/` / `Ctrl+K`), ouvre un overlay instantané affichant films, séries et réalisateurs/acteurs correspondants, navigable au clavier (`↑`/`↓`/`Entrée`/`Échap`).
 
 **Cartouches déselectionnables** — Chaque filtre actif s'affiche sous forme de cartouche avec un bouton × pour le retirer. Cela permet de visualiser et gérer facilement les critères en cours.
 
@@ -1691,6 +1698,8 @@ Chaque film dispose d'une fiche complète affichant :
 - **Badges techniques** — résolution (bleu), codec vidéo et audio (violet), langues (vert). Chaque badge est cliquable pour filtrer toute la bibliothèque sur ce critère
 - **Crédits** — réalisateur et acteurs sous forme de liens. Un clic affiche tous les films de cette personne dans la bibliothèque
 - **Synopsis** complet
+- **Bande-annonce** — bouton à la demande récupérant la bande-annonce YouTube officielle (FR prioritaire, repli EN, mise en cache) via TMDB
+- **Dans votre vidéothèque** — suggestions croisées calculées 100 % localement (même saga, réalisateur/créateur, casting ou genres en commun)
 - **Bouton Visionner** — placé sous la jaquette, mis en valeur en vert ; lance la lecture via mpv (ou le profil de lecteur choisi)
 - **Menu « Modifier la fiche »** — sous la jaquette, un menu déroulant discret regroupe les actions rares **Corriger** (ré-association TMDB, voir section dédiée) et **Éditer** (affiche, synopsis, casting). Masquées par défaut, elles ne peuvent être déclenchées par erreur. Pour les fiches fantômes (sans fichier), ce menu propose aussi **Supprimer la fiche**.
 - **Informations fichier** — panneau dépliable avec chemin storage, chemin symlink, codec, résolution, taille du fichier et IDs externes (TMDB, IMDb)

@@ -1,0 +1,49 @@
+{% if q and q|length >= 2 %}
+    {% if movies or series or people %}
+        {% if movies %}
+        <div class="qs-group">
+            <div class="qs-group-label">Films</div>
+            {% for m in movies %}
+            <a href="{{ m.href }}" class="qs-item" data-qs-item>
+                <span class="qs-item-title">{{ m.title }}</span>
+                <span class="qs-item-meta">{% if m.year %}{{ m.year }}{% endif %}{% if m.rating %} · ★ {{ '%.1f'|format(m.rating) }}{% endif %}</span>
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if series %}
+        <div class="qs-group">
+            <div class="qs-group-label">Séries</div>
+            {% for s in series %}
+            <a href="{{ s.href }}" class="qs-item" data-qs-item>
+                <span class="qs-item-title">{{ s.title }}</span>
+                <span class="qs-item-meta">{% if s.year %}{{ s.year }}{% endif %}{% if s.rating %} · ★ {{ '%.1f'|format(s.rating) }}{% endif %}</span>
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if people %}
+        <div class="qs-group">
+            <div class="qs-group-label">Personnes</div>
+            {% for p in people %}
+            <a href="/library/?person={{ p.name | urlencode }}" class="qs-item" data-qs-item>
+                <span class="qs-item-title">{{ p.name }}</span>
+                <span class="qs-item-meta">{{ p.role }}</span>
+            </a>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="qs-footer">
+            <a href="/library/?q={{ q | urlencode }}" class="qs-all-link" data-qs-item>
+                Voir tous les résultats pour « {{ q }} » →
+            </a>
+        </div>
+    {% else %}
+        <div class="qs-empty">Aucun résultat pour « {{ q }} ».</div>
+    {% endif %}
+{% else %}
+    <div class="qs-hint">Tapez au moins 2 caractères pour rechercher un film, une série ou une personne…</div>
+{% endif %}
