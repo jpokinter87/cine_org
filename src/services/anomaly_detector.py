@@ -359,7 +359,10 @@ def _belongs_to(pending: PendingValidation, tvdb_id: int, title_lower: str) -> b
     Faux si l'utilisateur a rattaché ce fichier à une autre série que celle
     contrôlée : son choix prime sur la lecture du nom de fichier.
     """
-    if pending.validation_status != ValidationStatus.VALIDATED:
+    if (
+        pending.validation_status != ValidationStatus.VALIDATED
+        or not pending.selected_candidate_id
+    ):
         return True
     selected = next(
         (
