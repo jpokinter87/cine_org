@@ -32,6 +32,7 @@ from src.infrastructure.persistence.repositories.series_repository import (
 )
 from src.services.episode_remap import settle_merged_file
 from src.services.movie_versions import FileTech, attach_version, ensure_best_primary
+from src.services.series_year_folder import regroup_yearless_links
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,9 @@ def persist_transfers(
 ) -> tuple[set[int], list[tuple[str, str]]]:
     """Enregistre les fiches d'un lot de transferts réussis.
 
+    Les séries touchées encore coupées entre un dossier sans année et un dossier
+    avec année sont ensuite regroupées.
+
     Retourne les ids des séries enregistrées (recalcul de complétude) et
     la liste ``(nom de fichier, erreur)`` des fiches non créées.
     """
@@ -187,4 +191,6 @@ def persist_transfers(
             failures.append((str(transfer.get("new_filename", "")), outcome.error))
         elif outcome.series_id is not None:
             series_ids.add(outcome.series_id)
+    for series_id in series_ids:
+        regroup_yearless_links(session, series_id)
     return series_ids, failures
