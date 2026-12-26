@@ -273,6 +273,35 @@ def _busy_message(state) -> str:
     return ""
 
 
+def _unchecked_seasons_message(state, transfers: list[dict]) -> str:
+    """
+    Message si des épisodes prêts risquent un numéro décalé, sinon chaîne vide.
+
+    Le découpage des saisons est vérifié par le scan et gardé en mémoire : il
+    est perdu au redémarrage du service.
+    """
+    episode_ids = {t["pending"].id for t in transfers if t.get("is_series")}
+    if not episode_ids:
+        return ""
+    scan = getattr(state, "workflow_progress", None)
+    if scan is None or scan.error:
+        return (
+            "Erreur : aucun scan réussi depuis le démarrage du service. Clique sur "
+            "« Rescanner » pour vérifier la numérotation des épisodes avant de ranger."
+        )
+    seasons = [
+        f"{g.series_title} saison {g.season_number}"
+        for g in scan.anomaly_groups
+        if g.season_pending_ids & episode_ids
+    ]
+    if seasons:
+        return (
+            f"Erreur : {', '.join(seasons)} a plus de fichiers que d'épisodes. "
+            "Traite d'abord les « Cas particuliers »."
+        )
+    return ""
+
+
 async def _store_then_refresh(state, container, transfers, progress) -> None:
     """Range les prêts, puis marque le lot périmé pour ce qui reste."""
     try:
@@ -295,6 +324,9 @@ async def import_store(request: Request):
     view, _ = _current_view(request)
     if not view.ready_transfers:
         return _render_overview(request, "Aucun fichier prêt à ranger.")
+    unchecked = _unchecked_seasons_message(state, view.ready_transfers)
+    if unchecked:
+        return _render_overview(request, unchecked)
 
     progress = TransferProgress()
     state.transfer_progress = progress
