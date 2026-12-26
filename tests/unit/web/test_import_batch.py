@@ -34,7 +34,12 @@ def fake_builder(monkeypatch):
     gate.set()
 
     async def _build(
-        validated_list, container, storage_dir, video_dir, on_progress=None
+        validated_list,
+        container,
+        storage_dir,
+        video_dir,
+        on_progress=None,
+        skipped=None,
     ):
         calls.append([p.id for p in validated_list])
         await gate.wait()
@@ -114,7 +119,12 @@ async def test_echec_de_preparation_n_est_pas_relance_en_boucle(monkeypatch):
     calls = []
 
     async def _boom(
-        validated_list, container, storage_dir, video_dir, on_progress=None
+        validated_list,
+        container,
+        storage_dir,
+        video_dir,
+        on_progress=None,
+        skipped=None,
     ):
         calls.append(1)
         raise RuntimeError("API injoignable")

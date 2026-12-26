@@ -13,6 +13,7 @@ Responsabilites:
 import asyncio
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -520,6 +521,7 @@ async def build_transfers_batch(
     storage_dir: Path,
     video_dir: Path,
     on_progress: "Callable[[int, int, str], None] | None" = None,
+    skipped: dict[str, str] | None = None,
 ) -> list[dict]:
     """
     Construit la liste des transferts pour les fichiers valides.
@@ -533,6 +535,7 @@ async def build_transfers_batch(
         container: Container d'injection de dependances
         storage_dir: Repertoire de stockage
         video_dir: Repertoire video (symlinks)
+        skipped: Rempli avec {id de validation: motif} pour les fichiers ecartes
 
     Returns:
         Liste de dicts avec les donnees de transfert
@@ -548,6 +551,7 @@ async def build_transfers_batch(
     series_repo = container.series_repository()
 
     transfers = []
+    skipped = {} if skipped is None else skipped
     total = len(validated_list)
 
     for idx, pending in enumerate(validated_list):
@@ -562,6 +566,7 @@ async def build_transfers_batch(
         if candidate is None:
             filename = pending.video_file.filename if pending.video_file else "?"
             console.print(f"[red]Erreur:[/red] Candidat non trouve pour {filename}")
+            skipped[pending.id] = "le candidat retenu est introuvable"
             continue
 
         # Extraire les infos du candidat
@@ -605,6 +610,7 @@ async def build_transfers_batch(
                 f"{candidate_id} n'a pas d'équivalent TVDB — fichier ignoré "
                 "(le ranger en film créerait une entrée erronée)."
             )
+            skipped[pending.id] = "c'est un épisode, mais sa série n'existe pas sur TVDB"
             continue
         is_series, candidate_source, candidate_id = resolved
 
@@ -622,6 +628,7 @@ async def build_transfers_batch(
         if source_path is None:
             filename = pending.video_file.filename if pending.video_file else "?"
             console.print(f"[red]Erreur:[/red] Chemin source manquant pour {filename}")
+            skipped[pending.id] = "le chemin du fichier est inconnu"
             continue
 
         extension = source_path.suffix if source_path.suffix else ".mkv"
@@ -1104,6 +1111,7 @@ def _detect_duplicates(
         if match is not None:
             # Séries : vérifier au niveau épisode, pas saison.
             # Un épisode manquant ajouté à une série existante n'est PAS un doublon.
+            ep_m = None
             if is_series:
                 new_fn = t.get("new_filename", "")
                 ep_m = re.search(r"S(\d+)E(\d+)", new_fn, re.IGNORECASE)
@@ -1173,6 +1181,10 @@ def _detect_duplicates(
                         audio_bitrate_kbps=a_bitrate,
                     )
 
+            # Copie : le résultat en cache sert à tous les épisodes de la série
+            match = replace(match)
+            if is_series and ep_m:
+                match.existing_files = detector.episode_files(match, new_ep_key)
             if new_info:
                 match.quality = detector.compare_quality(match.existing_files, new_info)
 

@@ -471,7 +471,10 @@ def _write_transfer_log(details: list[dict], storage_dir: Path) -> None:
 
 
 def new_group_stats(transfers: list[dict]) -> dict[str, dict]:
-    """Nombre et taille totale des nouveaux fichiers par groupe doublon."""
+    """
+    Par groupe doublon : nombre et taille des nouveaux fichiers, et taille de
+    chaque fichier existant concerné (les épisodes d'une série se cumulent).
+    """
     _new_group_stats: dict[str, dict] = {}  # group_key → {count, total_size}
     for t in transfers:
         if t.get("has_duplicate"):
@@ -479,9 +482,11 @@ def new_group_stats(transfers: list[dict]) -> dict[str, dict]:
             source = t.get("source")
             size = source.stat().st_size if source and source.exists() else 0
             if gk not in _new_group_stats:
-                _new_group_stats[gk] = {"count": 0, "total_size": 0}
+                _new_group_stats[gk] = {"count": 0, "total_size": 0, "existing": {}}
             _new_group_stats[gk]["count"] += 1
             _new_group_stats[gk]["total_size"] += size
+            for info in getattr(t.get("duplicate_match"), "existing_files", None) or []:
+                _new_group_stats[gk]["existing"][info.path] = info.size_bytes
 
     return _new_group_stats
 
@@ -492,12 +497,14 @@ def duplicate_info_for(t: dict, group_stats: dict[str, dict]) -> Optional[dict]:
     duplicate_info = None
     if t.get("has_duplicate") and duplicate_match:
         quality = duplicate_match.quality
-        existing_count = len(duplicate_match.existing_files)
-        existing_total = sum(f.size_bytes for f in duplicate_match.existing_files)
-        existing_avg = existing_total // existing_count if existing_count else 0
-
         gk = f"{t.get('title', '')}|{t.get('year')}"
         new_stats = group_stats.get(gk, {"count": 1, "total_size": 0})
+        existing = new_stats.get("existing") or {
+            f.path: f.size_bytes for f in duplicate_match.existing_files
+        }
+        existing_count = len(existing)
+        existing_total = sum(existing.values())
+        existing_avg = existing_total // existing_count if existing_count else 0
         new_count = new_stats["count"]
         new_avg = new_stats["total_size"] // new_count if new_count else 0
 
@@ -1349,12 +1356,14 @@ async def _prepare_batch_async(
             progress.filename = filename
             progress.message = f"Préparation : {filename}"
 
+        skipped: dict[str, str] = {}
         transfers = await build_transfers_batch(
             validated_list,
             container,
             storage_dir,
             video_dir,
             on_progress=_on_progress,
+            skipped=skipped,
         )
 
         # Reporter les doublons déjà tranchés (clé titre + année, comme
@@ -1365,6 +1374,7 @@ async def _prepare_batch_async(
 
         # Stocker les résultats
         app_state.transfer_batch = transfers
+        app_state.transfer_batch_skipped = skipped
         app_state.transfer_storage_dir = storage_dir
         app_state.transfer_video_dir = video_dir
 

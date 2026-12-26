@@ -39,7 +39,7 @@
             ("arbitrate", "arbitrate", "À arbitrer", view.to_arbitrate),
             ("duplicate", "duplicate", "Doublon", view.duplicates),
             ("ready", "ready", "Prêts", view.ready),
-            ("preparing", "all", "En préparation", view.preparing),
+            ("preparing", "all", "En préparation" if preparing or prepare_error else "Écartés", view.preparing),
         ] %}
         {% if groups and (f == "all" or f == key) %}
         <span class="import-list-heading heading-{{ status }}">{{ title }} · {{ counts[status] }}</span>

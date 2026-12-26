@@ -100,13 +100,19 @@ def _context(request: Request, active_filter: str = "all") -> dict:
         prepare_error = getattr(
             getattr(state, "batch_prepare_progress", None), "error", None
         )
+    # Absent du lot alors qu'aucune préparation n'est en cours ni attendue : le
+    # fichier a été écarté, inutile de rafraîchir en boucle.
+    is_waiting = view.counts["preparing"] > 0 and getattr(
+        state, "transfer_batch_stale", False
+    )
     return {
         "view": view,
         "dup_entries": _duplicate_entries(
             view, getattr(request.app.state, "transfer_batch", None)
         ),
         "counts": view.counts,
-        "preparing": preparing or (view.counts["preparing"] > 0 and not prepare_error),
+        "preparing": preparing or is_waiting,
+        "skip_reasons": getattr(state, "transfer_batch_skipped", None) or {},
         "prepare_error": prepare_error,
         "active_filter": active_filter if active_filter in _FILTERS else "all",
         "last_scan": progress if progress and progress.complete else None,

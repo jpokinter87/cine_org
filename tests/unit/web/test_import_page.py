@@ -123,7 +123,9 @@ def test_bouton_ranger_desactive_sans_pret():
 
 def test_lot_en_preparation_se_rafraichit():
     _, validated, _ = _scenario()
-    html = _client(validated=validated, batch=[]).get("/import/overview").text
+    client = _client(validated=validated, batch=[])
+    client.app.state.transfer_batch_stale = True  # reconstruction à venir
+    html = client.get("/import/overview").text
     assert "en préparation" in html.lower()
     assert 'hx-trigger="every 1s"' in html
 

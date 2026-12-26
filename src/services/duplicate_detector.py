@@ -466,6 +466,20 @@ class DuplicateDetector:
                     subdir, normalized_new, new_name, title, year, is_series
                 )
 
+    def episode_files(
+        self, match: DuplicateMatch, episode_key: str
+    ) -> list[ExistingFileInfo]:
+        """Fichiers du doublon portant cet épisode (« S01E03 »), débits lus.
+
+        À défaut, tous ses fichiers : la comparaison reste possible.
+        """
+        season, episode = (int(n) for n in re.findall(r"\d+", episode_key))
+        pattern = re.compile(rf"S0*{season}E0*{episode}(?!\d)", re.IGNORECASE)
+        found = [f for f in match.existing_files if pattern.search(f.path.name)]
+        return [
+            self._build_single_file_info(f.path) for f in found
+        ] or match.existing_files
+
     def _build_single_file_info(self, video_file: Path) -> ExistingFileInfo:
         """Construit ExistingFileInfo pour un fichier vidéo (film en répertoire plat)."""
         resolved = video_file.resolve() if video_file.is_symlink() else video_file
@@ -476,12 +490,16 @@ class DuplicateDetector:
         resolution, video_codec, audio_codec = _extract_metadata_from_filename(
             video_file.name
         )
+        mi = self._extract_mediainfo(resolved)
         return ExistingFileInfo(
             path=video_file,
             size_bytes=size_bytes,
-            resolution=resolution,
-            video_codec=video_codec,
-            audio_codec=audio_codec,
+            resolution=resolution or mi.resolution,
+            video_codec=video_codec or mi.video_codec,
+            audio_codec=audio_codec or mi.audio_codec,
+            duration_seconds=mi.duration,
+            video_bitrate_kbps=mi.video_bitrate_kbps,
+            audio_bitrate_kbps=mi.audio_bitrate_kbps,
         )
 
     def _is_subdivision_dir(self, directory: Path) -> bool:
