@@ -1913,7 +1913,7 @@ L'encart **En cours de téléchargement** liste les fichiers écartés par le [g
 **Zone de droite** :
 
 - **Vue d'ensemble** (par défaut) : bandeau « N fichiers attendent ton choix → Arbitrer », doublons avec le choix recommandé (★) en un clic et **Comparer…** (dialogue détaillé : scores qualité, résolution, codecs, débits), fichiers prêts avec leur dossier de destination, leur score et un bouton **Changer**, et les **cas particuliers** TVDB (épisodes au-delà du découpage officiel : accepter comme découpage alternatif, ignorer pour cette fois, corbeille).
-- **Arbitrage d'un fichier** (clic dans la colonne ou « Arbitrer ») : taille, durée, **Visionner**, **Ignorer**, cartes candidats (affiche, score, source, genres, distribution, synopsis) avec **Choisir** — raccourcis clavier `1`, `2`… —, recherche par titre ou par ID TMDB/TVDB/IMDb. Après un choix, l'écran passe au fichier suivant à arbitrer, puis revient à la vue d'ensemble.
+- **Arbitrage d'un fichier** (clic dans la colonne ou « Arbitrer ») : taille, durée, **Visionner**, **Ignorer**, cartes candidats (affiche, score, source, genres, distribution, synopsis) avec **Choisir** — raccourcis clavier `1`, `2`… —, recherche par titre ou par ID TMDB/TVDB/IMDb (pour un épisode, les ID TMDB et IMDb sont cherchés parmi les séries seulement). Après un choix, l'écran passe au fichier suivant à arbitrer, puis revient à la vue d'ensemble.
 
 **Barre du bas** : « N prêts seront rangés · X à arbitrer et Y doublons restent en attente » et le bouton **Ranger les N prêts**.
 
