@@ -1,3 +1,9 @@
+## v2.36.0 (2026-12-26)
+
+### Feat
+
+- **import**: détecter les épisodes livrés en plusieurs parties et les fusionner
+
 ## v2.35.2 (2026-12-26)
 
 ### Fix
