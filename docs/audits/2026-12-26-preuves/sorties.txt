@@ -136,3 +136,65 @@ FAILED docs/audits/2026-12-26-preuves/test_p7_credits_is_shared_and_numeric_titl
 FAILED docs/audits/2026-12-26-preuves/test_p8_split_merger_max_empty.py::test_split_merger_check_converts_single_timestamp_to_merge_error
 FAILED docs/audits/2026-12-26-preuves/test_p8_split_merger_max_empty.py::test_anomaly_detector_keeps_episode_1_named_1x01
 15 failed in 1.76s
+
+================================================================================
+# Round 2 — Contre-vérification sur d82ade0 (2026-12-26)
+# 1) Preuves Round 1 (test_p1..test_p8) :
+transferred=0 | DB resolution='3840x2160', codec='x265', size=20000000000
+.solve_split(32 fichiers, 22 épisodes) -> [] en 0.000s
+.progress.message = 'Test Show · Saison 1 : le redécoupage a échoué (erreur disque simulée). Relance un scan avant de ranger cette saison.'
+anomaly_groups restants = 1
+_unchecked_seasons_message = 'Erreur : aucun scan réussi depuis le démarrage du service ou la dernière fusion. Clique sur « Rescanner » pour vérifier la numérotation des épisodes avant de ranger.'
+.versions restaurées via /maintenance : 1
+.fichier actif encore sur disque : True
+.validation/search-id -> <div class="search-empty"><p>Aucun résultat pour TMDB ID : <strong>&lt;img src=x onerror=alert(1)&gt;</strong></p></div>
+.reassociate/search-id -> <p class="reassociate-empty">Aucun résultat pour TMDB ID : <strong>&lt;img src=x onerror=alert(1)&gt;</strong></p>
+.copyright_years('© 1978 MIMI PRODUCTIONS') -> [1978]
+.copyright_years('COPYRIGHT MVM ENTERTAINMENT 1985') -> [1985]
+.copyright_years('© 1982 MXM MUSIC') -> [1982]
+.decide_movie(restoration 2011) -> recommended=None, by_year=False, is_strong=False
+._is_shared("Christopher Lee", ["Lee"]) -> False
+.verify_by_credits('1984.mkv') -> recommended=1984, by_year=True, year=1984
+..season_pending_ids détectés : ['1', '2', '3']
+.
+15 passed in 0.58s
+
+# 2) Contre-preuve m9 (reponse_m9_proxy_headers.py) :
+proxy_headers=True : poste distant vu maître = False
+proxy_headers=False : poste distant vu maître = True
+
+# 3) Nouvelles preuves Round 2 (test_p9..test_p10) :
+status='error' | db_file.exists=False | db_link.exists=False | old_file.exists=True
+F_is_series([], 'Show_S01E01.mkv') -> False
+F_is_series([], 'Show_S01E01_1080p.mkv') -> False
+F_is_series([], 'Show_1x01.mkv') -> False
+F
+=================================== FAILURES ===================================
+__________ test_post_commit_unlink_error_does_not_desync_db_and_disk ___________
+docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py:72: in test_post_commit_unlink_error_does_not_desync_db_and_disk
+    assert db_file.exists(), (
+E   AssertionError: base désynchronisée : DB pointe vers /tmp/pytest-of-jp/pytest-212/test_post_commit_unlink_error_0/storage/Series/Show (2020)/Saison 01/Show (2020) - S01E01 - Pilot.mkv (absent), alors que old_file=/tmp/pytest-of-jp/pytest-212/test_post_commit_unlink_error_0/storage/Series/Show (2020)/Saison 01/AncienNom - S01E01.mkv existe=True
+E   assert False
+E    +  where False = exists()
+E    +    where exists = PosixPath('/tmp/pytest-of-jp/pytest-212/test_post_commit_unlink_error_0/storage/Series/Show (2020)/Saison 01/Show (2020) - S01E01 - Pilot.mkv').exists
+_____ test_is_series_recognizes_underscore_episode_names[Show_S01E01.mkv] ______
+docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py:27: in test_is_series_recognizes_underscore_episode_names
+    assert detected is True, f"{filename!r} n'est plus reconnu comme épisode de série"
+E   AssertionError: 'Show_S01E01.mkv' n'est plus reconnu comme épisode de série
+E   assert False is True
+__ test_is_series_recognizes_underscore_episode_names[Show_S01E01_1080p.mkv] ___
+docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py:27: in test_is_series_recognizes_underscore_episode_names
+    assert detected is True, f"{filename!r} n'est plus reconnu comme épisode de série"
+E   AssertionError: 'Show_S01E01_1080p.mkv' n'est plus reconnu comme épisode de série
+E   assert False is True
+______ test_is_series_recognizes_underscore_episode_names[Show_1x01.mkv] _______
+docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py:27: in test_is_series_recognizes_underscore_episode_names
+    assert detected is True, f"{filename!r} n'est plus reconnu comme épisode de série"
+E   AssertionError: 'Show_1x01.mkv' n'est plus reconnu comme épisode de série
+E   assert False is True
+=========================== short test summary info ============================
+FAILED docs/audits/2026-12-26-preuves/test_p9_series_renamer_post_commit_unlink.py::test_post_commit_unlink_error_does_not_desync_db_and_disk
+FAILED docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py::test_is_series_recognizes_underscore_episode_names[Show_S01E01.mkv]
+FAILED docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py::test_is_series_recognizes_underscore_episode_names[Show_S01E01_1080p.mkv]
+FAILED docs/audits/2026-12-26-preuves/test_p10_validation_episode_re_underscore.py::test_is_series_recognizes_underscore_episode_names[Show_1x01.mkv]
+4 failed in 0.32s

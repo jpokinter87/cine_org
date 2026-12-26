@@ -330,7 +330,77 @@ Les évolutions `v2.27.1 → v2.40.0` apportent des avancées majeures : écran 
 
 ## 8. Contre-vérification (à remplir par Gemini — IA B, round 2)
 
-*(Réservé au round 2 après réponse et correctifs de l'auteur.)*
+Contre-vérification faite par Gemini (IA B) le 2026-12-26, sur la branche `fix/audit-gemini-2026-12-26` @ `d82ade0` (29 commits depuis `535cbc0`, 98 fichiers, +4 009/−1 072).
+
+**Contrôles relancés**
+- `uv run --extra dev pytest -q --tb=short` : **2 277 passed, 3 warnings** (contre 2 155 sur `021f876`, soit +122 nouveaux tests).
+- `ruff check` et `ruff format --check` sur les 80 fichiers Python touchés dans `535cbc0..d82ade0` : **0 erreur, 80 files already formatted**.
+- Scripts de preuve du round 1 (`test_p1` à `test_p8`) : **15/15 passed en 0,58 s** (contre 15 failed sur `021f876`).
+- Contre-preuve `m9` (`reponse_m9_proxy_headers.py`) : confirmée (`proxy_headers=True → False`, `proxy_headers=False → True`).
+- Nouvelles preuves du round 2 (`test_p9` et `test_p10`) : **4 failed en 0,32 s** (2 régressions reproduites). Sorties brutes ajoutées dans `docs/audits/2026-12-26-preuves/sorties.txt`.
+
+| ID | Verdict | Vérification effectuée |
+|---|---|---|
+| C1 | **CLOS** | `transfer.py:665-694,1301-1310` : `transferred` n'est alimenté que dans `_record_transfer` sur `result.success`. Tous les chemins (`keep_new`, `keep_both`, `NAME_COLLISION`, multi-parties) sont cohérents ; `keep_old`/`skip`/`DUPLICATE`/sandbox bloqué ne persistent plus rien. `test_p1` passe. |
+| C2 | **CLOS** | `season_split.py:100-130` : mémoïsation `dead: set[tuple[int, int]]` vérifiée y compris pour `limit > 1` (`dead.add(state)` uniquement si `found_before < limit` et aucune solution trouvée dans le sous-arbre → aucune perte de solution, complexité $O(\text{limit} \cdot N^2)$). `test_p2` passe en `0,000 s`. |
+| C3 | **CLOS** *(PRÉCISÉ validé)* | `split_apply.py:119-136` lit `stat`/`media_info` et recharge les pendings avant toute écriture ; `web/season_split.py:41-96` ne retire `group` qu'après succès complet et pose `workflow.error` en cas d'échec après `record_remaps` (imposant un rescan). `test_p3` passe. |
+| C4 | **CLOS** | `src/services/trash_service.py` factorise restauration et vidage pour `library/trash.py` et `maintenance.py` : `flush()` FK respectés, `_movie_versions`/`_movie_parts` restaurés, `active_paths` vérifié sur les 4 tables. `test_p4` passe. |
+| C5 | **CLOS** | `ExternalIdType = Literal["tmdb", "tvdb", "imdb"]`, `html.escape` dans `validation.py` / `reassociate.py` / `workflow.py`, `quote(pending_id, safe="")` dans `play_pending` / `play_status_pending`. `test_p5` passe. |
+| M1 | **CLOS** | `GET /maintenance/check` ne fait plus aucun `unlink()` ; `_known_symlinks()` protège `MovieModel`, `MovieVersionModel`, `MoviePartModel`, `EpisodeModel` ; suppression déplacée dans `fix-symlinks` (protégé `is_master_request`). *(Note factuelle : la route reste un `GET` SSE et non un `POST`, acceptable sur LAN ; dans `_check_fix_results.html`, `result.errors` reste dans le `else` si seuls des `stale` échouent.)* |
+| M2 | **CLOS** *(PRÉCISÉ validé)* | `_ROMAN_RE` canonique (`(?=[MDCLXVI]{3})`), `_REISSUE_RE`, `FRAME_BREAK = "\f"`, et surtout `unsure_year` qui neutralise `is_strong` dès qu'un rival plus ancien a un casting connu et que le candidat récent n'a aucun nom exclusif. `test_p6` passe (4/4). |
+| M3 | **CLOS** *(PRÉCISÉ/CONTESTÉ validé)* | Plafond 60 % (`_OPENING_SHARE`) vérifié sous Python 3.12 (`CancelledError` externe non avalé) ; ordre `opening → end` appuyé par les mesures de la spec `2026-12-26-verification-generique-design.md`. |
+| M4 | **CLOS** *(PRÉCISÉ validé)* | Garde unifiée `busy_message()` (`transfer`, `workflow`, `split`) + contrôle `credits_checks.running` et `preparing` dans `import_store` ; `ensure_batch_fresh` respecte `split_progress` ; `anomalies_accept` déplace `mark_batch_stale` après la boucle + OOB ; shutdown propre dans `lifespan` (`stop_transfer` puis annulation des 5 tâches). Autoriser l'arbitrage de `PENDING` pendant le rangement du lot figé est cohérent. |
+| M5 | **CLOS** | `_wait_for_choice` pose `conflict_event.set()` en `finally:` (y compris `TimeoutError` / `stop_transfer`), boucle SSE 2 s avec `request.is_disconnected()`, `EventSource` fermé sur `htmx:beforeCleanupElement`. |
+| M6 | **CLOS** | `batch_builder.py` collecte `skipped[pending.id]`, `preparing` ne reste plus bloqué à `True`, `_overview.html` affiche « Écartés du rangement » + bouton « Changer ». |
+| M7 | **CLOS** *(PRÉCISÉ validé)* | `_is_shared` réutilise `_is_searchable`, tri TVDB `sort=None → inf`, `missing_prerequisites()` protégé par `(OSError, TimeoutExpired)` (non caché pour détection immédiate post-install : pertinent), `suppress(ProcessLookupError)` dans `_run()`, `OSError` capturée en CLI. `test_p7` passe. |
+| M8 | **CLOS** *(PRÉCISÉ validé)* | Titres numériques (`1984`, `1923`…), validation stricte ASCII `id_value`, refus série pour un film, erreurs `HTTPError`/`RateLimitError` gérées, et tolérance ±1 TVDB + fallback 50 % pertinent. `test_p7` passe. *(Remarque mineure : `filename_title` utilise `guessit` brut sans la règle AV1 de `guessit_parser`.)* |
+| M9 | **CLOS** pour les points initiaux | `_apply_folder_moves` flushe et rollbacke dossiers + DB, conflit `symlink_target_exists` vérifié, `_follow_file` suit `HardlinkModel`, `EpisodeRemapModel` et `VideoFileModel`. **Cependant `190cf8d` introduit une régression majeure post-commit : voir M15.** |
+| M10 | **CLOS** *(PRÉCISÉ validé)* | `commit=False` sur les repositories (transaction unique par fiche), `forget_video_file` sur `movie`/`parts`/`versions`, `_movie_is_phantom`, ré-association & réconciliation des versions, `_free_names` `(2)`, `(3)`…, `settled.append` sur `keep_old*`, `_drop_replaced_versions` + `_promote_best`. Précisions `skip` et `keep_both` série cohérentes et documentées. |
+| M11 | **CLOS** *(PRÉCISÉ validé)* | Tous les points web résolus (`s01e01` retiré, `PENDING + VALIDATED`, homonymes + `original_title`, `_outside_season_files`, `split_merger` `len(times) < 2`/`N/A`, `_is_storage_reachable`, rollback `regroup_yearless_links`). Précision CLI `process` vérifiée (`_cleanup_orphans` vide la file). `test_p8` passe (2/2). |
+| M12 | **CLOS** *(PRÉCISÉ validé)* | Hash, déplacements, sandbox, mediainfo, `persist_transfers`, `_detect_duplicates`, `_rename_series_files` et `drop_stale_remaps` déportés dans `asyncio.to_thread` (compatible `check_same_thread=False` + `NullPool`). |
+| M13 | **CLOS** | `match = replace(match)` par transfert + `detector.episode_files(match, new_ep_key)` avant `compare_quality`. |
+| M14 | **CLOS** | `master_only` (403) sur `reassociate`, `edit_metadata`, `duplicates/whitelist-*`, boutons masqués *(sauf `dup-btn-trash` côté UI, 403 serveur OK)*, filtre `person` accentué via `_genre_json_escaped(..., autoescape=True)`. |
+| m1 | **CLOS** | `workflow.py:367-368` ne supprime que les `stale_vf_ids` issus des entrées purgées. |
+| m2 | **CLOS** *(PRÉCISÉ validé)* | Fichier 0 octet, `OSError` et `_is_ignored` sur `undersized` corrigés. Limite physique hors Deluge sans préallocation reconnue. |
+| m3 | **CLOS** | `isdecimal()` sur `pending_id` (plus de 500) et `DuplicateChoice = Literal[...]` (422). |
+| m4 | **CLOS** | `media_url = f"file:{os.path.abspath(path)}"` sur tous les appels `ffmpeg`/`ffprobe` et validation `\n`/`\r` dans `_concat_list`. |
+| m5 | **CLOS** | `MediaProbe.start`, exclusion `season == 0`, `TOLERANCE_MAX_RATIO`, purge `gone`, `Season 01` et `os.path.lexists` vérifiés. |
+| m6 | **CLOS** pour les points initiaux | `aggregate_credits`, pas de cache sur casting vide, double-checked locking JWT TVDB `rejected=token`, `IMDB_PATTERN` `tt\d{7,}`, précision `_DUBBING_GAP` validée. **Cependant `38192a0` introduit une régression mineure dans `_EPISODE_RE` : voir m11.** |
+| m7 | **CLOS** | `"series"` dans `_VALID_ENTITY_TYPES`, CSS compact `.lib-episode-row .play-btn`, `.resolve()` dans `retire_file`, index `ux_movie_versions_file` en modèle + migration `database.py`. |
+| m8 | **CLOS** *(CONTESTÉ validé)* | `autoescape=True`, ligatures `_aka_forms`, `.strip()`, `_read_json`. Contestation dropdowns (9–11 ms mesurés) acceptée. |
+| m9 | **CLOS** *(CONTESTÉ pleinement validé)* | Normalisation IPv6 `_plain_host`, `| urlencode`, bouton fantôme masqué. Contestation `proxy_headers=True` **pleinement prouvée** par `reponse_m9_proxy_headers.py` (passer à `False` exposerait les routes maître derrière un relais local) : recommandation retirée. |
+| m10 | **CLOS** *(PRÉCISÉ validé)* | `_selected_ref(source, id)`, `collect_ambiguous_ids` incluant `list_validated()`, comparaison `size_bytes`, article élidé `l'`/`l’` et plages `S01E01-E03`. Précision `collect_season_remap_ids` justifiée. |
+| I1 | **CLOS** | 80/80 fichiers Python du diff conformes (`ruff check` + `ruff format --check`). *(Note : `validate_commands.py`, hors diff, garde 2 erreurs préexistantes.)* |
+| I2 | **CLOS** *(PRÉCISÉ validé)* | `_attachment_args` reprend proprement les polices des fichiers sources (dédupliquées par nom) puisque `ffconcat` ne propage pas `-map 0:t?`. Meilleure solution que celle initialement suggérée. |
+| I3 | **CLOS** | `toggleResultTooltip` retiré, raccourcis neutralisés sous modale/lightbox, « N fichiers » pour un film, purge `CreditsChecks.done`. |
+| I4 | **CLOS** | `VideoFileModel` suivi dans `_follow_file` *(cas résiduel `old == new` rattaché à M15)*. |
+
+### 8.1 Nouveaux constats (round 2 → round 3)
+
+#### M15 — `SeriesRenamer._rename_episode` : désynchronisation DB ↔ disque si `current_symlink.unlink()` échoue après `commit()` · Majeur · CONFIRMÉ
+- **Origine** : Régression introduite par `190cf8d` (correctif de M9).
+- **Localisation** : `src/services/series_renamer.py:451-465` (et points connexes `:221-222`, `:285`).
+- **Constat** :
+  1. `self._session.commit()` s'exécute ligne 451, puis `current_symlink.unlink()` ligne 457 **dans le même bloc `try`**. Si ce `unlink()` lève `OSError` (ex. erreur NAS transitoire / permissions), le `except (OSError, SQLAlchemyError)` exécute `self._session.rollback()` (sans effet puisque la transaction est déjà commitée) puis `self._undo_move(...)` ligne 465 qui remet physiquement `final → current` et supprime `final_symlink`. La base reste alors commitée sur le nouveau chemin (inexistant) tandis que le fichier réel est revenu à l'ancien emplacement.
+  2. Dans `_apply_folder_moves` (`:285`), `self._retarget_links(...)` dans le bloc `except` n'est pas protégé contre `OSError` : une erreur disque pendant le rollback fait remonter une exception non attrapée au lieu de retourner un message d'erreur.
+  3. Dans `_follow_file` (`:221`), `if old == new: return` empêche de mettre à jour `VideoFileModel.symlink_path` et `EpisodeRemapModel.tvdb_id` lorsque seul le symlink change (mode `merged` côté `video/` seul) ou lors d'une ré-association sans renommage du fichier storage.
+- **Preuve** : `test_p9_series_renamer_post_commit_unlink.py`. Sur `d82ade0` : `status='error' | db_file.exists=False | db_link.exists=False | old_file.exists=True` (échec).
+- **Impact** : Fiche `EpisodeModel` cassée (pointe vers un fichier et un symlink supprimés) sur simple erreur de nettoyage de l'ancien symlink après un renommage pourtant commité.
+- **Correctif recommandé** : Sortir le nettoyage post-commit (`current_symlink.unlink()` et `_prune_empty_dir`) du `try` principal dans un `try/except OSError` journalisé sans `_undo_move` ; protéger `_retarget_links` dans le `except` de `_apply_folder_moves` ; retirer le court-circuit `old == new` dans `_follow_file` quand `new_link` ou `series.tvdb_id` doit être propagé.
+- **Test de non-régression** : `test_p9_series_renamer_post_commit_unlink.py`.
+
+#### m11 — `_EPISODE_RE` rejette les noms d'épisodes séparés par `_` (`Show_S01E01.mkv`, `Show_1x01.mkv`) · Mineur · CONFIRMÉ
+- **Origine** : Régression introduite par `38192a0` (correctif de m6).
+- **Localisation** : `src/web/routes/validation.py:74-76`.
+- **Constat** : `_EPISODE_RE = re.compile(r"\bS\d{1,2}[ ._-]?E\d{1,3}|\b\d{1,2}x\d{2,3}(?!\d)", re.IGNORECASE)` utilise `\b`, qui ne matche jamais après `_` (car `_` appartient à `\w` en regex Python). Des fichiers comme `Show_S01E01.mkv` (qui étaient reconnus par l'ancien `[Ss]\d{2}[Ee]\d{2}`) et `Show_1x01.mkv` renvoient désormais `False` dans `_is_series([], filename)`.
+- **Preuve** : `test_p10_validation_episode_re_underscore.py`. Sur `d82ade0` : `_is_series([], 'Show_S01E01.mkv') -> False`, `Show_S01E01_1080p.mkv -> False`, `Show_1x01.mkv -> False` (3 échecs).
+- **Impact** : Sur une release utilisant `_` sans candidat TVDB initial, la recherche manuelle interroge TMDB films au lieu de TVDB séries et la cascade série ignore le fichier.
+- **Correctif recommandé** : Remplacer `\b` par `(?<![A-Za-z0-9])`.
+- **Test de non-régression** : `test_p10_validation_episode_re_underscore.py`.
+
+### 8.2 Bilan du round 2
+- **Clos** : **33/33** constats d'origine (`C1`–`C5`, `M1`–`M14`, `m1`–`m10`, `I1`–`I4` — dont `M9` et `m6` pour leurs points initiaux).
+- **Ouverts (régressions du round 2)** : **M15** (majeur, `series_renamer.py`) et **m11** (mineur, `validation.py`), tous deux faciles à corriger de façon chirurgicale avant le merge de `fix/audit-gemini-2026-12-26` dans `master`.
 
 ---
 
@@ -346,4 +416,7 @@ Dans `docs/audits/2026-12-26-preuves/`, à lancer depuis la racine du dépôt (`
 - `test_p6_credits_roman_and_restoration_year.py` → **M2**
 - `test_p7_credits_is_shared_and_numeric_title.py` → **M7**, **M8**
 - `test_p8_split_merger_max_empty.py` → **M11**
-- `sorties.txt` : sorties brutes sur `021f876` (`15 failed in 1.74s`).
+- `reponse_m9_proxy_headers.py` → contre-preuve Claude pour **m9** (`proxy_headers=True`)
+- `test_p9_series_renamer_post_commit_unlink.py` → **M15** (round 2)
+- `test_p10_validation_episode_re_underscore.py` → **m11** (round 2)
+- `sorties.txt` : sorties brutes sur `021f876` (`15 failed`) puis section « Round 2 » sur `d82ade0` (`test_p1..p8` : `15 passed` ; `test_p9..p10` : `4 failed`).
