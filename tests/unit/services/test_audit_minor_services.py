@@ -1,7 +1,8 @@
-"""Audit m1, m2, m4, m5, m10 et I2 : cas limites des services."""
+"""Audit C2, m1, m2, m4, m5, m10 et I2 : cas limites des services."""
 
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +19,7 @@ from src.services import split_merger
 from src.services.download_guard import DownloadGuard
 from src.services.duplicate_detector import DuplicateDetector, _normalize_title
 from src.services.episode_remap import drop_stale_remaps
-from src.services.season_split import _within_tolerance, propose_split
+from src.services.season_split import _within_tolerance, propose_split, solve_split
 from src.services.split_merger import MergeError, merge_parts, probe_media
 from src.web.routes.workflow import _prune_queue, _split_queue
 
@@ -34,6 +35,15 @@ def session():
     SQLModel.metadata.create_all(engine)
     with Session(engine) as s:
         yield s
+
+
+# ── C2 : saison sans solution ──
+
+
+def test_longue_saison_sans_solution_reste_rapide():
+    start = time.perf_counter()
+    assert solve_split([5.0] * 47 + [99.0], [7.0] * 33) == []
+    assert time.perf_counter() - start < 2
 
 
 # ── m1 : la purge de la file ne vide pas la table des fichiers ──
