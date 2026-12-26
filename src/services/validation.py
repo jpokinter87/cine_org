@@ -474,20 +474,28 @@ class ValidationService:
         return found
 
     async def search_by_external_id(
-        self, id_type: str, id_value: str
+        self, id_type: str, id_value: str, is_series: bool = False
     ) -> Optional[MediaDetails]:
         """
         Recherche un media par son ID externe.
 
         Permet de rechercher directement par ID TMDB, TVDB ou IMDB.
 
+        Avec is_series, la fiche retournee porte toujours l'ID TMDB d'une serie :
+        TMDB numerote films et series separement (245078 est un film et la serie
+        « Deep »), et un ID TVDB relu comme ID TMDB designerait une autre serie.
+
         Args:
             id_type: Type d'ID ("tmdb", "tvdb", "imdb")
             id_value: Valeur de l'ID
+            is_series: True pour n'accepter qu'une serie TMDB
 
         Returns:
             MediaDetails si trouve, None sinon
         """
+        if is_series:
+            return await self._search_series_by_external_id(id_type, id_value)
+
         if id_type == "tmdb":
             if self._tmdb_client is None:
                 return None
@@ -508,6 +516,24 @@ class ValidationService:
             return await self._find_by_imdb_id(id_value)
 
         return None
+
+    async def _search_series_by_external_id(
+        self, id_type: str, id_value: str
+    ) -> Optional[MediaDetails]:
+        """Resout un ID externe en serie TMDB, None si ce n'en est pas une."""
+        if not getattr(self._tmdb_client, "_api_key", None):
+            return None
+
+        if id_type == "tmdb":
+            details = await self._tmdb_client.get_tv_details(id_value)
+        elif id_type == "tvdb":
+            details = await self._tmdb_client.find_by_external_id(id_value, "tvdb_id")
+        elif id_type == "imdb":
+            details = await self._find_by_imdb_id(id_value)
+        else:
+            return None
+
+        return details if details is not None and details.is_tv else None
 
     async def _find_by_imdb_id(self, imdb_id: str) -> Optional[MediaDetails]:
         """

@@ -1654,8 +1654,11 @@ Pour une **série**, la correction entraîne en plus trois mises à jour automat
 #### Recherche par ID externe (TMDB / TVDB / IMDB)
 
 L'overlay accepte aussi un **identifiant direct**, utile quand la recherche par titre ne
-remonte pas la bonne fiche. Les onglets TMDB et TVDB interrogent leur fournisseur ; l'onglet
-IMDB passe par l'index inverse `/find` de TMDB.
+remonte pas la bonne fiche. Pour un film, TMDB et TVDB interrogent leur fournisseur. Pour une
+série, la fiche proposée est **toujours une série TMDB** : l'ID TMDB est cherché parmi les
+séries (un même numéro peut aussi désigner un film) et l'ID TVDB est converti par l'index
+inverse `/find` de TMDB. « Aucun résultat » signifie que TMDB ne connaît pas cet ID ou qu'il
+désigne un film : essayer alors l'ID TMDB de la série. L'ID IMDb passe lui aussi par `/find`.
 
 Cet index **ne couvre pas tous les IDs IMDb** : les arcs d'anime publiés sur IMDb comme
 titres distincts n'y figurent pas (`tt14986406`, *Bleach: Thousand-Year Blood War*,

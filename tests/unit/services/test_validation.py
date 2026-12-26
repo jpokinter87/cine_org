@@ -916,6 +916,83 @@ class TestSearchByExternalId:
         assert result is None
 
     @pytest.mark.asyncio
+    async def test_series_tmdb_id_uses_tv_details(
+        self, validation_service, mock_tmdb_client
+    ):
+        """Série + tmdb -> espace TV : 245078 est un film ET la série « Deep »."""
+        details = MediaDetails(id="245078", title="Deep", year=2026, is_tv=True)
+        mock_tmdb_client.get_tv_details = AsyncMock(return_value=details)
+
+        result = await validation_service.search_by_external_id(
+            "tmdb", "245078", is_series=True
+        )
+
+        mock_tmdb_client.get_tv_details.assert_awaited_once_with("245078")
+        mock_tmdb_client.get_details.assert_not_called()
+        assert result is details
+
+    @pytest.mark.asyncio
+    async def test_series_tvdb_id_resolves_to_tmdb(
+        self, validation_service, mock_tmdb_client, mock_tvdb_client
+    ):
+        """Série + tvdb -> fiche portant l'ID TMDB, jamais l'ID TVDB."""
+        details = MediaDetails(id="245078", title="Deep", year=2026, is_tv=True)
+        mock_tmdb_client.find_by_external_id = AsyncMock(return_value=details)
+        mock_tvdb_client.get_details = AsyncMock()
+
+        result = await validation_service.search_by_external_id(
+            "tvdb", "478436", is_series=True
+        )
+
+        mock_tmdb_client.find_by_external_id.assert_awaited_once_with(
+            "478436", "tvdb_id"
+        )
+        mock_tvdb_client.get_details.assert_not_called()
+        assert result is details
+
+    @pytest.mark.asyncio
+    async def test_series_tvdb_id_unknown_to_tmdb_returns_none(
+        self, validation_service, mock_tmdb_client
+    ):
+        """Série + tvdb sans équivalent TMDB -> aucun résultat."""
+        mock_tmdb_client.find_by_external_id = AsyncMock(return_value=None)
+
+        result = await validation_service.search_by_external_id(
+            "tvdb", "999999", is_series=True
+        )
+
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_series_imdb_id_of_a_movie_returns_none(
+        self, validation_service, mock_tmdb_client
+    ):
+        """Série + ID IMDb d'un film -> refus : son ID TMDB viserait une autre série."""
+        mock_tmdb_client.find_by_imdb_id = AsyncMock(
+            return_value=MediaDetails(id="19995", title="Avatar", year=2009)
+        )
+
+        result = await validation_service.search_by_external_id(
+            "imdb", "tt0499549", is_series=True
+        )
+
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_series_imdb_id_returns_series(
+        self, validation_service, mock_tmdb_client
+    ):
+        """Série + ID IMDb d'une série -> fiche TMDB de la série."""
+        details = MediaDetails(id="245078", title="Deep", year=2026, is_tv=True)
+        mock_tmdb_client.find_by_imdb_id = AsyncMock(return_value=details)
+
+        result = await validation_service.search_by_external_id(
+            "imdb", "tt33093141", is_series=True
+        )
+
+        assert result is details
+
+    @pytest.mark.asyncio
     async def test_search_by_external_id_no_client(
         self, mock_pending_repo, mock_matcher
     ):
