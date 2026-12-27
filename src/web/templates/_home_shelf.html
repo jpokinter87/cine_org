@@ -1,8 +1,4 @@
-<section class="salon-section"
-         hx-get="/home-shelf?shelf={{ shelf }}"
-         hx-trigger="playbackEnded from:body"
-         hx-target="#salon-shelf-container"
-         hx-swap="innerHTML">
+<section class="salon-section">
     <div class="salon-section-header salon-shelf-header">
         <div class="salon-shelf-tabs" role="tablist" aria-label="Affichage de la vidéothèque">
             <button type="button"
@@ -89,6 +85,7 @@
                             class="salon-resume-dismiss"
                             hx-post="/library/playback/clear"
                             hx-vals='{"entity_type": "{{ item.type }}", "entity_id": {{ item.id }}}'
+                            hx-target="this"
                             hx-swap="none"
                             title="Retirer des lectures en cours"
                             aria-label="Retirer {{ item.title }} des lectures en cours">
@@ -100,6 +97,7 @@
                     <span class="salon-card-sub">{{ item.subtitle }}</span>
                     <button type="button" class="salon-resume-play"
                             hx-post="{{ item.play_url }}"
+                            hx-target="this"
                             hx-swap="outerHTML">
                         Reprendre
                     </button>

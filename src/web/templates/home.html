@@ -43,7 +43,11 @@
     {% endif %}
 </section>
 
-<div id="salon-shelf-container">
+<div id="salon-shelf-container"
+     hx-get="/home-shelf"
+     hx-trigger="playbackEnded from:body"
+     hx-swap="innerHTML"
+     hx-disinherit="hx-target hx-swap">
     {% include "_home_shelf.html" %}
 </div>
 
