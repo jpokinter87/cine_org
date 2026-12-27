@@ -1,3 +1,9 @@
+## v2.46.1 (2026-12-27)
+
+### Fix
+
+- **dunehd**: compatibilité protocol_version=6, seek set_playback_state et réveil barre mobile
+
 ## v2.46.0 (2026-12-27)
 
 ### Feat
