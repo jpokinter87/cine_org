@@ -398,11 +398,13 @@ async def toggle_series_watched(request: Request, series_id: int):
             return HTMLResponse("Série non trouvée", status_code=404)
         state = viewer_state.toggle_watched(session, viewer, "series", series_id)
         watched = state.watched
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request,
         "library/_watched_btn_series.html",
         {"series_id": series_id, "watched": watched},
     )
+    response.headers["HX-Refresh"] = "true"
+    return response
 
 
 @router.post("/series/{series_id}/toggle-watchlist")

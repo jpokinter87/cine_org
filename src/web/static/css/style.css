@@ -10800,10 +10800,10 @@ details[open] > .maint-issue-toggle::before {
 
 .lib-card-watchlist {
     position: absolute;
-    bottom: 0.5rem;
-    left: 0.5rem;
-    width: 24px;
-    height: 24px;
+    bottom: 0.4rem;
+    left: 0.4rem;
+    width: 22px;
+    height: 22px;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
@@ -10811,7 +10811,12 @@ details[open] > .maint-issue-toggle::before {
     color: var(--on-accent);
     background: var(--accent);
     box-shadow: 0 2px 6px color-mix(in srgb, var(--bg-deep) 60%, transparent);
-    z-index: 2;
+    z-index: 3;
+}
+
+/* Décale les badges qualité (1080P, x265…) à droite du marque-page « À voir » */
+.lib-card-poster:has(.lib-card-watchlist) .lib-card-quality {
+    left: 2.15rem;
 }
 
 /* ── Accueil Salon (point 4.1) ───────────────────────────────────────── */

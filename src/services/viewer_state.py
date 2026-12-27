@@ -170,10 +170,73 @@ def get_states_map(
     return {row.entity_id: row for row in rows}
 
 
+def _set_all_series_episodes_watched(
+    session: Session,
+    viewer_name: str,
+    series_id: int,
+    watched: bool,
+    now,
+) -> None:
+    """Propage le statut Vu/Non-vu d'une série à tous ses épisodes."""
+    episodes = session.exec(
+        select(EpisodeModel).where(EpisodeModel.series_id == series_id)
+    ).all()
+    if not episodes:
+        return
+    ep_ids = [ep.id for ep in episodes if ep.id is not None]
+    existing = get_states_map(session, viewer_name, "episode", ep_ids)
+    for eid in ep_ids:
+        ep_state = existing.get(eid)
+        if ep_state is None:
+            ep_state = ViewerStateModel(
+                viewer_name=viewer_name,
+                entity_type="episode",
+                entity_id=eid,
+            )
+        ep_state.watched = watched
+        ep_state.watched_at = now if watched else None
+        if watched:
+            ep_state.position_seconds = 0
+        ep_state.updated_at = now
+        session.add(ep_state)
+
+
+def _sync_series_watched_from_episodes(
+    session: Session, viewer_name: str, series_id: int, now
+) -> None:
+    """Synchronise le statut Vu d'une série à partir de ses épisodes principaux."""
+    episodes = session.exec(
+        select(EpisodeModel).where(
+            EpisodeModel.series_id == series_id,
+            EpisodeModel.is_extra == False,  # noqa: E712
+        )
+    ).all()
+    if not episodes:
+        return
+    ep_ids = [ep.id for ep in episodes if ep.id is not None]
+    existing = get_states_map(session, viewer_name, "episode", ep_ids)
+    all_watched = all(
+        existing.get(eid) is not None and existing[eid].watched for eid in ep_ids
+    )
+    series_state = _get_or_create_state(session, viewer_name, "series", series_id)
+    if series_state.watched != all_watched:
+        series_state.watched = all_watched
+        series_state.watched_at = now if all_watched else None
+        series_state.updated_at = now
+        session.add(series_state)
+        _mirror_to_legacy(
+            session, viewer_name, "series", series_id, watched=all_watched
+        )
+
+
 def toggle_watched(
     session: Session, viewer_name: str, entity_type: str, entity_id: int
 ) -> ViewerStateModel:
-    """Bascule le statut Vu d'un film, d'une série ou d'un épisode."""
+    """Bascule le statut Vu d'un film, d'une série ou d'un épisode.
+
+    Sur une série, propage la bascule à tous les épisodes de toutes les saisons.
+    Sur un épisode, synchronise automatiquement le statut Vu de la série parente.
+    """
     state = _get_or_create_state(session, viewer_name, entity_type, entity_id)
     now = utcnow()
     state.watched = not state.watched
@@ -185,6 +248,15 @@ def toggle_watched(
     _mirror_to_legacy(
         session, viewer_name, entity_type, entity_id, watched=state.watched
     )
+    if entity_type == "series":
+        _set_all_series_episodes_watched(
+            session, viewer_name, entity_id, state.watched, now
+        )
+    elif entity_type == "episode":
+        session.flush()
+        ep = session.get(EpisodeModel, entity_id)
+        if ep is not None and ep.series_id is not None:
+            _sync_series_watched_from_episodes(session, viewer_name, ep.series_id, now)
     session.commit()
     session.refresh(state)
     return state
@@ -226,6 +298,8 @@ def toggle_season_watched(
             state.position_seconds = 0
         state.updated_at = now
         session.add(state)
+    session.flush()
+    _sync_series_watched_from_episodes(session, viewer_name, series_id, now)
     session.commit()
     return target_watched
 
@@ -302,7 +376,8 @@ def save_playback_position(
     if dur:
         state.duration_seconds = dur
 
-    if dur and dur > 0 and (pos / dur) >= AUTO_WATCHED_RATIO:
+    auto_watched = bool(dur and dur > 0 and (pos / dur) >= AUTO_WATCHED_RATIO)
+    if auto_watched:
         state.watched = True
         state.watched_at = now
         state.position_seconds = 0
@@ -316,6 +391,11 @@ def save_playback_position(
 
     state.updated_at = now
     session.add(state)
+    if auto_watched and entity_type == "episode":
+        session.flush()
+        ep = session.get(EpisodeModel, entity_id)
+        if ep is not None and ep.series_id is not None:
+            _sync_series_watched_from_episodes(session, viewer_name, ep.series_id, now)
     session.commit()
     session.refresh(state)
     return state
