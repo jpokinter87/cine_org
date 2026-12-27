@@ -1,3 +1,9 @@
+## v2.45.1 (2026-12-27)
+
+### Fix
+
+- **home**: empêcher l'héritage hx-target sur le bouton Reprendre de Lectures en cours
+
 ## v2.45.0 (2026-12-27)
 
 ### Feat
