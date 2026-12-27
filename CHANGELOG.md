@@ -1,3 +1,9 @@
+## v2.45.0 (2026-12-27)
+
+### Feat
+
+- **home**: intégrer Lectures en cours comme 4e onglet avec halo glow et état grisé
+
 ## v2.44.0 (2026-12-27)
 
 ### Feat
