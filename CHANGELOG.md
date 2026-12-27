@@ -1,3 +1,9 @@
+## v2.43.0 (2026-12-27)
+
+### Feat
+
+- **home**: bascule 3 modes sur la vitrine d'accueil (Ajouts récents, Sorties récentes, Surprends-moi)
+
 ## v2.42.1 (2026-12-27)
 
 ### Fix
