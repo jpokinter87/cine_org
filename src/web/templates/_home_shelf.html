@@ -1,0 +1,80 @@
+<section class="salon-section">
+    <div class="salon-section-header salon-shelf-header">
+        <div class="salon-shelf-tabs" role="tablist" aria-label="Affichage de la vidéothèque">
+            <button type="button"
+                    role="tab"
+                    aria-selected="{{ 'true' if shelf == 'recent' else 'false' }}"
+                    class="salon-shelf-tab{% if shelf == 'recent' %} active{% endif %}"
+                    hx-get="/home-shelf?shelf=recent"
+                    hx-target="#salon-shelf-container"
+                    hx-swap="innerHTML">
+                Ajouts récents
+            </button>
+            <button type="button"
+                    role="tab"
+                    aria-selected="{{ 'true' if shelf == 'releases' else 'false' }}"
+                    class="salon-shelf-tab{% if shelf == 'releases' %} active{% endif %}"
+                    hx-get="/home-shelf?shelf=releases"
+                    hx-target="#salon-shelf-container"
+                    hx-swap="innerHTML">
+                Sorties récentes
+            </button>
+            <button type="button"
+                    role="tab"
+                    aria-selected="{{ 'true' if shelf == 'surprise' else 'false' }}"
+                    class="salon-shelf-tab{% if shelf == 'surprise' %} active{% endif %}"
+                    hx-get="/home-shelf?shelf=surprise"
+                    hx-target="#salon-shelf-container"
+                    hx-swap="innerHTML">
+                Surprends-moi
+            </button>
+        </div>
+        <div class="salon-shelf-actions">
+            {% if shelf == 'surprise' %}
+            <button type="button"
+                    class="salon-shelf-reroll"
+                    hx-get="/home-shelf?shelf=surprise"
+                    hx-target="#salon-shelf-container"
+                    hx-swap="innerHTML"
+                    title="Tirer une autre sélection aléatoire">
+                ↻ Autre sélection
+            </button>
+            {% endif %}
+            <a href="{{ shelf_see_all_url }}" class="salon-see-all">{{ shelf_see_all_label }}</a>
+        </div>
+    </div>
+
+    {% if shelf_items %}
+    <div class="salon-row">
+        {% for item in shelf_items %}
+        <a href="{{ item.href }}" class="lib-card salon-card">
+            <div class="lib-card-poster">
+                {% if item.poster_url %}
+                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
+                {% else %}
+                <div class="lib-card-no-poster">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+                </div>
+                {% endif %}
+                <div class="lib-card-badges">
+                    <span class="lib-card-type {{ 'badge-film' if item.type == 'movie' else 'badge-series' }}">
+                        {{ 'Film' if item.type == 'movie' else 'Série' }}
+                    </span>
+                </div>
+                {% if item.rating %}
+                <span class="lib-card-rating {% if item.rating >= 7 %}rating-good{% elif item.rating >= 5 %}rating-ok{% else %}rating-low{% endif %}">
+                    {{ '%.1f'|format(item.rating) }}
+                </span>
+                {% endif %}
+            </div>
+            <div class="lib-card-body">
+                <h3 class="lib-card-title">{{ item.title }}</h3>
+                {% if item.year %}<div class="lib-card-meta"><span>{{ item.year }}</span></div>{% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p class="salon-shelf-empty">Aucun titre disponible pour cette sélection.</p>
+    {% endif %}
+</section>
