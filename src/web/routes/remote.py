@@ -56,7 +56,9 @@ async def _render_dunehd_bar(
         status = await asyncio.to_thread(player.get_status)
         sess.last_status = status
 
-    if status.ok and not status.is_playing:
+    if status.is_playing:
+        sess.has_started_playing = True
+    elif status.ok and not sess.is_in_startup_grace():
         dunehd_tracker.set_active_session(None)
         return HTMLResponse("")
 
@@ -153,4 +155,4 @@ async def dunehd_stop(request: Request):
     await asyncio.to_thread(player.stop)
     dunehd_tracker.cancel_task()
     dunehd_tracker.set_active_session(None)
-    return HTMLResponse("")
+    return HTMLResponse("", headers={"HX-Trigger": "playbackEnded"})

@@ -183,7 +183,23 @@
             </div>
         </div>
     </div>
-    <div id="dunehd-remote-bar" hx-get="/remote/dunehd/bar" hx-trigger="load, dunehdStarted from:body" hx-swap="innerHTML"></div>
+    <div id="dunehd-remote-bar" hx-get="/remote/dunehd/bar" hx-trigger="load, dunehdStarted from:body, dunehdRefresh from:body" hx-swap="innerHTML"></div>
+    <script>
+    (function() {
+        function refreshDuneBar() {
+            if (typeof htmx !== 'undefined') {
+                htmx.trigger(document.body, 'dunehdRefresh');
+            }
+        }
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') refreshDuneBar();
+        });
+        window.addEventListener('pageshow', function(e) {
+            if (e.persisted) refreshDuneBar();
+        });
+        window.addEventListener('online', refreshDuneBar);
+    })();
+    </script>
     <footer class="main-footer">
         <span class="footer-text">{{ app_version }}</span>
     </footer>

@@ -21,6 +21,7 @@ from loguru import logger
 
 _AUDIO_TRACK_RE = re.compile(r"^audio_track\.(\d+)\.(\w+)$")
 _SUB_TRACK_RE = re.compile(r"^subtitles_track\.(\d+)\.(\w+)$")
+_PLAYING_STATES = frozenset({"file_playback", "dvd_playback", "bluray_playback"})
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ class DuneHDStatus:
 
     @property
     def is_playing(self) -> bool:
-        return self.ok and self.player_state == "file_playback"
+        return self.ok and self.player_state in _PLAYING_STATES
 
     @property
     def is_paused(self) -> bool:
@@ -75,7 +76,11 @@ class DuneHDStatus:
             return False
         if self.playback_state == "paused":
             return True
-        return self.playback_speed == 0 and self.playback_state != "playing"
+        return self.playback_speed == 0 and self.playback_state not in (
+            "playing",
+            "buffering",
+            "initializing",
+        )
 
     @property
     def progress_percent(self) -> int:
@@ -139,19 +144,37 @@ def _parse_xml_params(xml_text: str) -> tuple[dict[str, str], Optional[str]]:
     return params, None
 
 
+def _is_dune_response_ok(params: dict[str, str]) -> bool:
+    """Vérifie si une réponse XML DuneHD représente un succès.
+
+    Sur les firmwares récents (``protocol_version="6"``, ex. Dune HD AV1 4K r24),
+    ``cmd=status`` renvoie un XML valide sans balise ``command_status="ok"`` ;
+    l'absence d'erreur avec présence de ``protocol_version`` ou ``player_state``
+    vaut succès.
+    """
+    if not params:
+        return False
+    if params.get("error_kind") or params.get("error_description"):
+        return False
+    status = params.get("command_status")
+    if status is not None:
+        return status == "ok"
+    return "protocol_version" in params or "player_state" in params
+
+
 def _parse_dune_xml(xml_text: str) -> DuneHDResult:
     """Parse la réponse XML du Dune et extrait les champs clés."""
     params, err = _parse_xml_params(xml_text)
     if err:
         return DuneHDResult(ok=False, player_state=None, error=err)
 
-    status = params.get("command_status")
-    if status == "ok":
+    if _is_dune_response_ok(params):
         return DuneHDResult(
             ok=True,
             player_state=params.get("player_state"),
             error=None,
         )
+    status = params.get("command_status")
     return DuneHDResult(
         ok=False,
         player_state=params.get("player_state"),
@@ -196,7 +219,7 @@ def _parse_dune_status(xml_text: str) -> DuneHDStatus:
     params, err = _parse_xml_params(xml_text)
     if err:
         return DuneHDStatus(ok=False, error=err)
-    if params.get("command_status") != "ok":
+    if not _is_dune_response_ok(params):
         return DuneHDStatus(
             ok=False,
             player_state=params.get("player_state"),
@@ -204,13 +227,15 @@ def _parse_dune_status(xml_text: str) -> DuneHDStatus:
             or f"command_status={params.get('command_status')}",
         )
 
+    raw_pos = _safe_int(params.get("playback_position"), 0) or 0
+    raw_dur = _safe_int(params.get("playback_duration"), 0) or 0
     return DuneHDStatus(
         ok=True,
         player_state=params.get("player_state"),
         playback_state=params.get("playback_state"),
         playback_speed=_safe_int(params.get("playback_speed"), 0) or 0,
-        position_seconds=_safe_int(params.get("playback_position"), 0) or 0,
-        duration_seconds=_safe_int(params.get("playback_duration"), 0) or 0,
+        position_seconds=max(0, raw_pos),
+        duration_seconds=max(0, raw_dur),
         volume=_safe_int(params.get("playback_volume")),
         audio_tracks=_parse_tracks(params, _AUDIO_TRACK_RE),
         current_audio_track=_safe_int(params.get("audio_track")),
@@ -312,9 +337,9 @@ class DuneHDPlayer:
         return self._command({"cmd": "main_screen"})
 
     def seek(self, position_seconds: int) -> DuneHDResult:
-        """Positionne la lecture à un instant précis (en secondes)."""
+        """Positionne la lecture à un instant précis (en secondes) via `set_playback_state`."""
         pos = max(0, int(position_seconds))
-        return self._command({"cmd": "set_playback_position", "position": str(pos)})
+        return self._command({"cmd": "set_playback_state", "position": str(pos)})
 
     def seek_relative(self, delta_seconds: int) -> DuneHDResult:
         """Avance ou recule de `delta_seconds` à partir de la position courante."""

@@ -156,7 +156,14 @@ def test_remote_controls_play_pause_seek_audio_subtitles_volume():
 
         cmds = [call.request.url.params.get("cmd") for call in route.calls]
         assert "set_playback_state" in cmds
-        assert "set_playback_position" in cmds
+        seek_calls = [
+            call.request.url.params
+            for call in route.calls
+            if call.request.url.params.get("cmd") == "set_playback_state"
+            and "position" in call.request.url.params
+        ]
+        assert len(seek_calls) == 1
+        assert seek_calls[0]["position"] == "1264"
     finally:
         dunehd_tracker.set_active_session(None)
 
@@ -196,6 +203,7 @@ def test_remote_stop_saves_position_before_stopping_dunehd(tmp_path: Path, monke
         resp = client.post("/remote/dunehd/stop")
         assert resp.status_code == 200
         assert resp.text.strip() == ""
+        assert resp.headers.get("HX-Trigger") == "playbackEnded"
         assert dunehd_tracker.active_session is None
 
         # Vérifier l'ordre exact : status AVANT main_screen
@@ -231,3 +239,139 @@ def test_viewer_select_sets_cookie_and_validates_profile(monkeypatch):
     )
     assert resp_invalid.status_code == 204
     assert resp_invalid.cookies.get(VIEWER_COOKIE_NAME) == "JP"
+
+
+# --- Régression firmware Dune HD AV1 4K (protocol_version="6", sans command_status) ---
+
+_XML_V6_STANDBY = (
+    '<?xml version="1.0" ?>'
+    "<command_result>"
+    '<param name="protocol_version" value="6"/>'
+    '<param name="player_state" value="standby"/>'
+    '<param name="playback_volume" value="80"/>'
+    '<param name="product_name" value="AV1 4K"/>'
+    "</command_result>"
+)
+
+_XML_V6_PLAYING = (
+    '<?xml version="1.0" ?>'
+    "<command_result>"
+    '<param name="protocol_version" value="6"/>'
+    '<param name="player_state" value="file_playback"/>'
+    '<param name="playback_state" value="playing"/>'
+    '<param name="playback_speed" value="256"/>'
+    '<param name="playback_position" value="315"/>'
+    '<param name="playback_duration" value="6000"/>'
+    '<param name="playback_volume" value="80"/>'
+    "</command_result>"
+)
+
+_XML_V6_PAUSED = _XML_V6_PLAYING.replace('value="playing"', 'value="paused"').replace(
+    'value="256"', 'value="0"'
+)
+
+
+@respx.mock
+def test_protocol_v6_without_command_status_supports_bar_pause_seek_and_save(
+    tmp_path: Path, monkeypatch
+):
+    """Un Dune HD r24 (protocol_version=6) omet command_status sur cmd=status."""
+    engine = create_engine(f"sqlite:///{tmp_path}/v6_dune.db")
+    SQLModel.metadata.create_all(engine)
+    monkeypatch.setattr(database, "_engine", engine)
+
+    with Session(engine) as s:
+        movie = MovieModel(title="Oklahoma Honey", year=2026, duration_seconds=6000)
+        s.add(movie)
+        s.commit()
+        s.refresh(movie)
+        movie_id = movie.id
+
+    route = respx.get("http://192.168.1.4/cgi-bin/do").mock(
+        side_effect=[
+            # 1) GET /remote/dunehd/bar
+            httpx.Response(200, text=_XML_V6_PLAYING),
+            # 2) POST /remote/dunehd/play-pause (status + set_playback_state speed=0 + refresh)
+            httpx.Response(200, text=_XML_V6_PLAYING),
+            httpx.Response(200, text=_XML_V6_PAUSED),
+            httpx.Response(200, text=_XML_V6_PAUSED),
+            # 3) POST /remote/dunehd/seek delta=+30 (status + set_playback_state position=345 + refresh)
+            httpx.Response(200, text=_XML_V6_PAUSED),
+            httpx.Response(200, text=_XML_V6_PAUSED),
+            httpx.Response(200, text=_XML_V6_PAUSED),
+            # 4) poll_once sauvegarde position en base
+            httpx.Response(200, text=_XML_V6_PLAYING),
+        ]
+    )
+    dunehd_tracker.set_active_session(
+        ActiveDuneSession(
+            profile=DUNE_PROFILE,
+            viewer_name="JP",
+            entity_type="movie",
+            entity_id=movie_id,
+            title="Oklahoma Honey",
+        )
+    )
+    try:
+        client = _lan_client()
+
+        bar = client.get("/remote/dunehd/bar")
+        assert bar.status_code == 200
+        assert "05:15" in bar.text
+        assert "1:40:00" in bar.text
+        assert "dunehd-remote-progress-track" in bar.text
+
+        paused = client.post("/remote/dunehd/play-pause")
+        assert paused.status_code == 200
+        assert "Reprendre" in paused.text
+
+        sought = client.post("/remote/dunehd/seek", data={"delta": "30"})
+        assert sought.status_code == 200
+
+        # Vérifier les commandes effectivement envoyées au DuneHD
+        sent = [dict(call.request.url.params) for call in route.calls]
+        assert {"cmd": "set_playback_state", "speed": "0"} in sent
+        assert {"cmd": "set_playback_state", "position": "345"} in sent
+
+        # Vérifier la sauvegarde de position en base via poll_once()
+        assert dunehd_tracker.poll_once() is True
+        with Session(engine) as s:
+            st = viewer_state.get_state(s, "JP", "movie", movie_id)
+            assert st.position_seconds == 315
+            assert st.duration_seconds == 6000
+    finally:
+        dunehd_tracker.set_active_session(None)
+
+
+@respx.mock
+def test_startup_grace_keeps_bar_alive_while_dune_leaves_standby():
+    """Pendant les premières secondes après play, standby/navigator ne tue pas la barre."""
+    respx.get("http://192.168.1.4/cgi-bin/do").mock(
+        return_value=httpx.Response(200, text=_XML_V6_STANDBY)
+    )
+    dunehd_tracker.set_active_session(
+        ActiveDuneSession(
+            profile=DUNE_PROFILE,
+            viewer_name="JP",
+            entity_type="movie",
+            entity_id=99,
+            title="Chargement...",
+        )
+    )
+    try:
+        client = _lan_client()
+        resp = client.get("/remote/dunehd/bar")
+        assert resp.status_code == 200
+        assert "Chargement..." in resp.text
+        assert dunehd_tracker.active_session is not None
+        assert dunehd_tracker.poll_once() is True
+    finally:
+        dunehd_tracker.set_active_session(None)
+
+
+def test_base_html_refreshes_dunehd_bar_on_mobile_screen_wake():
+    """Au réveil de l'écran mobile (visibilitychange), la barre DuneHD se recharge."""
+    root = Path(__file__).resolve().parents[3]
+    base_html = (root / "src/web/templates/base.html").read_text(encoding="utf-8")
+    assert "dunehdRefresh" in base_html
+    assert "visibilitychange" in base_html
