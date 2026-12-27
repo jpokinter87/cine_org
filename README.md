@@ -1631,9 +1631,8 @@ Les actions sensibles (suppression de fiches, corbeille, sandbox, fusion…) et 
 
 La page d'accueil (`/`) est pensée comme un écran **« Salon »** personnalisé selon le profil spectateur actif :
 
-- **Reprendre la lecture** : films et épisodes en cours (au-delà de **30 secondes** de lecture — les ouvertures plus courtes sont ignorées pour éviter d'encombrer la zone) avec position sauvegardée, barre de progression, bouton direct *Reprendre* et croix **`×`** en haut à droite de chaque jaquette pour retirer un titre en un clic
-- **Ma liste À voir** : raccourci vers les titres mis de côté par le spectateur actif
-- **Vitrine d'accueil (3 modes mémorisés)** : bascule en un clic sans rechargement entre **Ajouts récents** (derniers entrés en base), **Sorties récentes** (les plus récents par année de sortie) et **Surprends-moi** (sélection aléatoire de titres non encore vus par le spectateur actif, avec bouton *↻ Autre sélection*)
+- **Vitrine d'accueil (4 onglets mémorisés)** : bascule en un clic sans rechargement entre **Ajouts récents** (derniers entrés en base), **Sorties récentes** (les plus récents par année de sortie), **Surprends-moi** (sélection aléatoire de titres non encore vus par le spectateur actif, avec bouton *↻ Autre sélection*) et **Lectures en cours** (avec badge compteur, barre d'avancement, bouton *Reprendre* et croix **`×`** de retrait — seules les lectures de plus de **30 secondes** sont mémorisées)
+- **Ma liste À voir** : raccourci vers les titres mis de côté par le spectateur actif (affiché sous la vitrine principale)
 - **Bandeau d'administration discret** (machine maître uniquement) : compteurs globaux et accès rapide à l'importation des fichiers en attente
 
 ### Bibliothèque

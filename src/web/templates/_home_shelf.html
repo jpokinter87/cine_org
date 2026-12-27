@@ -1,4 +1,8 @@
-<section class="salon-section">
+<section class="salon-section"
+         hx-get="/home-shelf?shelf={{ shelf }}"
+         hx-trigger="playbackEnded from:body"
+         hx-target="#salon-shelf-container"
+         hx-swap="innerHTML">
     <div class="salon-section-header salon-shelf-header">
         <div class="salon-shelf-tabs" role="tablist" aria-label="Affichage de la vidéothèque">
             <button type="button"
@@ -28,6 +32,20 @@
                     hx-swap="innerHTML">
                 Surprends-moi
             </button>
+            <button type="button"
+                    id="tab-resume"
+                    role="tab"
+                    aria-selected="{{ 'true' if shelf == 'resume' else 'false' }}"
+                    class="salon-shelf-tab{% if shelf == 'resume' %} active{% elif resume_count and resume_count > 0 %} salon-tab-resume-pending{% else %} salon-tab-disabled{% endif %}"
+                    {% if not (resume_count and resume_count > 0) and shelf != 'resume' %}disabled{% endif %}
+                    hx-get="/home-shelf?shelf=resume"
+                    hx-target="#salon-shelf-container"
+                    hx-swap="innerHTML">
+                Lectures en cours
+                {% if resume_count and resume_count > 0 %}
+                <span class="salon-tab-count">{{ resume_count }}</span>
+                {% endif %}
+            </button>
         </div>
         <div class="salon-shelf-actions">
             {% if shelf == 'surprise' %}
@@ -40,41 +58,91 @@
                 ↻ Autre sélection
             </button>
             {% endif %}
+            {% if shelf_see_all_url %}
             <a href="{{ shelf_see_all_url }}" class="salon-see-all">{{ shelf_see_all_label }}</a>
+            {% endif %}
         </div>
     </div>
 
-    {% if shelf_items %}
-    <div class="salon-row">
-        {% for item in shelf_items %}
-        <a href="{{ item.href }}" class="lib-card salon-card">
-            <div class="lib-card-poster">
-                {% if item.poster_url %}
-                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
-                {% else %}
-                <div class="lib-card-no-poster">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+    {% if shelf == 'resume' %}
+        {% if shelf_items %}
+        <div class="salon-row">
+            {% for item in shelf_items %}
+            <div class="salon-resume-card">
+                <div class="salon-resume-poster-wrap">
+                    <a href="{{ item.href }}" class="salon-poster-link">
+                        {% if item.poster_url %}
+                        <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
+                        {% else %}
+                        <div class="lib-card-no-poster">
+                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+                        </div>
+                        {% endif %}
+                        <span class="salon-resume-time">{{ item.pos_label }}</span>
+                        {% if item.progress_percent > 0 %}
+                        <div class="salon-resume-track">
+                            <div class="salon-resume-fill" style="width: {{ item.progress_percent }}%"></div>
+                        </div>
+                        {% endif %}
+                    </a>
+                    <button type="button"
+                            class="salon-resume-dismiss"
+                            hx-post="/library/playback/clear"
+                            hx-vals='{"entity_type": "{{ item.type }}", "entity_id": {{ item.id }}}'
+                            hx-swap="none"
+                            title="Retirer des lectures en cours"
+                            aria-label="Retirer {{ item.title }} des lectures en cours">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
                 </div>
-                {% endif %}
-                <div class="lib-card-badges">
-                    <span class="lib-card-type {{ 'badge-film' if item.type == 'movie' else 'badge-series' }}">
-                        {{ 'Film' if item.type == 'movie' else 'Série' }}
-                    </span>
+                <div class="salon-resume-body">
+                    <a href="{{ item.href }}" class="salon-card-title">{{ item.title }}</a>
+                    <span class="salon-card-sub">{{ item.subtitle }}</span>
+                    <button type="button" class="salon-resume-play"
+                            hx-post="{{ item.play_url }}"
+                            hx-swap="outerHTML">
+                        Reprendre
+                    </button>
                 </div>
-                {% if item.rating %}
-                <span class="lib-card-rating {% if item.rating >= 7 %}rating-good{% elif item.rating >= 5 %}rating-ok{% else %}rating-low{% endif %}">
-                    {{ '%.1f'|format(item.rating) }}
-                </span>
-                {% endif %}
             </div>
-            <div class="lib-card-body">
-                <h3 class="lib-card-title">{{ item.title }}</h3>
-                {% if item.year %}<div class="lib-card-meta"><span>{{ item.year }}</span></div>{% endif %}
-            </div>
-        </a>
-        {% endfor %}
-    </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="salon-shelf-empty">Aucune lecture en cours pour le moment (seules les lectures de plus de 30 s sont mémorisées).</p>
+        {% endif %}
     {% else %}
-    <p class="salon-shelf-empty">Aucun titre disponible pour cette sélection.</p>
+        {% if shelf_items %}
+        <div class="salon-row">
+            {% for item in shelf_items %}
+            <a href="{{ item.href }}" class="lib-card salon-card">
+                <div class="lib-card-poster">
+                    {% if item.poster_url %}
+                    <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
+                    {% else %}
+                    <div class="lib-card-no-poster">
+                        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
+                    </div>
+                    {% endif %}
+                    <div class="lib-card-badges">
+                        <span class="lib-card-type {{ 'badge-film' if item.type == 'movie' else 'badge-series' }}">
+                            {{ 'Film' if item.type == 'movie' else 'Série' }}
+                        </span>
+                    </div>
+                    {% if item.rating %}
+                    <span class="lib-card-rating {% if item.rating >= 7 %}rating-good{% elif item.rating >= 5 %}rating-ok{% else %}rating-low{% endif %}">
+                        {{ '%.1f'|format(item.rating) }}
+                    </span>
+                    {% endif %}
+                </div>
+                <div class="lib-card-body">
+                    <h3 class="lib-card-title">{{ item.title }}</h3>
+                    {% if item.year %}<div class="lib-card-meta"><span>{{ item.year }}</span></div>{% endif %}
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="salon-shelf-empty">Aucun titre disponible pour cette sélection.</p>
+        {% endif %}
     {% endif %}
 </section>

@@ -10949,6 +10949,50 @@ details[open] > .maint-issue-toggle::before {
     font-weight: 600;
 }
 
+.salon-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 0.35rem;
+    margin-left: 0.35rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+    color: var(--accent);
+}
+
+.salon-shelf-tab.active .salon-tab-count {
+    background: color-mix(in srgb, var(--on-accent) 20%, transparent);
+    color: var(--on-accent);
+}
+
+.salon-shelf-tab.salon-tab-resume-pending {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    color: var(--text-primary);
+}
+
+.salon-shelf-tab.salon-tab-resume-pending.surprise-glow {
+    animation: surpriseReveal 3s ease both;
+}
+
+.salon-shelf-tab.salon-tab-disabled,
+.salon-shelf-tab:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+    color: var(--text-muted);
+    border-color: var(--border-subtle);
+}
+
+.salon-shelf-tab.salon-tab-disabled:hover,
+.salon-shelf-tab:disabled:hover {
+    border-color: var(--border-subtle);
+    color: var(--text-muted);
+}
+
 .salon-shelf-actions {
     display: inline-flex;
     align-items: center;

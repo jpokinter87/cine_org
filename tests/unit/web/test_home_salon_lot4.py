@@ -83,26 +83,36 @@ def test_home_salon_displays_resume_watchlist_and_recent_additions_per_viewer(
     r_pat = client_pat.get("/")
     assert r_pat.status_code == 200
     html_pat = r_pat.text
-    # Section Reprendre la lecture avec film + épisode S01E03 et timestamps
-    assert "Reprendre la lecture" in html_pat
-    assert "Old Classic" in html_pat
-    assert "25:00" in html_pat
-    assert "Severance" in html_pat
-    assert "S01E03" in html_pat
-    assert "15:00" in html_pat
+    # Onglet Lectures en cours avec badge compteur "2" et mise en évidence (sans pousser le carrousel)
+    assert "Lectures en cours" in html_pat
+    assert '<span class="salon-tab-count">2</span>' in html_pat
+    assert "salon-tab-resume-pending" in html_pat
+    assert "salon-tab-disabled" not in html_pat
     # Section Ma liste À voir
     assert "Ma liste À voir" in html_pat
     assert "Fresh Arrival" in html_pat
-    # Section Ajouts récents
+    # Onglet Ajouts récents
     assert "Ajouts récents" in html_pat
     # Pas de bandeau admin pour le LAN
     assert "Importer les téléchargements" not in html_pat
 
-    # JP n'a aucune lecture en cours ni watchlist : ces sections ne s'affichent pas
+    # Cliquer sur l'onglet Lectures en cours affiche film + épisode S01E03 et timestamps
+    r_pat_resume = client_pat.get("/home-shelf?shelf=resume")
+    assert r_pat_resume.status_code == 200
+    assert "Old Classic" in r_pat_resume.text
+    assert "25:00" in r_pat_resume.text
+    assert "Severance" in r_pat_resume.text
+    assert "S01E03" in r_pat_resume.text
+    assert "15:00" in r_pat_resume.text
+
+    # JP n'a aucune lecture en cours ni watchlist : onglet grisé, pas de badge ni Ma liste À voir
     r_jp = client_jp.get("/")
     assert r_jp.status_code == 200
     html_jp = r_jp.text
-    assert "Reprendre la lecture" not in html_jp
+    tab_resume_jp = html_jp.split('id="tab-resume"')[1].split("</button>")[0]
+    assert "salon-tab-count" not in tab_resume_jp
+    assert "salon-tab-disabled" in tab_resume_jp
+    assert "salon-tab-resume-pending" not in tab_resume_jp
     assert "Ma liste À voir" not in html_jp
     assert "Ajouts récents" in html_jp
     # Bandeau admin présent sur la machine maître
