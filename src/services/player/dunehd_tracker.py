@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from typing import Optional
 
 from loguru import logger
@@ -11,6 +12,9 @@ from loguru import logger
 from src.infrastructure.persistence.database import session_scope
 from src.services import viewer_state
 from src.services.player.dunehd_player import DuneHDPlayer, DuneHDStatus
+
+# Délai de grâce au démarrage (le temps que le boîtier sorte de veille et ouvre le SMB)
+STARTUP_GRACE_SECONDS = 15.0
 
 
 @dataclass
@@ -24,6 +28,16 @@ class ActiveDuneSession:
     title: str
     pending_seek_seconds: int = 0
     last_status: Optional[DuneHDStatus] = None
+    started_at: float = field(default_factory=time.monotonic)
+    has_started_playing: bool = False
+    logged_first_status: bool = False
+
+    def is_in_startup_grace(self) -> bool:
+        """Indique si la session est encore dans la fenêtre initiale de chargement."""
+        return (
+            not self.has_started_playing
+            and (time.monotonic() - self.started_at) < STARTUP_GRACE_SECONDS
+        )
 
 
 class DuneHDTracker:
@@ -113,10 +127,31 @@ class DuneHDTracker:
             return True
 
         if not status.is_playing:
-            self.active_session = None
-            return False
+            if sess.is_in_startup_grace():
+                return True
+            self._consecutive_idle += 1
+            # Attendre 2 cycles hors-lecture consécutifs (évite les faux arrêts lors d'un seek)
+            if self._consecutive_idle >= 2:
+                self.active_session = None
+                return False
+            return True
 
+        sess.has_started_playing = True
         self._consecutive_idle = 0
+
+        if not sess.logged_first_status:
+            sess.logged_first_status = True
+            logger.info(
+                "DuneHD status actif ({}) : state={} playback={} speed={} pos={}s dur={}s audio={} sub={}",
+                sess.title,
+                status.player_state,
+                status.playback_state,
+                status.playback_speed,
+                status.position_seconds,
+                status.duration_seconds,
+                len(status.audio_tracks),
+                len(status.subtitle_tracks),
+            )
 
         # Si le firmware a ignoré `position=` au lancement, appliquer un seek de repli
         if sess.pending_seek_seconds >= viewer_state.MIN_RESUME_SECONDS:

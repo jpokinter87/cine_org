@@ -245,7 +245,7 @@ def test_dunehd_control_commands():
     assert route.calls[-1].request.url.params["speed"] == "256"
 
     assert player.seek_relative(30).ok is True
-    assert route.calls[-1].request.url.params["cmd"] == "set_playback_position"
+    assert route.calls[-1].request.url.params["cmd"] == "set_playback_state"
     assert route.calls[-1].request.url.params["position"] == "1264"
 
     assert player.set_audio_track(1).ok is True
@@ -290,7 +290,8 @@ def test_dunehd_tracker_persists_progress_applies_fallback_seek_and_finishes(
             httpx.Response(200, text=_XML_OK),  # fallback seek(1200)
             httpx.Response(200, text=_XML_STATUS_PLAYING),  # poll 2: pos=1234 -> save
             httpx.Response(200, text=xml_near_end),  # poll 3: >= 90% -> auto watched
-            httpx.Response(200, text=_XML_STATUS_NAVIGATOR),  # poll 4: stopped
+            httpx.Response(200, text=_XML_STATUS_NAVIGATOR),  # poll 4: 1er idle
+            httpx.Response(200, text=_XML_STATUS_NAVIGATOR),  # poll 5: 2e idle -> stop
         ]
     )
 
@@ -308,7 +309,7 @@ def test_dunehd_tracker_persists_progress_applies_fallback_seek_and_finishes(
 
     # Poll 1 : Dune a démarré à 2s malgré pending_seek=1200 -> applique seek(1200)
     assert tracker.poll_once() is True
-    assert route.calls[-1].request.url.params["cmd"] == "set_playback_position"
+    assert route.calls[-1].request.url.params["cmd"] == "set_playback_state"
     assert route.calls[-1].request.url.params["position"] == "1200"
     assert tracker.active_session.pending_seek_seconds == 0
 
@@ -326,7 +327,8 @@ def test_dunehd_tracker_persists_progress_applies_fallback_seek_and_finishes(
         assert st.watched is True
         assert st.position_seconds == 0
 
-    # Poll 4 : retour au navigateur -> session terminée
+    # Poll 4 & 5 : 2 retours consécutifs au navigateur -> session terminée
+    assert tracker.poll_once() is True
     assert tracker.poll_once() is False
     assert tracker.active_session is None
 
