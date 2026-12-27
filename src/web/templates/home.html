@@ -88,43 +88,9 @@
 </section>
 {% endif %}
 
-{% if recent_items %}
-<section class="salon-section">
-    <div class="salon-section-header">
-        <h2 class="section-title">Ajouts récents</h2>
-        <a href="/library/?sort=created_at&order=desc" class="salon-see-all">Tout voir →</a>
-    </div>
-    <div class="salon-row">
-        {% for item in recent_items %}
-        <a href="{{ item.href }}" class="lib-card salon-card">
-            <div class="lib-card-poster">
-                {% if item.poster_url %}
-                <img src="{{ item.poster_url }}" alt="{{ item.title }}" loading="lazy">
-                {% else %}
-                <div class="lib-card-no-poster">
-                    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/></svg>
-                </div>
-                {% endif %}
-                <div class="lib-card-badges">
-                    <span class="lib-card-type {{ 'badge-film' if item.type == 'movie' else 'badge-series' }}">
-                        {{ 'Film' if item.type == 'movie' else 'Série' }}
-                    </span>
-                </div>
-                {% if item.rating %}
-                <span class="lib-card-rating {% if item.rating >= 7 %}rating-good{% elif item.rating >= 5 %}rating-ok{% else %}rating-low{% endif %}">
-                    {{ '%.1f'|format(item.rating) }}
-                </span>
-                {% endif %}
-            </div>
-            <div class="lib-card-body">
-                <h3 class="lib-card-title">{{ item.title }}</h3>
-                {% if item.year %}<div class="lib-card-meta"><span>{{ item.year }}</span></div>{% endif %}
-            </div>
-        </a>
-        {% endfor %}
-    </div>
-</section>
-{% endif %}
+<div id="salon-shelf-container">
+    {% include "_home_shelf.html" %}
+</div>
 
 <section class="salon-stats-footer">
     <a href="/library/?type=movie" class="salon-stat-pill"><strong>{{ movie_count }}</strong> Films</a>

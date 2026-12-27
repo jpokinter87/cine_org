@@ -10,7 +10,9 @@ Affiche pour le spectateur actif :
 
 from __future__ import annotations
 
+import random
 from datetime import datetime
+from typing import Optional
 
 from fastapi import APIRouter, Request
 from sqlalchemy import func
@@ -29,6 +31,10 @@ from ..viewer import get_current_viewer
 from .library.helpers import _best_rating, _effective_poster_url
 
 router = APIRouter()
+
+_HOME_SHELF_COOKIE = "cineorg_home_shelf"
+_HOME_SHELF_COOKIE_MAX_AGE = 60 * 60 * 24 * 365  # 1 an
+_VALID_SHELVES = ("recent", "releases", "surprise")
 
 
 def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
@@ -213,10 +219,137 @@ def _build_recent_additions(session, limit: int = 12) -> list[dict]:
     return combined[:limit]
 
 
+def _build_recent_releases(session, limit: int = 12) -> list[dict]:
+    """Retourne les films et séries les plus récemment sortis (year DESC, note DESC)."""
+    movies = session.exec(
+        select(MovieModel)
+        .where(MovieModel.year.is_not(None))  # type: ignore[union-attr]
+        .order_by(MovieModel.year.desc(), MovieModel.id.desc())  # type: ignore[union-attr]
+        .limit(limit * 2)
+    ).all()
+    series = session.exec(
+        select(SeriesModel)
+        .where(SeriesModel.year.is_not(None))  # type: ignore[union-attr]
+        .order_by(SeriesModel.year.desc(), SeriesModel.id.desc())  # type: ignore[union-attr]
+        .limit(limit * 2)
+    ).all()
+
+    combined: list[dict] = []
+    for m in movies:
+        combined.append(
+            {
+                "type": "movie",
+                "id": m.id,
+                "title": m.title,
+                "year": m.year,
+                "href": f"/library/movies/{m.id}",
+                "poster_url": _effective_poster_url(m.poster_override, m.poster_path),
+                "rating": _best_rating(m.vote_average, m.imdb_rating),
+            }
+        )
+    for s in series:
+        combined.append(
+            {
+                "type": "series",
+                "id": s.id,
+                "title": s.title,
+                "year": s.year,
+                "href": f"/library/series/{s.id}",
+                "poster_url": _effective_poster_url(s.poster_override, s.poster_path),
+                "rating": _best_rating(s.vote_average, s.imdb_rating),
+            }
+        )
+    combined.sort(
+        key=lambda x: (x["year"] or 0, x["rating"] or 0.0, x["id"] or 0),
+        reverse=True,
+    )
+    return combined[:limit]
+
+
+def _build_surprise_selection(session, viewer: str, limit: int = 12) -> list[dict]:
+    """Sélection aléatoire de titres non encore vus par le spectateur actif."""
+    watched_movies = viewer_state.get_watched_ids(session, viewer, "movie")
+    watched_series = viewer_state.get_watched_ids(session, viewer, "series")
+
+    all_movies = session.exec(select(MovieModel)).all()
+    all_series = session.exec(select(SeriesModel)).all()
+
+    unwatched_pool: list[dict] = []
+    fallback_pool: list[dict] = []
+
+    for m in all_movies:
+        entry = {
+            "type": "movie",
+            "id": m.id,
+            "title": m.title,
+            "year": m.year,
+            "href": f"/library/movies/{m.id}",
+            "poster_url": _effective_poster_url(m.poster_override, m.poster_path),
+            "rating": _best_rating(m.vote_average, m.imdb_rating),
+        }
+        fallback_pool.append(entry)
+        if m.id not in watched_movies:
+            unwatched_pool.append(entry)
+
+    for s in all_series:
+        entry = {
+            "type": "series",
+            "id": s.id,
+            "title": s.title,
+            "year": s.year,
+            "href": f"/library/series/{s.id}",
+            "poster_url": _effective_poster_url(s.poster_override, s.poster_path),
+            "rating": _best_rating(s.vote_average, s.imdb_rating),
+        }
+        fallback_pool.append(entry)
+        if s.id not in watched_series:
+            unwatched_pool.append(entry)
+
+    pool = unwatched_pool if unwatched_pool else fallback_pool
+    if len(pool) <= limit:
+        random.shuffle(pool)
+        return pool
+    return random.sample(pool, limit)
+
+
+def _resolve_shelf(request: Request, shelf_param: Optional[str] = None) -> str:
+    if shelf_param in _VALID_SHELVES:
+        return shelf_param
+    cookies = getattr(request, "cookies", None) or {}
+    from_cookie = cookies.get(_HOME_SHELF_COOKIE)
+    if from_cookie in _VALID_SHELVES:
+        return from_cookie
+    return "recent"
+
+
+def _build_shelf_context(session, viewer: str, shelf: str) -> dict:
+    if shelf == "releases":
+        items = _build_recent_releases(session, limit=12)
+        see_all_url = "/library/?sort=year&order=desc"
+        see_all_label = "Tout voir →"
+    elif shelf == "surprise":
+        items = _build_surprise_selection(session, viewer, limit=12)
+        see_all_url = "/library/suggest"
+        see_all_label = "Affiner →"
+    else:
+        shelf = "recent"
+        items = _build_recent_additions(session, limit=12)
+        see_all_url = "/library/?sort=created_at&order=desc"
+        see_all_label = "Tout voir →"
+
+    return {
+        "shelf": shelf,
+        "shelf_items": items,
+        "shelf_see_all_url": see_all_url,
+        "shelf_see_all_label": see_all_label,
+    }
+
+
 @router.get("/")
-async def home(request: Request):
-    """Page d'accueil orientée Salon avec reprise, watchlist et ajouts récents."""
+async def home(request: Request, shelf: Optional[str] = None):
+    """Page d'accueil orientée Salon avec reprise, watchlist et vitrine 3 modes."""
     viewer = get_current_viewer(request)
+    active_shelf = _resolve_shelf(request, shelf)
     with session_scope() as session:
         movie_count = session.exec(select(func.count()).select_from(MovieModel)).one()
         series_count = session.exec(select(func.count()).select_from(SeriesModel)).one()
@@ -230,7 +363,7 @@ async def home(request: Request):
         ).one()
         in_progress = _build_in_progress(session, viewer, limit=8)
         watchlist_items = _build_watchlist(session, viewer, limit=8)
-        recent_items = _build_recent_additions(session, limit=12)
+        shelf_ctx = _build_shelf_context(session, viewer, active_shelf)
 
     return templates.TemplateResponse(
         request,
@@ -243,9 +376,28 @@ async def home(request: Request):
             "pending_count": pending_count,
             "in_progress": in_progress,
             "watchlist_items": watchlist_items,
-            "recent_items": recent_items,
+            **shelf_ctx,
         },
     )
+
+
+@router.get("/home-shelf")
+async def home_shelf(request: Request, shelf: str = "recent"):
+    """Fragment HTMX de la vitrine d'accueil (Ajouts récents / Sorties récentes / Surprends-moi)."""
+    viewer = get_current_viewer(request)
+    chosen = shelf if shelf in _VALID_SHELVES else "recent"
+    with session_scope() as session:
+        shelf_ctx = _build_shelf_context(session, viewer, chosen)
+
+    response = templates.TemplateResponse(request, "_home_shelf.html", shelf_ctx)
+    response.set_cookie(
+        key=_HOME_SHELF_COOKIE,
+        value=chosen,
+        max_age=_HOME_SHELF_COOKIE_MAX_AGE,
+        samesite="lax",
+        path="/",
+    )
+    return response
 
 
 @router.get("/resume-section")
