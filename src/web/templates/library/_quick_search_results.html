@@ -1,4 +1,4 @@
-{% if q and q|length >= 2 %}
+{% if has_query %}
     {% if movies or series or people %}
         {% if movies %}
         <div class="qs-group">
@@ -37,13 +37,13 @@
         {% endif %}
 
         <div class="qs-footer">
-            <a href="/library/?q={{ q | urlencode }}" class="qs-all-link" data-qs-item>
-                Voir tous les résultats pour « {{ q }} » →
+            <a href="{{ all_results_url }}" class="qs-all-link" data-qs-item>
+                Voir tous les résultats dans la bibliothèque{% if q %} pour « {{ q }} »{% endif %} →
             </a>
         </div>
     {% else %}
-        <div class="qs-empty">Aucun résultat pour « {{ q }} ».</div>
+        <div class="qs-empty">Aucun résultat{% if q %} pour « {{ q }} »{% endif %} avec ces critères.</div>
     {% endif %}
 {% else %}
-    <div class="qs-hint">Tapez au moins 2 caractères pour rechercher un film, une série ou une personne…</div>
+    <div class="qs-hint">Tapez au moins 2 caractères ou choisissez un ou plusieurs critères ci-dessus…</div>
 {% endif %}

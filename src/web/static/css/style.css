@@ -11252,9 +11252,32 @@ details[open] > .maint-issue-toggle::before {
 
 /* ── Recherche rapide globale (Ctrl+K / /) ───────────────────────────── */
 .qs-trigger-btn {
-    background: transparent;
-    border: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.65rem;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    color: var(--text-primary);
     cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.qs-trigger-btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface));
+}
+
+.qs-nav-kbd {
+    font-size: 0.68rem;
+    line-height: 1;
+    padding: 0.12rem 0.32rem;
+    border-radius: 3px;
+    background: var(--bg-deep);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
 }
 
 .qs-overlay {
@@ -11265,7 +11288,7 @@ details[open] > .maint-issue-toggle::before {
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 12vh 1rem 2rem;
+    padding: 10vh 1rem 2rem;
 }
 
 .qs-overlay[hidden] {
@@ -11273,9 +11296,9 @@ details[open] > .maint-issue-toggle::before {
 }
 
 .qs-dialog {
-    width: min(94vw, 600px);
+    width: min(94vw, 680px);
     background: var(--bg-card);
-    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
     border-radius: var(--radius-md);
     box-shadow: 0 24px 64px color-mix(in srgb, var(--bg-deep) 85%, transparent);
     overflow: hidden;
@@ -11287,7 +11310,52 @@ details[open] > .maint-issue-toggle::before {
     gap: 0.6rem;
     padding: 0.75rem 1rem;
     border-bottom: 1px solid var(--border-subtle);
-    color: var(--text-muted);
+    color: var(--accent);
+}
+
+.qs-filters-row {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    padding: 0.55rem 1rem;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.qs-filter-select {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 0.28rem 0.5rem;
+    font-size: 0.78rem;
+}
+
+.qs-filter-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0.2rem 0.35rem;
+}
+
+.qs-submit-btn {
+    margin-left: auto;
+    padding: 0.32rem 0.75rem;
+    border-radius: var(--radius-sm);
+    border: none;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.qs-submit-btn:hover {
+    filter: brightness(1.08);
 }
 
 .qs-input {
