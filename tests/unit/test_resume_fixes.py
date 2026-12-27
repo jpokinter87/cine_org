@@ -114,11 +114,16 @@ def test_home_resume_card_has_dismiss_button_and_resume_section_endpoint(
     assert "Lectures en cours" in r_home.text
     assert '<span class="salon-tab-count">1</span>' in r_home.text
 
-    # L'onglet Lectures en cours affiche le bouton de retrait et le timecode
+    # L'onglet Lectures en cours affiche le bouton de retrait, le timecode, et isole hx-target="this"
     r_tab = client.get("/home-shelf?shelf=resume")
     assert r_tab.status_code == 200
     assert "/library/playback/clear" in r_tab.text
     assert "30:00" in r_tab.text
+    # Le bouton Reprendre cible uniquement lui-même (évite d'écraser toute la section par héritage HTMX)
+    play_btn = r_tab.text.split('class="salon-resume-play"')[1].split("</button>")[0]
+    assert 'hx-target="this"' in play_btn
+    assert '<section class="salon-section">' in r_tab.text
+    assert 'hx-disinherit="hx-target hx-swap"' in r_home.text
 
     # Mise à jour en base -> /home-shelf?shelf=resume renvoie immédiatement le nouveau timecode
     with Session(engine) as s:
