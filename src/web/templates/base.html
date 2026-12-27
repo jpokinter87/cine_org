@@ -101,13 +101,14 @@
             {% if is_master_request(request) %}
             <li><a href="/import" class="nav-link {% block nav_import %}{% endblock %}">Import</a></li>
             {% endif %}
-            <li><a href="/library" class="nav-link {% block nav_library %}{% endblock %}">Bibliothèque</a></li>
-            <li><a href="/library/collections" class="nav-link {% block nav_collections %}{% endblock %}">Collections</a></li>
             <li>
-                <button type="button" class="nav-link nav-link-icon qs-trigger-btn" onclick="openQuickSearch()" title="Recherche rapide (/ ou Ctrl+K)" aria-label="Recherche rapide">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <button type="button" class="nav-link qs-trigger-btn" onclick="openQuickSearch()" title="Recherche rapide et avancée (/ ou Ctrl+K)" aria-label="Recherche rapide et avancée">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="9.5" r="6"/><line x1="14" y1="14" x2="22" y2="22"/></svg>
+                    <kbd class="qs-nav-kbd">/</kbd>
                 </button>
             </li>
+            <li><a href="/library" class="nav-link {% block nav_library %}{% endblock %}">Bibliothèque</a></li>
+            <li><a href="/library/collections" class="nav-link {% block nav_collections %}{% endblock %}">Collections</a></li>
             {% if is_master_request(request) %}
             <li><a href="/quality" class="nav-link {% block nav_quality %}{% endblock %}">Qualité</a></li>
             <li><a href="/maintenance" class="nav-link nav-link-icon {% block nav_maintenance %}{% endblock %}" title="Maintenance">
@@ -127,19 +128,58 @@
         {% block content %}{% endblock %}
     </main>
     <div id="quick-search-overlay" class="qs-overlay" hidden onclick="if (event.target === this) closeQuickSearch()">
-        <div class="qs-dialog" role="dialog" aria-modal="true" aria-label="Recherche rapide">
-            <div class="qs-input-row">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                <input type="search" id="quick-search-input" name="q" class="qs-input"
-                       placeholder="Rechercher un film, une série, un réalisateur…"
-                       autocomplete="off"
-                       hx-get="/library/quick-search"
-                       hx-trigger="keyup changed delay:200ms, search"
-                       hx-target="#quick-search-results">
-                <kbd class="qs-kbd">Esc</kbd>
-            </div>
+        <div class="qs-dialog" role="dialog" aria-modal="true" aria-label="Recherche rapide et avancée">
+            <form id="quick-search-form" action="/library/" method="get"
+                  hx-get="/library/quick-search"
+                  hx-trigger="keyup changed delay:200ms from:#quick-search-input, search from:#quick-search-input, change from:select, change from:input[type=checkbox]"
+                  hx-target="#quick-search-results">
+                <div class="qs-input-row">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.5" cy="9.5" r="6"/><line x1="14" y1="14" x2="22" y2="22"/></svg>
+                    <input type="search" id="quick-search-input" name="q" class="qs-input"
+                           placeholder="Titre, réalisateur, acteur — ou combinez les critères ci-dessous…"
+                           autocomplete="off">
+                    <kbd class="qs-kbd">Esc</kbd>
+                </div>
+                <div class="qs-filters-row">
+                    <select name="type" class="qs-filter-select" aria-label="Type">
+                        <option value="all">Tous</option>
+                        <option value="movie">Films</option>
+                        <option value="series">Séries</option>
+                    </select>
+                    <select name="min_rating" class="qs-filter-select" aria-label="Note minimale">
+                        <option value="">Note min.</option>
+                        <option value="6">≥ 6 / 10</option>
+                        <option value="7">≥ 7 / 10</option>
+                        <option value="8">≥ 8 / 10</option>
+                    </select>
+                    <select name="decade" class="qs-filter-select" aria-label="Décennie">
+                        <option value="">Décennie</option>
+                        <option value="2020">2020s</option>
+                        <option value="2010">2010s</option>
+                        <option value="2000">2000s</option>
+                        <option value="1990">1990s</option>
+                        <option value="1980">1980s</option>
+                        <option value="classic">&lt; 1980</option>
+                    </select>
+                    <select name="max_duration" class="qs-filter-select" aria-label="Durée maximale">
+                        <option value="">Durée max.</option>
+                        <option value="90">≤ 1h30</option>
+                        <option value="120">≤ 2h00</option>
+                        <option value="150">≤ 2h30</option>
+                    </select>
+                    <label class="qs-filter-check">
+                        <input type="checkbox" name="unwatched" value="1">
+                        Non-vus
+                    </label>
+                    <label class="qs-filter-check">
+                        <input type="checkbox" name="watchlist" value="1">
+                        À voir
+                    </label>
+                    <button type="submit" class="qs-submit-btn">Ouvrir la grille</button>
+                </div>
+            </form>
             <div id="quick-search-results" class="qs-results">
-                <div class="qs-hint">Tapez au moins 2 caractères pour rechercher un film, une série ou une personne…</div>
+                <div class="qs-hint">Tapez au moins 2 caractères ou choisissez un ou plusieurs critères ci-dessus…</div>
             </div>
         </div>
     </div>

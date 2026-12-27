@@ -1671,7 +1671,7 @@ La barre de filtres en haut de la bibliothèque permet de combiner librement plu
 | **Tri** | Par titre, année, note, résolution, codec vidéo ou audio |
 | **Ordre** | Croissant ou décroissant |
 
-**Recherche rapide globale (`/` ou `Ctrl+K`)** — Accessible depuis n'importe quelle page (bouton loupe dans la barre de navigation ou raccourci clavier `/` / `Ctrl+K`), ouvre un overlay instantané affichant films, séries et réalisateurs/acteurs correspondants, navigable au clavier (`↑`/`↓`/`Entrée`/`Échap`).
+**Recherche rapide et multi-critères (`/` ou `Ctrl+K`)** — Accessible depuis n'importe quelle page via le bouton loupe (juste avant *Bibliothèque*) ou les raccourcis `/` et `Ctrl+K`, ouvre un overlay permettant soit une recherche instantanée par titre/personne, soit une recherche combinée (Type, Note min., Décennie, Durée max., Non-vus, À voir) avec bouton *Ouvrir la grille* vers la bibliothèque filtrée. Les mêmes filtres sont également disponibles dans `/library` sous **Critères & État**.
 
 **Cartouches déselectionnables** — Chaque filtre actif s'affiche sous forme de cartouche avec un bouton × pour le retirer. Cela permet de visualiser et gérer facilement les critères en cours.
 

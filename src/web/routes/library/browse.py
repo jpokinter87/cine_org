@@ -186,101 +186,199 @@ def _matches_decade(year_val: int | None, decade: str | None) -> bool:
 
 
 @router.get("/quick-search")
-async def quick_search(request: Request, q: str = ""):
-    """Recherche rapide globale (films, séries, personnes) pour l'overlay Ctrl+K / /."""
+async def quick_search(
+    request: Request,
+    q: str = "",
+    type: str = "all",
+    min_rating: Optional[str] = None,
+    decade: Optional[str] = None,
+    max_duration: Optional[str] = None,
+    unwatched: Optional[str] = None,
+    watchlist: Optional[str] = None,
+):
+    """Recherche rapide et multi-critères (films, séries, personnes) pour l'overlay."""
+    from urllib.parse import urlencode
+
     term = (q or "").strip()
-    if len(term) < 2:
+    decade_clean = (decade or "").strip() or None
+    min_rating_float: float | None = None
+    if min_rating:
+        try:
+            min_rating_float = float(min_rating)
+        except (ValueError, TypeError):
+            pass
+    max_duration_int: int | None = None
+    if max_duration:
+        try:
+            max_duration_int = int(max_duration)
+        except (ValueError, TypeError):
+            pass
+
+    has_filters = any(
+        [
+            type in ("movie", "series"),
+            decade_clean is not None,
+            min_rating_float is not None,
+            max_duration_int is not None,
+            unwatched == "1",
+            watchlist == "1",
+        ]
+    )
+
+    if len(term) < 2 and not has_filters:
         return templates.TemplateResponse(
             request,
             "library/_quick_search_results.html",
-            {"q": term, "movies": [], "series": [], "people": []},
+            {
+                "q": term,
+                "has_query": False,
+                "movies": [],
+                "series": [],
+                "people": [],
+                "all_results_url": "/library/",
+            },
         )
 
-    norm_q = normalize_accents(term).lower()
+    viewer = get_current_viewer(request)
+    norm_q = normalize_accents(term).lower() if term else ""
     movies_res: list[dict] = []
     series_res: list[dict] = []
     people_seen: dict[str, str] = {}
 
     with session_scope() as session:
-        matched_movies = session.exec(
-            select(MovieModel)
-            .where(
-                _title_search_filter(
-                    MovieModel, term, extended=False, include_akas=False
+        watched_movies = (
+            viewer_state.get_watched_ids(session, viewer, "movie")
+            if unwatched == "1"
+            else set()
+        )
+        watched_series = (
+            viewer_state.get_watched_ids(session, viewer, "series")
+            if unwatched == "1"
+            else set()
+        )
+        wl_movies = (
+            viewer_state.get_watchlist_ids(session, viewer, "movie")
+            if watchlist == "1"
+            else set()
+        )
+        wl_series = (
+            viewer_state.get_watchlist_ids(session, viewer, "series")
+            if watchlist == "1"
+            else set()
+        )
+
+        if type in ("all", "movie"):
+            m_stmt = select(MovieModel)
+            if len(term) >= 2:
+                m_stmt = m_stmt.where(
+                    _title_search_filter(
+                        MovieModel, term, extended=False, include_akas=False
+                    )
+                )
+            matched_movies = list(session.exec(m_stmt).all())
+            if unwatched == "1":
+                matched_movies = [
+                    m for m in matched_movies if m.id not in watched_movies
+                ]
+            if watchlist == "1":
+                matched_movies = [m for m in matched_movies if m.id in wl_movies]
+            if decade_clean:
+                matched_movies = [
+                    m for m in matched_movies if _matches_decade(m.year, decade_clean)
+                ]
+            if min_rating_float is not None:
+                matched_movies = [
+                    m
+                    for m in matched_movies
+                    if (_best_rating(m.vote_average, m.imdb_rating) or 0.0)
+                    >= min_rating_float
+                ]
+            if max_duration_int is not None:
+                max_sec = max_duration_int * 60
+                matched_movies = [
+                    m
+                    for m in matched_movies
+                    if m.duration_seconds is not None and m.duration_seconds <= max_sec
+                ]
+
+            matched_movies.sort(
+                key=lambda m: (
+                    0
+                    if norm_q and normalize_accents(m.title).lower().startswith(norm_q)
+                    else 1,
+                    -(_best_rating(m.vote_average, m.imdb_rating) or 0.0),
+                    -(m.year or 0),
                 )
             )
-            .limit(20)
-        ).all()
-        matched_movies.sort(
-            key=lambda m: (
-                0 if normalize_accents(m.title).lower().startswith(norm_q) else 1,
-                -(_best_rating(m.vote_average, m.imdb_rating) or 0.0),
-            )
-        )
-        for m in matched_movies[:6]:
-            movies_res.append(
-                {
-                    "id": m.id,
-                    "title": m.title,
-                    "year": m.year,
-                    "rating": _best_rating(m.vote_average, m.imdb_rating),
-                    "poster_url": _effective_poster_url(
-                        m.poster_override, m.poster_path
-                    ),
-                    "href": f"/library/movies/{m.id}",
-                }
-            )
+            for m in matched_movies[:8]:
+                movies_res.append(
+                    {
+                        "id": m.id,
+                        "title": m.title,
+                        "year": m.year,
+                        "rating": _best_rating(m.vote_average, m.imdb_rating),
+                        "poster_url": _effective_poster_url(
+                            m.poster_override, m.poster_path
+                        ),
+                        "href": f"/library/movies/{m.id}",
+                    }
+                )
 
-        matched_series = session.exec(
-            select(SeriesModel)
-            .where(
-                _title_search_filter(
-                    SeriesModel, term, extended=False, include_akas=False
+        if type in ("all", "series") and max_duration_int is None:
+            s_stmt = select(SeriesModel)
+            if len(term) >= 2:
+                s_stmt = s_stmt.where(
+                    _title_search_filter(
+                        SeriesModel, term, extended=False, include_akas=False
+                    )
+                )
+            matched_series = list(session.exec(s_stmt).all())
+            if unwatched == "1":
+                matched_series = [
+                    s for s in matched_series if s.id not in watched_series
+                ]
+            if watchlist == "1":
+                matched_series = [s for s in matched_series if s.id in wl_series]
+            if decade_clean:
+                matched_series = [
+                    s for s in matched_series if _matches_decade(s.year, decade_clean)
+                ]
+            if min_rating_float is not None:
+                matched_series = [
+                    s
+                    for s in matched_series
+                    if (_best_rating(s.vote_average, s.imdb_rating) or 0.0)
+                    >= min_rating_float
+                ]
+
+            matched_series.sort(
+                key=lambda s: (
+                    0
+                    if norm_q and normalize_accents(s.title).lower().startswith(norm_q)
+                    else 1,
+                    -(_best_rating(s.vote_average, s.imdb_rating) or 0.0),
+                    -(s.year or 0),
                 )
             )
-            .limit(20)
-        ).all()
-        matched_series.sort(
-            key=lambda s: (
-                0 if normalize_accents(s.title).lower().startswith(norm_q) else 1,
-                -(_best_rating(s.vote_average, s.imdb_rating) or 0.0),
-            )
-        )
-        for s in matched_series[:4]:
-            series_res.append(
-                {
-                    "id": s.id,
-                    "title": s.title,
-                    "year": s.year,
-                    "rating": _best_rating(s.vote_average, s.imdb_rating),
-                    "poster_url": _effective_poster_url(
-                        s.poster_override, s.poster_path
-                    ),
-                    "href": f"/library/series/{s.id}",
-                }
-            )
+            for s in matched_series[:5]:
+                series_res.append(
+                    {
+                        "id": s.id,
+                        "title": s.title,
+                        "year": s.year,
+                        "rating": _best_rating(s.vote_average, s.imdb_rating),
+                        "poster_url": _effective_poster_url(
+                            s.poster_override, s.poster_path
+                        ),
+                        "href": f"/library/series/{s.id}",
+                    }
+                )
 
-        # Personnes (réalisateurs et acteurs) — scan léger insensible aux accents
-        for director_raw in session.exec(
-            select(MovieModel.director)
-            .where(MovieModel.director.is_not(None))
-            .distinct()
-        ).all():
-            if not director_raw:
-                continue
-            for name in director_raw.split(","):
-                clean = name.strip()
-                if clean and norm_q in normalize_accents(clean).lower():
-                    people_seen.setdefault(clean, "Réalisateur")
-                    if len(people_seen) >= 4:
-                        break
-            if len(people_seen) >= 4:
-                break
-
-        if len(people_seen) < 4:
+        # Personnes (réalisateurs et acteurs) uniquement quand un texte est saisi
+        if len(term) >= 2:
             for director_raw in session.exec(
-                select(SeriesModel.director)
-                .where(SeriesModel.director.is_not(None))
+                select(MovieModel.director)
+                .where(MovieModel.director.is_not(None))
                 .distinct()
             ).all():
                 if not director_raw:
@@ -288,29 +386,72 @@ async def quick_search(request: Request, q: str = ""):
                 for name in director_raw.split(","):
                     clean = name.strip()
                     if clean and norm_q in normalize_accents(clean).lower():
-                        people_seen.setdefault(clean, "Créateur")
+                        people_seen.setdefault(clean, "Réalisateur")
                         if len(people_seen) >= 4:
                             break
                 if len(people_seen) >= 4:
                     break
 
-        if len(people_seen) < 4:
-            for cast_raw in session.exec(
-                select(MovieModel.cast_json).where(MovieModel.cast_json.is_not(None))
-            ).all():
-                for actor in _parse_genres(cast_raw):
-                    if actor and norm_q in normalize_accents(actor).lower():
-                        people_seen.setdefault(actor, "Acteur")
-                        if len(people_seen) >= 4:
-                            break
-                if len(people_seen) >= 4:
-                    break
+            if len(people_seen) < 4:
+                for director_raw in session.exec(
+                    select(SeriesModel.director)
+                    .where(SeriesModel.director.is_not(None))
+                    .distinct()
+                ).all():
+                    if not director_raw:
+                        continue
+                    for name in director_raw.split(","):
+                        clean = name.strip()
+                        if clean and norm_q in normalize_accents(clean).lower():
+                            people_seen.setdefault(clean, "Créateur")
+                            if len(people_seen) >= 4:
+                                break
+                    if len(people_seen) >= 4:
+                        break
+
+            if len(people_seen) < 4:
+                for cast_raw in session.exec(
+                    select(MovieModel.cast_json).where(
+                        MovieModel.cast_json.is_not(None)
+                    )
+                ).all():
+                    for actor in _parse_genres(cast_raw):
+                        if actor and norm_q in normalize_accents(actor).lower():
+                            people_seen.setdefault(actor, "Acteur")
+                            if len(people_seen) >= 4:
+                                break
+                    if len(people_seen) >= 4:
+                        break
+
+    qs_params: dict[str, str] = {}
+    if term:
+        qs_params["q"] = term
+    if type in ("movie", "series"):
+        qs_params["type"] = type
+    if min_rating_float is not None:
+        qs_params["min_rating"] = (min_rating or "").strip()
+    if decade_clean:
+        qs_params["decade"] = decade_clean
+    if max_duration_int is not None:
+        qs_params["max_duration"] = str(max_duration_int)
+    if unwatched == "1":
+        qs_params["unwatched"] = "1"
+    if watchlist == "1":
+        qs_params["watchlist"] = "1"
+    all_results_url = f"/library/?{urlencode(qs_params)}" if qs_params else "/library/"
 
     people_res = [{"name": n, "role": r} for n, r in list(people_seen.items())[:4]]
     return templates.TemplateResponse(
         request,
         "library/_quick_search_results.html",
-        {"q": term, "movies": movies_res, "series": series_res, "people": people_res},
+        {
+            "q": term,
+            "has_query": True,
+            "movies": movies_res,
+            "series": series_res,
+            "people": people_res,
+            "all_results_url": all_results_url,
+        },
     )
 
 
