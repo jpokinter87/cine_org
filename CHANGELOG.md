@@ -1,3 +1,9 @@
+## v2.44.0 (2026-12-27)
+
+### Feat
+
+- **search**: loupe détourée avant Bibliothèque et recherche multi-critères dans l'overlay
+
 ## v2.43.0 (2026-12-27)
 
 ### Feat
