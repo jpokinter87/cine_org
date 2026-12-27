@@ -1,6 +1,9 @@
 {% if similar_items %}
 <section class="lib-similar-section">
-    <h2 class="lib-detail-section-title">Dans votre vidéothèque</h2>
+    <h2 class="lib-detail-section-title lib-similar-title" id="lib-similar-title">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        Dans votre vidéothèque
+    </h2>
     <div class="lib-similar-grid">
         {% for item in similar_items %}
         <a href="{{ item.href }}" class="lib-card lib-similar-card">
@@ -29,4 +32,33 @@
         {% endfor %}
     </div>
 </section>
+<script>
+(function() {
+    var titleEl = document.getElementById('lib-similar-title');
+    if (!titleEl) return;
+    var timeout;
+    var isVisible = false;
+    function triggerGlow() {
+        if (!isVisible || titleEl.classList.contains('surprise-glow')) return;
+        titleEl.classList.add('surprise-glow');
+        clearTimeout(timeout);
+        timeout = setTimeout(function() {
+            titleEl.classList.remove('surprise-glow');
+        }, 3000);
+    }
+    if ('IntersectionObserver' in window) {
+        var obs = new IntersectionObserver(function(entries) {
+            entries.forEach(function(entry) {
+                isVisible = entry.isIntersecting;
+                if (isVisible) triggerGlow();
+            });
+        }, { threshold: 0.2 });
+        obs.observe(titleEl);
+    } else {
+        isVisible = true;
+        triggerGlow();
+    }
+    document.addEventListener('mousemove', triggerGlow, { passive: true });
+})();
+</script>
 {% endif %}

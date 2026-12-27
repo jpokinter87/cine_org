@@ -39,7 +39,7 @@
                 {% endif %}
             </div>
 
-            {% with action_entity_type="movies", action_entity_id=movie.id, action_is_phantom=is_phantom, action_show_play=(movie.file_path or video_file or file_info) %}
+            {% with action_entity_type="movies", action_entity_id=movie.id, action_is_phantom=is_phantom, action_show_play=(movie.file_path or video_file or file_info), action_has_trailer=(movie.tmdb_id is not none) %}
             {% include "library/_detail_poster_actions.html" %}
             {% endwith %}
         </div>
@@ -87,16 +87,6 @@
                 <div id="rating-zone">
                     {% include "library/_star_rating.html" with context %}
                 </div>
-                {% if movie.tmdb_id %}
-                <button type="button" class="trailer-trigger-btn"
-                        hx-get="/library/movies/{{ movie.id }}/trailer"
-                        hx-target="#trailer-container"
-                        hx-swap="innerHTML"
-                        title="Regarder la bande-annonce">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                    Bande-annonce
-                </button>
-                {% endif %}
             </div>
 
             {% if resume_seconds and resume_seconds >= 30 and (movie.file_path or video_file or file_info) %}
@@ -371,6 +361,7 @@ function openPosterLightbox(src) {
         }
     });
     document.addEventListener('keydown', function(e) {
+        if (document.querySelector('.trailer-overlay')) return;
         if (e.key === 'Escape') { document.getElementById('poster-lightbox').classList.remove('active'); return; }
         if (document.querySelector('.reassociate-overlay, .edit-overlay')) return;
         if (e.key === 'ArrowLeft' && prev) window.location.href = prev;

@@ -35,6 +35,7 @@ router = APIRouter()
 _HOME_SHELF_COOKIE = "cineorg_home_shelf"
 _HOME_SHELF_COOKIE_MAX_AGE = 60 * 60 * 24 * 365  # 1 an
 _VALID_SHELVES = ("recent", "releases", "surprise", "resume")
+_HOME_SHELF_LIMIT = 10  # 2 rangées complètes de 5 jaquettes sans scroll
 
 
 def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
@@ -175,7 +176,7 @@ def _build_watchlist(session, viewer: str, limit: int = 8) -> list[dict]:
     return items[:limit]
 
 
-def _build_recent_additions(session, limit: int = 12) -> list[dict]:
+def _build_recent_additions(session, limit: int = _HOME_SHELF_LIMIT) -> list[dict]:
     """Retourne les derniers films et séries ajoutés à la vidéothèque."""
     recent_movies = session.exec(
         select(MovieModel)
@@ -219,7 +220,7 @@ def _build_recent_additions(session, limit: int = 12) -> list[dict]:
     return combined[:limit]
 
 
-def _build_recent_releases(session, limit: int = 12) -> list[dict]:
+def _build_recent_releases(session, limit: int = _HOME_SHELF_LIMIT) -> list[dict]:
     """Retourne les films et séries les plus récemment sortis (year DESC, note DESC)."""
     movies = session.exec(
         select(MovieModel)
@@ -266,7 +267,9 @@ def _build_recent_releases(session, limit: int = 12) -> list[dict]:
     return combined[:limit]
 
 
-def _build_surprise_selection(session, viewer: str, limit: int = 12) -> list[dict]:
+def _build_surprise_selection(
+    session, viewer: str, limit: int = _HOME_SHELF_LIMIT
+) -> list[dict]:
     """Sélection aléatoire de titres non encore vus par le spectateur actif."""
     watched_movies = viewer_state.get_watched_ids(session, viewer, "movie")
     watched_series = viewer_state.get_watched_ids(session, viewer, "series")
@@ -323,15 +326,15 @@ def _resolve_shelf(request: Request, shelf_param: Optional[str] = None) -> str:
 
 
 def _build_shelf_context(session, viewer: str, shelf: str) -> dict:
-    in_progress = _build_in_progress(session, viewer, limit=12)
+    in_progress = _build_in_progress(session, viewer, limit=_HOME_SHELF_LIMIT)
     resume_count = len(in_progress)
 
     if shelf == "releases":
-        items = _build_recent_releases(session, limit=12)
+        items = _build_recent_releases(session, limit=_HOME_SHELF_LIMIT)
         see_all_url = "/library/?sort=year&order=desc"
         see_all_label = "Tout voir →"
     elif shelf == "surprise":
-        items = _build_surprise_selection(session, viewer, limit=12)
+        items = _build_surprise_selection(session, viewer, limit=_HOME_SHELF_LIMIT)
         see_all_url = "/library/suggest"
         see_all_label = "Affiner →"
     elif shelf == "resume":
@@ -340,7 +343,7 @@ def _build_shelf_context(session, viewer: str, shelf: str) -> dict:
         see_all_label = ""
     else:
         shelf = "recent"
-        items = _build_recent_additions(session, limit=12)
+        items = _build_recent_additions(session, limit=_HOME_SHELF_LIMIT)
         see_all_url = "/library/?sort=created_at&order=desc"
         see_all_label = "Tout voir →"
 
