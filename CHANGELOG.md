@@ -1,3 +1,9 @@
+## v2.46.0 (2026-12-27)
+
+### Feat
+
+- **web**: bande-annonce au-dessus de Visionner + flèches clavier, glow suggestions, fiches compactes et accueil 10 jaquettes
+
 ## v2.45.2 (2026-12-27)
 
 ### Fix
