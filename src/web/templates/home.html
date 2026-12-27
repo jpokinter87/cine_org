@@ -43,11 +43,8 @@
     {% endif %}
 </section>
 
-<div id="salon-resume-container"
-     hx-get="/resume-section"
-     hx-trigger="playbackEnded from:body"
-     hx-swap="innerHTML">
-    {% include "_resume_section.html" %}
+<div id="salon-shelf-container">
+    {% include "_home_shelf.html" %}
 </div>
 
 {% if watchlist_items %}
@@ -88,10 +85,6 @@
 </section>
 {% endif %}
 
-<div id="salon-shelf-container">
-    {% include "_home_shelf.html" %}
-</div>
-
 <section class="salon-stats-footer">
     <a href="/library/?type=movie" class="salon-stat-pill"><strong>{{ movie_count }}</strong> Films</a>
     <a href="/library/?type=series" class="salon-stat-pill"><strong>{{ series_count }}</strong> Séries</a>
@@ -100,17 +93,29 @@
 
 <script>
 (function() {
-    var btn = document.getElementById('btn-surprise');
-    if (!btn) return;
     var timeout;
-    document.addEventListener('mousemove', function() {
-        if (btn.classList.contains('surprise-glow')) return;
-        btn.classList.add('surprise-glow');
+    function triggerGlow() {
+        var targets = [
+            document.getElementById('btn-surprise'),
+            document.querySelector('#tab-resume.salon-tab-resume-pending')
+        ];
+        var activated = false;
+        targets.forEach(function(el) {
+            if (el && !el.classList.contains('surprise-glow')) {
+                el.classList.add('surprise-glow');
+                activated = true;
+            }
+        });
+        if (!activated) return;
         clearTimeout(timeout);
         timeout = setTimeout(function() {
-            btn.classList.remove('surprise-glow');
+            targets.forEach(function(el) {
+                if (el) el.classList.remove('surprise-glow');
+            });
         }, 3000);
-    }, {passive: true});
+    }
+    document.addEventListener('mousemove', triggerGlow, {passive: true});
+    document.addEventListener('DOMContentLoaded', triggerGlow);
 })();
 </script>
 {% endblock %}

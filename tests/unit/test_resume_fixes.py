@@ -107,23 +107,28 @@ def test_home_resume_card_has_dismiss_button_and_resume_section_endpoint(
 
     client = TestClient(app, cookies={VIEWER_COOKIE_NAME: "JP"})
 
-    # La page d'accueil écoute playbackEnded et affiche le bouton de retrait
+    # La page d'accueil écoute playbackEnded et affiche l'onglet Lectures en cours (compteur 1)
     r_home = client.get("/")
     assert r_home.status_code == 200
-    assert "/resume-section" in r_home.text
     assert "playbackEnded" in r_home.text
-    assert "/library/playback/clear" in r_home.text
-    assert "30:00" in r_home.text
+    assert "Lectures en cours" in r_home.text
+    assert '<span class="salon-tab-count">1</span>' in r_home.text
 
-    # Mise à jour en base -> /resume-section renvoie immédiatement le nouveau timecode
+    # L'onglet Lectures en cours affiche le bouton de retrait et le timecode
+    r_tab = client.get("/home-shelf?shelf=resume")
+    assert r_tab.status_code == 200
+    assert "/library/playback/clear" in r_tab.text
+    assert "30:00" in r_tab.text
+
+    # Mise à jour en base -> /home-shelf?shelf=resume renvoie immédiatement le nouveau timecode
     with Session(engine) as s:
         viewer_state.save_playback_position(s, "JP", "movie", movie_id, 2700, 6000)
-    r_sec = client.get("/resume-section")
+    r_sec = client.get("/home-shelf?shelf=resume")
     assert r_sec.status_code == 200
     assert "45:00" in r_sec.text
     assert "30:00" not in r_sec.text
 
-    # Retrait via POST /library/playback/clear -> émet playbackEnded et vide /resume-section
+    # Retrait via POST /library/playback/clear -> émet playbackEnded et vide l'onglet
     r_clear = client.post(
         "/library/playback/clear",
         data={"entity_type": "movie", "entity_id": str(movie_id)},
@@ -131,6 +136,7 @@ def test_home_resume_card_has_dismiss_button_and_resume_section_endpoint(
     assert r_clear.status_code == 200
     assert "playbackEnded" in r_clear.headers.get("HX-Trigger", "")
 
-    r_sec_empty = client.get("/resume-section")
+    r_sec_empty = client.get("/home-shelf?shelf=resume")
     assert r_sec_empty.status_code == 200
     assert "Film Test" not in r_sec_empty.text
+    assert "salon-tab-count" not in r_sec_empty.text

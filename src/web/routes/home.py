@@ -34,7 +34,7 @@ router = APIRouter()
 
 _HOME_SHELF_COOKIE = "cineorg_home_shelf"
 _HOME_SHELF_COOKIE_MAX_AGE = 60 * 60 * 24 * 365  # 1 an
-_VALID_SHELVES = ("recent", "releases", "surprise")
+_VALID_SHELVES = ("recent", "releases", "surprise", "resume")
 
 
 def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
@@ -323,6 +323,9 @@ def _resolve_shelf(request: Request, shelf_param: Optional[str] = None) -> str:
 
 
 def _build_shelf_context(session, viewer: str, shelf: str) -> dict:
+    in_progress = _build_in_progress(session, viewer, limit=12)
+    resume_count = len(in_progress)
+
     if shelf == "releases":
         items = _build_recent_releases(session, limit=12)
         see_all_url = "/library/?sort=year&order=desc"
@@ -331,6 +334,10 @@ def _build_shelf_context(session, viewer: str, shelf: str) -> dict:
         items = _build_surprise_selection(session, viewer, limit=12)
         see_all_url = "/library/suggest"
         see_all_label = "Affiner →"
+    elif shelf == "resume":
+        items = in_progress
+        see_all_url = ""
+        see_all_label = ""
     else:
         shelf = "recent"
         items = _build_recent_additions(session, limit=12)
@@ -342,12 +349,13 @@ def _build_shelf_context(session, viewer: str, shelf: str) -> dict:
         "shelf_items": items,
         "shelf_see_all_url": see_all_url,
         "shelf_see_all_label": see_all_label,
+        "resume_count": resume_count,
     }
 
 
 @router.get("/")
 async def home(request: Request, shelf: Optional[str] = None):
-    """Page d'accueil orientée Salon avec reprise, watchlist et vitrine 3 modes."""
+    """Page d'accueil orientée Salon avec vitrine 4 onglets (dont Lectures en cours)."""
     viewer = get_current_viewer(request)
     active_shelf = _resolve_shelf(request, shelf)
     with session_scope() as session:
@@ -361,9 +369,16 @@ async def home(request: Request, shelf: Optional[str] = None):
             .select_from(PendingValidationModel)
             .where(PendingValidationModel.validation_status == "pending")
         ).one()
-        in_progress = _build_in_progress(session, viewer, limit=8)
         watchlist_items = _build_watchlist(session, viewer, limit=8)
         shelf_ctx = _build_shelf_context(session, viewer, active_shelf)
+        # Si l'onglet mémorisé était "resume" mais qu'il n'y a plus rien en cours,
+        # revenir sur "recent" au chargement de l'accueil (sauf si demandé explicitement)
+        if (
+            shelf is None
+            and active_shelf == "resume"
+            and shelf_ctx["resume_count"] == 0
+        ):
+            shelf_ctx = _build_shelf_context(session, viewer, "recent")
 
     return templates.TemplateResponse(
         request,
@@ -374,7 +389,6 @@ async def home(request: Request, shelf: Optional[str] = None):
             "series_count": series_count,
             "episode_count": episode_count,
             "pending_count": pending_count,
-            "in_progress": in_progress,
             "watchlist_items": watchlist_items,
             **shelf_ctx,
         },
@@ -382,32 +396,20 @@ async def home(request: Request, shelf: Optional[str] = None):
 
 
 @router.get("/home-shelf")
-async def home_shelf(request: Request, shelf: str = "recent"):
-    """Fragment HTMX de la vitrine d'accueil (Ajouts récents / Sorties récentes / Surprends-moi)."""
+async def home_shelf(request: Request, shelf: Optional[str] = None):
+    """Fragment HTMX de la vitrine d'accueil (Ajouts / Sorties / Surprends-moi / En cours)."""
     viewer = get_current_viewer(request)
-    chosen = shelf if shelf in _VALID_SHELVES else "recent"
+    chosen = _resolve_shelf(request, shelf)
     with session_scope() as session:
         shelf_ctx = _build_shelf_context(session, viewer, chosen)
 
     response = templates.TemplateResponse(request, "_home_shelf.html", shelf_ctx)
-    response.set_cookie(
-        key=_HOME_SHELF_COOKIE,
-        value=chosen,
-        max_age=_HOME_SHELF_COOKIE_MAX_AGE,
-        samesite="lax",
-        path="/",
-    )
+    if shelf in _VALID_SHELVES:
+        response.set_cookie(
+            key=_HOME_SHELF_COOKIE,
+            value=chosen,
+            max_age=_HOME_SHELF_COOKIE_MAX_AGE,
+            samesite="lax",
+            path="/",
+        )
     return response
-
-
-@router.get("/resume-section")
-async def resume_section(request: Request):
-    """Fragment HTMX de la section « Reprendre la lecture » (rafraîchi en temps réel)."""
-    viewer = get_current_viewer(request)
-    with session_scope() as session:
-        in_progress = _build_in_progress(session, viewer, limit=8)
-    return templates.TemplateResponse(
-        request,
-        "_resume_section.html",
-        {"in_progress": in_progress},
-    )
