@@ -6,10 +6,22 @@
     - action_entity_id: int
     - action_is_phantom: bool (fiche fantôme sans fichier → bouton de suppression)
     - action_show_play: bool (afficher le bouton « Visionner » — films uniquement)
+    - action_has_trailer: bool (afficher le bouton « Bande-annonce » au-dessus de Visionner)
     - action_phantom_confirm: str (message de confirmation de suppression — optionnel)
 #}
 {% set _phantom_confirm = action_phantom_confirm if action_phantom_confirm is defined else "Doublon fantôme : aucun fichier n'est rattaché à cette fiche. Elle sera déplacée dans la corbeille. Les fichiers physiques éventuels ne sont pas touchés." %}
 <div class="lib-detail-poster-actions">
+    {% if action_has_trailer|default(false) %}
+    <button type="button" class="trailer-trigger-btn"
+            hx-get="/library/{{ action_entity_type }}/{{ action_entity_id }}/trailer"
+            hx-target="#trailer-container"
+            hx-swap="innerHTML"
+            title="Regarder la bande-annonce">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        Bande-annonce
+    </button>
+    {% endif %}
+
     {% if action_show_play %}
     {% with play_entity_type=action_entity_type, play_entity_id=action_entity_id, play_btn_class="play-btn", play_show_label=true %}
     {% include "library/_play_btn.html" %}

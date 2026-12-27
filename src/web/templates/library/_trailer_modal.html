@@ -1,20 +1,22 @@
-<div class="trailer-overlay" id="trailer-overlay" onclick="if (event.target === this) this.remove()">
+<div class="trailer-overlay" id="trailer-overlay" onclick="if (event.target === this) window.closeTrailerModal()">
     <div class="trailer-dialog" role="dialog" aria-modal="true" aria-label="Bande-annonce {{ title }}">
         <div class="trailer-header">
             <h2 class="trailer-title">{{ title }}{% if trailer %} — {{ trailer.name }}{% endif %}</h2>
             <button type="button" class="reassociate-close" aria-label="Fermer"
-                    onclick="document.getElementById('trailer-overlay').remove()">
+                    onclick="window.closeTrailerModal()">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
         </div>
         {% if trailer %}
         <div class="trailer-frame-wrap">
-            <iframe src="https://www.youtube-nocookie.com/embed/{{ trailer.key }}?autoplay=1&rel=0"
+            <iframe id="trailer-iframe"
+                    src="https://www.youtube-nocookie.com/embed/{{ trailer.key }}?autoplay=1&rel=0&enablejsapi=1"
                     title="{{ trailer.name }}"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowfullscreen></iframe>
         </div>
         <div class="trailer-footer">
+            <span class="trailer-shortcuts">←/→ ±5 s · ↑/↓ ±15 s · Espace pause · Échap fermer</span>
             <a href="https://www.youtube.com/watch?v={{ trailer.key }}" target="_blank" rel="noopener" class="trailer-ext-link">
                 Ouvrir sur YouTube ↗
             </a>
@@ -26,3 +28,110 @@
         {% endif %}
     </div>
 </div>
+<script>
+(function() {
+    if (window._trailerCleanup) window._trailerCleanup();
+
+    var overlay = document.getElementById('trailer-overlay');
+    var iframe = document.getElementById('trailer-iframe');
+    var currentTime = 0;
+    var duration = 0;
+    var playerState = 1; // 1 = playing, 2 = paused
+
+    function postYT(payload) {
+        if (!iframe || !iframe.contentWindow) return;
+        try {
+            iframe.contentWindow.postMessage(JSON.stringify(payload), '*');
+        } catch (err) {}
+    }
+
+    function subscribeYT() {
+        postYT({ event: 'listening', id: 1, channel: 'widget' });
+    }
+
+    if (iframe) {
+        iframe.addEventListener('load', subscribeYT);
+        setTimeout(subscribeYT, 400);
+        setTimeout(subscribeYT, 1200);
+    }
+
+    function onMessage(e) {
+        if (!e.origin || (e.origin.indexOf('youtube-nocookie.com') === -1 && e.origin.indexOf('youtube.com') === -1)) return;
+        var data = e.data;
+        if (typeof data === 'string') {
+            try { data = JSON.parse(data); } catch (err) { return; }
+        }
+        if (!data || typeof data !== 'object') return;
+        if (data.event === 'infoDelivery' && data.info) {
+            if (typeof data.info.currentTime === 'number') currentTime = data.info.currentTime;
+            if (typeof data.info.duration === 'number' && data.info.duration > 0) duration = data.info.duration;
+            if (typeof data.info.playerState === 'number') playerState = data.info.playerState;
+        }
+    }
+
+    function seekBy(delta) {
+        var target = Math.max(0, currentTime + delta);
+        if (duration > 0) target = Math.min(duration, target);
+        currentTime = target;
+        postYT({ event: 'command', func: 'seekTo', args: [target, true] });
+    }
+
+    function togglePlay() {
+        var cmd = playerState === 1 ? 'pauseVideo' : 'playVideo';
+        playerState = playerState === 1 ? 2 : 1;
+        postYT({ event: 'command', func: cmd, args: [] });
+    }
+
+    function onKeyDown(e) {
+        if (!document.getElementById('trailer-overlay')) {
+            cleanup();
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            window.closeTrailerModal();
+            return;
+        }
+        if (!iframe) return;
+        var step = e.shiftKey ? 15 : 5;
+        if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            e.stopPropagation();
+            seekBy(step);
+        } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            e.stopPropagation();
+            seekBy(-step);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            seekBy(15);
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            e.stopPropagation();
+            seekBy(-15);
+        } else if (e.key === ' ' || e.key === 'k' || e.key === 'K') {
+            e.preventDefault();
+            e.stopPropagation();
+            togglePlay();
+        }
+    }
+
+    function cleanup() {
+        window.removeEventListener('message', onMessage);
+        window.removeEventListener('keydown', onKeyDown, true);
+        if (window._trailerCleanup === cleanup) window._trailerCleanup = null;
+    }
+
+    window._trailerCleanup = cleanup;
+    window.closeTrailerModal = function() {
+        cleanup();
+        var el = document.getElementById('trailer-overlay');
+        if (el) el.remove();
+    };
+
+    window.addEventListener('message', onMessage);
+    window.addEventListener('keydown', onKeyDown, true);
+})();
+</script>

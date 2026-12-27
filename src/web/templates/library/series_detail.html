@@ -39,7 +39,7 @@
                 {% endif %}
             </div>
 
-            {% with action_entity_type="series", action_entity_id=series.id, action_is_phantom=is_phantom, action_show_play=false, action_phantom_confirm="Doublon fantôme : aucun fichier n'est rattaché à cette fiche. Elle (et ses épisodes) sera déplacée dans la corbeille. Les fichiers physiques éventuels ne sont pas touchés." %}
+            {% with action_entity_type="series", action_entity_id=series.id, action_is_phantom=is_phantom, action_show_play=false, action_has_trailer=(series.tmdb_id is not none), action_phantom_confirm="Doublon fantôme : aucun fichier n'est rattaché à cette fiche. Elle (et ses épisodes) sera déplacée dans la corbeille. Les fichiers physiques éventuels ne sont pas touchés." %}
             {% include "library/_detail_poster_actions.html" %}
             {% endwith %}
         </div>
@@ -85,16 +85,6 @@
                 <div id="rating-zone">
                     {% include "library/_star_rating_series.html" with context %}
                 </div>
-                {% if series.tmdb_id %}
-                <button type="button" class="trailer-trigger-btn"
-                        hx-get="/library/series/{{ series.id }}/trailer"
-                        hx-target="#trailer-container"
-                        hx-swap="innerHTML"
-                        title="Regarder la bande-annonce">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-                    Bande-annonce
-                </button>
-                {% endif %}
             </div>
 
             {% if series_progress and series_progress.total_count > 0 %}
@@ -344,6 +334,7 @@ function openPosterLightbox(src) {
         }
     });
     document.addEventListener('keydown', function(e) {
+        if (document.querySelector('.trailer-overlay')) return;
         if (e.key === 'Escape') { document.getElementById('poster-lightbox').classList.remove('active'); return; }
         if (document.querySelector('.reassociate-overlay, .edit-overlay')) return;
         if (e.key === 'ArrowLeft' && prev) window.location.href = prev;
@@ -396,7 +387,7 @@ function episodeRowClick(e, row) {
 
     document.addEventListener('keydown', function(e) {
         /* Ne pas interférer avec overlay ou input */
-        if (document.querySelector('.reassociate-overlay')) return;
+        if (document.querySelector('.reassociate-overlay, .edit-overlay, .trailer-overlay')) return;
         if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
         var rows = getAllEpisodeRows();
