@@ -1,3 +1,9 @@
+## v2.45.2 (2026-12-27)
+
+### Fix
+
+- **library**: synchroniser Vu/Non-vu série et épisodes et décaler les badges qualité avec À voir
+
 ## v2.45.1 (2026-12-27)
 
 ### Fix
