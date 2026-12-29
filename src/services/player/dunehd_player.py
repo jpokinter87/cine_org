@@ -247,6 +247,9 @@ def _parse_dune_status(xml_text: str) -> DuneHDStatus:
 class DuneHDPlayer:
     """Client HTTP léger pour piloter un Dune HD via `/cgi-bin/do`."""
 
+    # Timeout étendu pour start_file_playback (réveil de veille + ouverture SMB 4K)
+    PLAY_TIMEOUT: float = 12.0
+
     def __init__(self, profile: dict, timeout: float = 5.0) -> None:
         if profile.get("type") != "dunehd":
             raise ValueError(
@@ -261,11 +264,16 @@ class DuneHDPlayer:
     def _base_url(self) -> str:
         return f"http://{self.profile['ip']}/cgi-bin/do"
 
-    def _call_raw(self, params: dict[str, str]) -> tuple[Optional[str], Optional[str]]:
+    def _call_raw(
+        self, params: dict[str, str], *, timeout: Optional[float] = None
+    ) -> tuple[Optional[str], Optional[str]]:
+        effective_timeout = self.timeout if timeout is None else timeout
         try:
-            response = httpx.get(self._base_url, params=params, timeout=self.timeout)
+            response = httpx.get(
+                self._base_url, params=params, timeout=effective_timeout
+            )
         except httpx.TimeoutException:
-            msg = f"Timeout (>{self.timeout}s) lors de l'appel au Dune {self.profile['ip']}"
+            msg = f"Timeout (>{effective_timeout}s) lors de l'appel au Dune {self.profile['ip']}"
             logger.error(msg)
             return None, msg
         except httpx.HTTPError as exc:
@@ -280,8 +288,10 @@ class DuneHDPlayer:
 
         return response.text, None
 
-    def _command(self, params: dict[str, str]) -> DuneHDResult:
-        text_body, err = self._call_raw(params)
+    def _command(
+        self, params: dict[str, str], *, timeout: Optional[float] = None
+    ) -> DuneHDResult:
+        text_body, err = self._call_raw(params, timeout=timeout)
         if err is not None or text_body is None:
             return DuneHDResult(ok=False, player_state=None, error=err)
         result = _parse_dune_xml(text_body)
@@ -306,7 +316,7 @@ class DuneHDPlayer:
         logger.info(
             f"DuneHD play → {self.profile.get('name', '?')} ({self.profile['ip']}) : {smb_url}"
         )
-        return self._command(params)
+        return self._command(params, timeout=max(self.timeout, self.PLAY_TIMEOUT))
 
     def get_status(self) -> DuneHDStatus:
         """Interroge `cmd=status` pour récupérer l'état courant, la position et les pistes."""

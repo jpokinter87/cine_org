@@ -10493,6 +10493,26 @@ details[open] > .maint-issue-toggle::before {
     flex-shrink: 0;
 }
 
+.dunehd-remote-dot-done {
+    background: var(--accent);
+}
+
+.dunehd-remote-finished {
+    border-color: var(--accent);
+}
+
+.dunehd-remote-next-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.dunehd-btn-next {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    color: var(--accent);
+}
+
 .dunehd-remote-title {
     font-weight: 600;
     font-size: 0.9rem;

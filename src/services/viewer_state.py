@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Iterable
 
 from sqlmodel import Session, select
@@ -38,6 +39,19 @@ class SeriesProgress:
         if self.total_count <= 0:
             return 0
         return int(round(100 * self.watched_count / self.total_count))
+
+
+@dataclass
+class UpNextSeries:
+    """Série entamée dont un épisode suivant est disponible (zone « Lectures en cours »)."""
+
+    series_id: int
+    next_episode_id: int
+    next_episode_code: str
+    next_episode_title: str
+    watched_count: int
+    total_count: int
+    last_activity_at: datetime
 
 
 def format_timestamp(seconds: int | None) -> str:
@@ -404,10 +418,16 @@ def save_playback_position(
 def clear_playback_position(
     session: Session, viewer_name: str, entity_type: str, entity_id: int
 ) -> ViewerStateModel:
-    """Efface la position de reprise sans modifier le statut Vu."""
+    """Efface la position de reprise (ou masque une série « À suivre ») sans modifier Vu."""
     state = _get_or_create_state(session, viewer_name, entity_type, entity_id)
-    state.position_seconds = 0
-    state.updated_at = utcnow()
+    now = utcnow()
+    if entity_type == "series":
+        # Marqueur de masquage jusqu'au prochain épisode vu (sans migration de schéma)
+        state.position_seconds = -1
+        state.last_played_at = now
+    else:
+        state.position_seconds = 0
+    state.updated_at = now
     session.add(state)
     session.commit()
     session.refresh(state)
@@ -497,6 +517,114 @@ def list_in_progress(
         .limit(limit)
     )
     return list(session.exec(stmt).all())
+
+
+def list_up_next_series(
+    session: Session,
+    viewer_name: str,
+    *,
+    exclude_series_ids: set[int] | None = None,
+    limit: int = 12,
+) -> list[UpNextSeries]:
+    """Retourne les séries entamées (≥ 1 épisode vu, prochain épisode disponible).
+
+    Exclut :
+    - les séries déjà représentées par un épisode en pause (``exclude_series_ids``) ;
+    - les séries entièrement vues ;
+    - les séries explicitement masquées via ``clear_playback_position("series", sid)``
+      tant qu'aucun nouvel épisode n'a été vu depuis le masquage.
+    """
+    watched_ep_states = session.exec(
+        select(ViewerStateModel).where(
+            ViewerStateModel.viewer_name == viewer_name,
+            ViewerStateModel.entity_type == "episode",
+            ViewerStateModel.watched == True,  # noqa: E712
+        )
+    ).all()
+    if not watched_ep_states:
+        return []
+
+    watched_ep_by_id = {st.entity_id: st for st in watched_ep_states}
+    watched_eps = session.exec(
+        select(EpisodeModel).where(EpisodeModel.id.in_(list(watched_ep_by_id)))
+    ).all()
+
+    excluded = exclude_series_ids or set()
+    latest_by_series: dict[int, datetime] = {}
+    for ep in watched_eps:
+        if ep.series_id is None or ep.series_id in excluded:
+            continue
+        st = watched_ep_by_id.get(ep.id) if ep.id is not None else None
+        if st is None:
+            continue
+        ts = st.last_played_at or st.watched_at or st.updated_at
+        prev = latest_by_series.get(ep.series_id)
+        if prev is None or (ts is not None and ts > prev):
+            latest_by_series[ep.series_id] = ts
+
+    if not latest_by_series:
+        return []
+
+    candidate_ids = list(latest_by_series.keys())
+    series_states = get_states_map(session, viewer_name, "series", candidate_ids)
+
+    filtered_ids: list[int] = []
+    for sid in candidate_ids:
+        sst = series_states.get(sid)
+        if sst is not None:
+            if sst.watched:
+                continue
+            if sst.position_seconds == -1:
+                dismissed_at = sst.last_played_at or sst.updated_at
+                if dismissed_at is not None and dismissed_at >= latest_by_series[sid]:
+                    continue
+        filtered_ids.append(sid)
+
+    if not filtered_ids:
+        return []
+
+    all_main_eps = session.exec(
+        select(EpisodeModel)
+        .where(
+            EpisodeModel.series_id.in_(filtered_ids),
+            EpisodeModel.is_extra == False,  # noqa: E712
+        )
+        .order_by(EpisodeModel.season_number, EpisodeModel.episode_number)
+    ).all()
+
+    eps_by_series: dict[int, list[EpisodeModel]] = {}
+    for ep in all_main_eps:
+        if ep.series_id is not None:
+            eps_by_series.setdefault(ep.series_id, []).append(ep)
+
+    results: list[UpNextSeries] = []
+    for sid in filtered_ids:
+        eps = eps_by_series.get(sid, [])
+        if not eps:
+            continue
+        watched_count = sum(1 for ep in eps if ep.id in watched_ep_by_id)
+        if watched_count <= 0 or watched_count >= len(eps):
+            continue
+        next_ep = next(
+            (ep for ep in eps if ep.id not in watched_ep_by_id and ep.file_path),
+            None,
+        )
+        if next_ep is None or next_ep.id is None:
+            continue
+        results.append(
+            UpNextSeries(
+                series_id=sid,
+                next_episode_id=next_ep.id,
+                next_episode_code=f"S{next_ep.season_number:02d}E{next_ep.episode_number:02d}",
+                next_episode_title=next_ep.title or "",
+                watched_count=watched_count,
+                total_count=len(eps),
+                last_activity_at=latest_by_series[sid],
+            )
+        )
+
+    results.sort(key=lambda item: item.last_activity_at, reverse=True)
+    return results[:limit]
 
 
 def get_watchlist_ids(session: Session, viewer_name: str, entity_type: str) -> set[int]:
