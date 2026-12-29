@@ -88,37 +88,75 @@
         </div>
 
         <div class="dunehd-remote-tracks">
-            {% if status.audio_tracks %}
-            <label class="dunehd-track-label">
-                <span>Audio</span>
-                <select name="track" class="dunehd-track-select"
-                        hx-post="/remote/dunehd/audio"
-                        hx-target="#dunehd-remote-bar"
-                        hx-swap="innerHTML">
-                    {% for t in status.audio_tracks %}
-                    <option value="{{ t.index }}" {% if status.current_audio_track == t.index %}selected{% endif %}>
-                        {{ t.label }}
-                    </option>
+            {% if display_audio_tracks %}
+            <div class="dunehd-picker">
+                <span class="dunehd-track-caption">Audio</span>
+                <button type="button"
+                        class="dunehd-picker-btn"
+                        onclick="toggleDunePicker(this)"
+                        aria-haspopup="menu"
+                        aria-expanded="false">
+                    <span class="dunehd-picker-current">{{ current_audio_label }}</span>
+                    <svg class="dunehd-picker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="dunehd-picker-menu" role="menu" aria-label="Pistes audio">
+                    <div class="dunehd-picker-menu-header">Piste audio</div>
+                    {% for t in display_audio_tracks %}
+                    <button type="button"
+                            role="menuitemradio"
+                            aria-checked="{{ 'true' if status.current_audio_track == t.index else 'false' }}"
+                            class="dunehd-picker-option{% if status.current_audio_track == t.index %} active{% endif %}"
+                            hx-post="/remote/dunehd/audio"
+                            hx-vals='{"track": {{ t.index }}}'
+                            hx-target="#dunehd-remote-bar"
+                            hx-swap="innerHTML">
+                        <span class="dunehd-picker-option-label">{{ t.label }}</span>
+                        <span class="dunehd-picker-radio" aria-hidden="true"></span>
+                    </button>
                     {% endfor %}
-                </select>
-            </label>
+                </div>
+            </div>
             {% endif %}
 
-            {% if status.subtitle_tracks %}
-            <label class="dunehd-track-label">
-                <span>Sous-titres</span>
-                <select name="track" class="dunehd-track-select"
-                        hx-post="/remote/dunehd/subtitles"
-                        hx-target="#dunehd-remote-bar"
-                        hx-swap="innerHTML">
-                    <option value="-1" {% if status.current_subtitle_track is none or status.current_subtitle_track < 0 %}selected{% endif %}>Aucun</option>
-                    {% for t in status.subtitle_tracks %}
-                    <option value="{{ t.index }}" {% if status.current_subtitle_track == t.index %}selected{% endif %}>
-                        {{ t.label }}
-                    </option>
+            {% if display_subtitle_tracks %}
+            <div class="dunehd-picker">
+                <span class="dunehd-track-caption">Sous-titres</span>
+                <button type="button"
+                        class="dunehd-picker-btn"
+                        onclick="toggleDunePicker(this)"
+                        aria-haspopup="menu"
+                        aria-expanded="false">
+                    <span class="dunehd-picker-current">{{ current_subtitle_label }}</span>
+                    <svg class="dunehd-picker-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
+                <div class="dunehd-picker-menu" role="menu" aria-label="Sous-titres">
+                    <div class="dunehd-picker-menu-header">Sous-titres</div>
+                    <button type="button"
+                            role="menuitemradio"
+                            aria-checked="{{ 'true' if (status.current_subtitle_track is none or status.current_subtitle_track < 0) else 'false' }}"
+                            class="dunehd-picker-option{% if status.current_subtitle_track is none or status.current_subtitle_track < 0 %} active{% endif %}"
+                            hx-post="/remote/dunehd/subtitles"
+                            hx-vals='{"track": -1}'
+                            hx-target="#dunehd-remote-bar"
+                            hx-swap="innerHTML">
+                        <span class="dunehd-picker-option-label">Aucun</span>
+                        <span class="dunehd-picker-radio" aria-hidden="true"></span>
+                    </button>
+                    {% for t in display_subtitle_tracks %}
+                    <button type="button"
+                            role="menuitemradio"
+                            aria-checked="{{ 'true' if status.current_subtitle_track == t.index else 'false' }}"
+                            class="dunehd-picker-option{% if status.current_subtitle_track == t.index %} active{% endif %}"
+                            hx-post="/remote/dunehd/subtitles"
+                            hx-vals='{"track": {{ t.index }}}'
+                            hx-target="#dunehd-remote-bar"
+                            hx-swap="innerHTML">
+                        <span class="dunehd-picker-option-label">{{ t.label }}</span>
+                        <span class="dunehd-picker-radio" aria-hidden="true"></span>
+                    </button>
                     {% endfor %}
-                </select>
-            </label>
+                </div>
+            </div>
             {% endif %}
         </div>
     </div>

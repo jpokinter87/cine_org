@@ -37,6 +37,10 @@ from ....services import viewer_state
 from ....services.player.dunehd_player import DuneHDPlayer
 from ....services.player.dunehd_tracker import ActiveDuneSession, dunehd_tracker
 from ....services.player.mpv_ipc import query_mpv_progress
+from ....services.player.track_selector import (
+    choose_preferred_tracks,
+    probe_media_tracks,
+)
 from ...viewer import get_current_viewer
 from .helpers import _find_movie_file
 
@@ -240,6 +244,21 @@ def _map_path(local_path: Path, profile: dict) -> str:
     return path_str
 
 
+def _mpv_track_args(file_path: Path) -> list[str]:
+    """Construit les options --aid / --sid mpv selon la règle FR + Forcé / VO + FR Complet."""
+    tracks = probe_media_tracks(file_path)
+    sel = choose_preferred_tracks(tracks)
+    args: list[str] = []
+    if sel.audio_index is not None:
+        args.append(f"--aid={sel.audio_index + 1}")
+    if sel.subtitle_index is not None:
+        if sel.subtitle_index < 0:
+            args.append("--sid=no")
+        else:
+            args.append(f"--sid={sel.subtitle_index + 1}")
+    return args
+
+
 def _launch_local(
     command: str,
     file_path: Path,
@@ -263,6 +282,7 @@ def _launch_local(
             argv.append(f"--start={int(start_seconds)}")
         if resolved_socket is not None:
             argv.append(f"--input-ipc-server={resolved_socket}")
+        argv.extend(_mpv_track_args(file_path))
     argv.extend(["--", str(file_path)])
 
     proc = subprocess.Popen(
@@ -324,8 +344,10 @@ def _launch_ssh(
         return proc
     cmd = (profile.get("command") or "mpv").strip()
     cmd_parts = shlex.split(cmd) if cmd else ["mpv"]
-    if resume_pos > 0 and _is_mpv_command(cmd):
-        cmd_parts.append(f"--start={resume_pos}")
+    if _is_mpv_command(cmd):
+        if resume_pos > 0:
+            cmd_parts.append(f"--start={resume_pos}")
+        cmd_parts.extend(_mpv_track_args(file_path))
     quoted_cmd = " ".join(shlex.quote(arg) for arg in cmd_parts)
     remote_cmd = f"{quoted_cmd} -- {shlex.quote(mapped)}"
     return subprocess.Popen(
@@ -369,6 +391,8 @@ def _launch_dunehd(profile: dict, file_path: Path, start_seconds: int = 0) -> in
     else:
         ctx = _playback_ctx.get()
         if ctx is not None:
+            tracks = probe_media_tracks(file_path)
+            sel = choose_preferred_tracks(tracks)
             dunehd_tracker.start_tracking(
                 ActiveDuneSession(
                     profile=profile,
@@ -380,6 +404,9 @@ def _launch_dunehd(profile: dict, file_path: Path, start_seconds: int = 0) -> in
                     next_episode_id=ctx.next_episode_id,
                     next_episode_code=ctx.next_episode_code,
                     next_episode_title=ctx.next_episode_title,
+                    media_tracks=tracks,
+                    pending_audio_track=sel.audio_index,
+                    pending_subtitle_track=sel.subtitle_index,
                 )
             )
     return pid
