@@ -12,6 +12,7 @@ from loguru import logger
 from src.infrastructure.persistence.database import session_scope
 from src.services import viewer_state
 from src.services.player.dunehd_player import DuneHDPlayer, DuneHDStatus
+from src.services.player.track_selector import MediaTracks
 
 # Délai de grâce au démarrage (le temps que le boîtier sorte de veille et ouvre le SMB)
 STARTUP_GRACE_SECONDS = 15.0
@@ -38,6 +39,9 @@ class ActiveDuneSession:
     next_episode_title: Optional[str] = None
     reached_end: bool = False
     finished_at: Optional[float] = None
+    media_tracks: Optional[MediaTracks] = None
+    pending_audio_track: Optional[int] = None
+    pending_subtitle_track: Optional[int] = None
 
     def is_in_startup_grace(self) -> bool:
         """Indique si la session est encore dans la fenêtre initiale de chargement."""
@@ -186,6 +190,31 @@ class DuneHDTracker:
             if status.position_seconds < max(15, target - 15):
                 player.seek(target)
                 return True
+
+        # Appliquer une seule fois les pistes audio/sous-titres recommandées dès qu'elles sont exposées
+        if sess.pending_audio_track is not None and status.audio_tracks:
+            pos = sess.pending_audio_track
+            sess.pending_audio_track = None
+            if 0 <= pos < len(status.audio_tracks):
+                dune_audio_idx = status.audio_tracks[pos].index
+                if status.current_audio_track != dune_audio_idx:
+                    player.set_audio_track(dune_audio_idx)
+
+        if sess.pending_subtitle_track is not None and (
+            status.subtitle_tracks or status.audio_tracks
+        ):
+            pos = sess.pending_subtitle_track
+            sess.pending_subtitle_track = None
+            if pos < 0:
+                if (
+                    status.current_subtitle_track is not None
+                    and status.current_subtitle_track >= 0
+                ):
+                    player.set_subtitle_track(-1)
+            elif 0 <= pos < len(status.subtitle_tracks):
+                dune_sub_idx = status.subtitle_tracks[pos].index
+                if status.current_subtitle_track != dune_sub_idx:
+                    player.set_subtitle_track(dune_sub_idx)
 
         if status.position_seconds > 0:
             if (

@@ -13,6 +13,11 @@ from ...infrastructure.persistence.database import get_session, session_scope
 from ...infrastructure.persistence.models import EpisodeModel, SeriesModel
 from ...services.player.dunehd_player import DuneHDPlayer, DuneHDStatus
 from ...services.player.dunehd_tracker import ActiveDuneSession, dunehd_tracker
+from ...services.player.track_selector import (
+    build_display_tracks,
+    choose_preferred_tracks,
+    probe_media_tracks,
+)
 from ...services.viewer_state import AUTO_WATCHED_RATIO, format_timestamp
 from ..deps import templates
 from ..viewer import (
@@ -109,6 +114,28 @@ async def _render_dunehd_bar(
         dunehd_tracker.set_active_session(None)
         return HTMLResponse("", headers={"HX-Trigger": "playbackEnded"})
 
+    probed_audio = sess.media_tracks.audio if sess.media_tracks else []
+    probed_subs = sess.media_tracks.subtitles if sess.media_tracks else []
+    display_audio_tracks = build_display_tracks(status.audio_tracks, probed_audio)
+    display_subtitle_tracks = build_display_tracks(status.subtitle_tracks, probed_subs)
+
+    current_audio_label = next(
+        (
+            t["label"]
+            for t in display_audio_tracks
+            if t["index"] == status.current_audio_track
+        ),
+        display_audio_tracks[0]["label"] if display_audio_tracks else "",
+    )
+    current_subtitle_label = next(
+        (
+            t["label"]
+            for t in display_subtitle_tracks
+            if t["index"] == status.current_subtitle_track
+        ),
+        "Aucun",
+    )
+
     return templates.TemplateResponse(
         request,
         "remote/_dunehd_bar.html",
@@ -118,6 +145,10 @@ async def _render_dunehd_bar(
             "pos_label": format_timestamp(status.position_seconds),
             "dur_label": format_timestamp(status.duration_seconds),
             "finished": False,
+            "display_audio_tracks": display_audio_tracks,
+            "display_subtitle_tracks": display_subtitle_tracks,
+            "current_audio_label": current_audio_label,
+            "current_subtitle_label": current_subtitle_label,
         },
         headers=headers,
     )
@@ -164,6 +195,7 @@ async def dunehd_audio(request: Request, track: int = Form(...)):
     sess = dunehd_tracker.active_session
     if sess is None:
         return HTMLResponse("")
+    sess.pending_audio_track = None
     player = DuneHDPlayer(sess.profile)
     await asyncio.to_thread(player.set_audio_track, track)
     return await _render_dunehd_bar(request)
@@ -175,6 +207,7 @@ async def dunehd_subtitles(request: Request, track: int = Form(...)):
     sess = dunehd_tracker.active_session
     if sess is None:
         return HTMLResponse("")
+    sess.pending_subtitle_track = None
     player = DuneHDPlayer(sess.profile)
     await asyncio.to_thread(player.set_subtitle_track, track)
     return await _render_dunehd_bar(request)
@@ -250,6 +283,8 @@ async def dunehd_next_episode(request: Request):
     if not result.ok:
         return await _render_dunehd_bar(request)
 
+    tracks = await asyncio.to_thread(probe_media_tracks, resolved)
+    sel = choose_preferred_tracks(tracks)
     dunehd_tracker.start_tracking(
         ActiveDuneSession(
             profile=sess.profile,
@@ -260,6 +295,9 @@ async def dunehd_next_episode(request: Request):
             next_episode_id=following_id,
             next_episode_code=following_code,
             next_episode_title=following_title,
+            media_tracks=tracks,
+            pending_audio_track=sel.audio_index,
+            pending_subtitle_track=sel.subtitle_index,
         )
     )
     return await _render_dunehd_bar(

@@ -198,6 +198,40 @@
             if (e.persisted) refreshDuneBar();
         });
         window.addEventListener('online', refreshDuneBar);
+
+        /* Sélecteur Audio / Sous-titres à la charte CineOrg (remplace le select natif) */
+        window.closeDunePickers = function() {
+            document.querySelectorAll('.dunehd-picker.open').forEach(function(p) {
+                p.classList.remove('open');
+                var b = p.querySelector('.dunehd-picker-btn');
+                if (b) b.setAttribute('aria-expanded', 'false');
+            });
+        };
+        window.toggleDunePicker = function(btn) {
+            var picker = btn.closest('.dunehd-picker');
+            if (!picker) return;
+            var willOpen = !picker.classList.contains('open');
+            window.closeDunePickers();
+            if (willOpen) {
+                picker.classList.add('open');
+                btn.setAttribute('aria-expanded', 'true');
+            }
+        };
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.dunehd-picker')) {
+                window.closeDunePickers();
+            }
+        });
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') window.closeDunePickers();
+        });
+        /* Suspendre le rafraîchissement auto (every 5s) tant qu'un menu pistes est ouvert */
+        document.body.addEventListener('htmx:beforeRequest', function(e) {
+            var path = (e.detail && e.detail.pathInfo && e.detail.pathInfo.requestPath) || '';
+            if (path === '/remote/dunehd/bar' && document.querySelector('.dunehd-picker.open')) {
+                e.preventDefault();
+            }
+        });
     })();
     </script>
     <footer class="main-footer">

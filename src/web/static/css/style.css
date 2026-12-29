@@ -10609,25 +10609,158 @@ details[open] > .maint-issue-toggle::before {
 .dunehd-remote-tracks {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.65rem;
     flex-wrap: wrap;
 }
 
-.dunehd-track-label {
+.dunehd-picker {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 0.35rem;
-    font-size: 0.75rem;
-    color: var(--text-muted);
+    gap: 0.38rem;
 }
 
-.dunehd-track-select {
+.dunehd-track-caption {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.dunehd-picker-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 220px;
+    padding: 0.32rem 0.6rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
     background: var(--bg-surface);
     color: var(--text-primary);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 0.3rem 0.5rem;
+    font-family: var(--font-body);
     font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.dunehd-picker-btn:hover,
+.dunehd-picker.open .dunehd-picker-btn {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-surface));
+}
+
+.dunehd-picker-current {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dunehd-picker-chevron {
+    flex-shrink: 0;
+    transition: transform 0.18s ease;
+}
+
+.dunehd-picker.open .dunehd-picker-chevron {
+    transform: rotate(180deg);
+}
+
+.dunehd-picker-menu {
+    display: none;
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 0.55rem);
+    min-width: 220px;
+    max-width: min(86vw, 310px);
+    max-height: min(55vh, 320px);
+    overflow-y: auto;
+    z-index: 950;
+    background: var(--bg-card);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-radius: var(--radius-md);
+    box-shadow: 0 14px 36px color-mix(in srgb, var(--bg-deep) 82%, transparent);
+    padding: 0.35rem;
+}
+
+.dunehd-picker.open .dunehd-picker-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 0.18rem;
+}
+
+.dunehd-picker-menu-header {
+    padding: 0.35rem 0.65rem 0.4rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border-subtle);
+    margin-bottom: 0.15rem;
+}
+
+.dunehd-picker-option {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 38px;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-body);
+    font-size: 0.84rem;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dunehd-picker-option:hover {
+    background: var(--bg-surface);
+    border-color: var(--border-subtle);
+}
+
+.dunehd-picker-option.active {
+    background: color-mix(in srgb, var(--accent) 14%, var(--bg-surface));
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.dunehd-picker-option-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dunehd-picker-radio {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    flex-shrink: 0;
+    position: relative;
+}
+
+.dunehd-picker-option.active .dunehd-picker-radio {
+    border-color: var(--accent);
+    background: var(--accent);
+    box-shadow: inset 0 0 0 2.5px var(--bg-card);
+}
+
+@media (max-width: 640px) {
+    .dunehd-picker {
+        position: static;
+    }
+
+    .dunehd-picker-menu {
+        left: 0.65rem;
+        right: 0.65rem;
+        max-width: none;
+    }
 }
 
 /* ── Profils spectateurs, À voir, reprise et suivi épisodes (point 4.2) ─ */

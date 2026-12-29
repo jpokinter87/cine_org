@@ -40,13 +40,17 @@ class DuneHDTrack:
     index: int
     lang: str
     codec: Optional[str] = None
+    name: Optional[str] = None
 
     @property
     def label(self) -> str:
-        lang = (self.lang or f"Piste {self.index}").upper()
+        lang = (self.lang or self.name or f"Piste {self.index}").upper()
+        parts: list[str] = [lang]
+        if self.name and self.name.upper() != lang:
+            parts.append(self.name)
         if self.codec:
-            return f"{lang} ({self.codec})"
-        return lang
+            parts.append(f"({self.codec})")
+        return " ".join(parts)
 
 
 @dataclass
@@ -209,6 +213,7 @@ def _parse_tracks(
                 index=idx,
                 lang=info.get("lang") or info.get("name") or f"Piste {idx}",
                 codec=info.get("codec"),
+                name=info.get("name") or info.get("title"),
             )
         )
     return tracks
@@ -370,10 +375,15 @@ class DuneHDPlayer:
         )
 
     def set_subtitle_track(self, track_index: int) -> DuneHDResult:
-        """Sélectionne la piste de sous-titres (`-1` pour désactiver si supporté)."""
-        return self._command(
-            {"cmd": "set_playback_state", "subtitles_track": str(int(track_index))}
-        )
+        """Sélectionne la piste de sous-titres (`-1` pour désactiver)."""
+        idx = int(track_index)
+        res = self._command({"cmd": "set_playback_state", "subtitles_track": str(idx)})
+        if idx < 0 and not res.ok:
+            # Certains firmwares utilisent subtitles_enabled=0 plutôt que -1
+            return self._command(
+                {"cmd": "set_playback_state", "subtitles_enabled": "0"}
+            )
+        return res
 
     def set_volume(self, volume: int) -> DuneHDResult:
         """Règle le volume du DuneHD (0-100)."""
