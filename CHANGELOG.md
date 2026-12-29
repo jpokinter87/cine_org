@@ -1,3 +1,9 @@
+## v2.48.0 (2026-12-29)
+
+### Feat
+
+- **player**: libellés pistes enrichis, popup Audio/ST à la charte et auto-sélection FR/VOSTFR
+
 ## v2.47.0 (2026-12-29)
 
 ### Feat
