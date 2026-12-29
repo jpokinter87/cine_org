@@ -1,3 +1,29 @@
+{% if finished %}
+<div class="dunehd-remote-bar dunehd-remote-finished">
+    <div class="dunehd-remote-top">
+        <div class="dunehd-remote-info">
+            <span class="dunehd-remote-dot dunehd-remote-dot-done" aria-hidden="true"></span>
+            <span class="dunehd-remote-title">{{ session.title }} terminé</span>
+            <span class="dunehd-remote-meta">{{ session.profile.get('name', 'DuneHD') }} · {{ session.viewer_name }}</span>
+        </div>
+        <div class="dunehd-remote-next-actions">
+            <button type="button" class="dunehd-btn dunehd-btn-primary"
+                    hx-post="/remote/dunehd/next"
+                    hx-target="#dunehd-remote-bar"
+                    hx-swap="innerHTML">
+                ▶ Lancer {{ session.next_episode_code }}{% if session.next_episode_title %} — {{ session.next_episode_title }}{% endif %}
+            </button>
+            <button type="button" class="dunehd-btn"
+                    hx-post="/remote/dunehd/dismiss"
+                    hx-target="#dunehd-remote-bar"
+                    hx-swap="innerHTML"
+                    title="Fermer">
+                Fermer
+            </button>
+        </div>
+    </div>
+</div>
+{% else %}
 <div class="dunehd-remote-bar"
      hx-get="/remote/dunehd/bar"
      hx-trigger="every 5s"
@@ -45,6 +71,15 @@
                     hx-target="#dunehd-remote-bar"
                     hx-swap="innerHTML"
                     title="Avancer de 30 secondes">+30s</button>
+            {% if session.next_episode_id and session.next_episode_code %}
+            <button type="button" class="dunehd-btn dunehd-btn-next"
+                    hx-post="/remote/dunehd/next"
+                    hx-target="#dunehd-remote-bar"
+                    hx-swap="innerHTML"
+                    title="Passer à l'épisode suivant ({{ session.next_episode_code }})">
+                {{ session.next_episode_code }} ⏭
+            </button>
+            {% endif %}
             <button type="button" class="dunehd-btn dunehd-btn-stop"
                     hx-post="/remote/dunehd/stop"
                     hx-target="#dunehd-remote-bar"
@@ -88,3 +123,4 @@
         </div>
     </div>
 </div>
+{% endif %}

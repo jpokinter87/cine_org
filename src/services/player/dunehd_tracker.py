@@ -15,6 +15,8 @@ from src.services.player.dunehd_player import DuneHDPlayer, DuneHDStatus
 
 # Délai de grâce au démarrage (le temps que le boîtier sorte de veille et ouvre le SMB)
 STARTUP_GRACE_SECONDS = 15.0
+# Durée d'affichage de la proposition « Épisode suivant » après fin naturelle d'un épisode
+POST_EPISODE_TTL_SECONDS = 900.0
 
 
 @dataclass
@@ -31,12 +33,33 @@ class ActiveDuneSession:
     started_at: float = field(default_factory=time.monotonic)
     has_started_playing: bool = False
     logged_first_status: bool = False
+    next_episode_id: Optional[int] = None
+    next_episode_code: Optional[str] = None
+    next_episode_title: Optional[str] = None
+    reached_end: bool = False
+    finished_at: Optional[float] = None
 
     def is_in_startup_grace(self) -> bool:
         """Indique si la session est encore dans la fenêtre initiale de chargement."""
         return (
             not self.has_started_playing
             and (time.monotonic() - self.started_at) < STARTUP_GRACE_SECONDS
+        )
+
+    def can_offer_next_episode(self) -> bool:
+        """Indique si l'épisode peut proposer l'enchaînement vers l'épisode suivant."""
+        return (
+            self.entity_type == "episode"
+            and self.next_episode_id is not None
+            and self.reached_end
+        )
+
+    def is_finished_banner_active(self) -> bool:
+        """Indique si le bandeau « Épisode terminé — Lancer suivant ? » est actif."""
+        return (
+            self.finished_at is not None
+            and self.next_episode_id is not None
+            and (time.monotonic() - self.finished_at) < POST_EPISODE_TTL_SECONDS
         )
 
 
@@ -132,7 +155,10 @@ class DuneHDTracker:
             self._consecutive_idle += 1
             # Attendre 2 cycles hors-lecture consécutifs (évite les faux arrêts lors d'un seek)
             if self._consecutive_idle >= 2:
-                self.active_session = None
+                if sess.can_offer_next_episode():
+                    sess.finished_at = time.monotonic()
+                else:
+                    self.active_session = None
                 return False
             return True
 
@@ -162,6 +188,12 @@ class DuneHDTracker:
                 return True
 
         if status.position_seconds > 0:
+            if (
+                status.duration_seconds > 0
+                and (status.position_seconds / status.duration_seconds)
+                >= viewer_state.AUTO_WATCHED_RATIO
+            ):
+                sess.reached_end = True
             self._persist(sess, status.position_seconds, status.duration_seconds)
 
         return True

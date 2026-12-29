@@ -39,10 +39,8 @@ _HOME_SHELF_LIMIT = 10  # 2 rangées complètes de 5 jaquettes sans scroll
 
 
 def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
-    """Résout en batch les films/épisodes en cours de lecture du spectateur."""
+    """Résout films/épisodes en cours (position >= 30s) et séries entamées (« À suivre »)."""
     states = viewer_state.list_in_progress(session, viewer, limit=limit)
-    if not states:
-        return []
 
     movie_ids = [s.entity_id for s in states if s.entity_type == "movie"]
     ep_ids = [s.entity_id for s in states if s.entity_type == "episode"]
@@ -67,15 +65,25 @@ def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
         if ep_ids
         else {}
     )
-    series_ids = list({e.series_id for e in eps_by_id.values() if e.series_id})
+    in_progress_series_ids = {
+        e.series_id for e in eps_by_id.values() if e.series_id is not None
+    }
+
+    up_next_list = viewer_state.list_up_next_series(
+        session,
+        viewer,
+        exclude_series_ids=in_progress_series_ids,
+        limit=limit,
+    )
+    all_series_ids = list(in_progress_series_ids | {u.series_id for u in up_next_list})
     series_by_id = (
         {
             ser.id: ser
             for ser in session.exec(
-                select(SeriesModel).where(SeriesModel.id.in_(series_ids))
+                select(SeriesModel).where(SeriesModel.id.in_(all_series_ids))
             ).all()
         }
-        if series_ids
+        if all_series_ids
         else {}
     )
 
@@ -88,6 +96,7 @@ def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
             else 0
         )
         pos_label = viewer_state.format_timestamp(st.position_seconds)
+        sort_ts = st.last_played_at or st.updated_at or datetime.min
         if st.entity_type == "movie":
             m = movies_by_id.get(st.entity_id)
             if not m:
@@ -105,6 +114,9 @@ def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
                     ),
                     "pos_label": pos_label,
                     "progress_percent": pct,
+                    "cta_label": "Reprendre",
+                    "is_up_next": False,
+                    "_sort_ts": sort_ts,
                 }
             )
         elif st.entity_type == "episode":
@@ -128,9 +140,48 @@ def _build_in_progress(session, viewer: str, limit: int = 8) -> list[dict]:
                     ),
                     "pos_label": pos_label,
                     "progress_percent": pct,
+                    "cta_label": "Reprendre",
+                    "is_up_next": False,
+                    "_sort_ts": sort_ts,
                 }
             )
-    return items
+
+    for up in up_next_list:
+        ser = series_by_id.get(up.series_id)
+        if not ser:
+            continue
+        pct = (
+            min(100, max(0, int(round(100 * up.watched_count / up.total_count))))
+            if up.total_count > 0
+            else 0
+        )
+        items.append(
+            {
+                "type": "series",
+                "id": ser.id,
+                "title": ser.title,
+                "subtitle": (
+                    f"{up.next_episode_code} · {up.next_episode_title}"
+                    if up.next_episode_title
+                    else up.next_episode_code
+                ),
+                "href": f"/library/series/{ser.id}",
+                "play_url": f"/library/episodes/{up.next_episode_id}/play?resume=0",
+                "poster_url": _effective_poster_url(
+                    ser.poster_override, ser.poster_path
+                ),
+                "pos_label": f"{up.watched_count}/{up.total_count} · {up.next_episode_code}",
+                "progress_percent": pct,
+                "cta_label": f"Lancer {up.next_episode_code}",
+                "is_up_next": True,
+                "_sort_ts": up.last_activity_at or datetime.min,
+            }
+        )
+
+    items.sort(key=lambda x: x["_sort_ts"], reverse=True)
+    for item in items:
+        item.pop("_sort_ts", None)
+    return items[:limit]
 
 
 def _build_watchlist(session, viewer: str, limit: int = 8) -> list[dict]:

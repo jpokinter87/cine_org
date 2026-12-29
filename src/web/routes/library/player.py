@@ -104,6 +104,36 @@ class _PlaybackContext:
     entity_type: str  # "movie" | "episode"
     entity_id: int
     title: str
+    next_episode_id: Optional[int] = None
+    next_episode_code: Optional[str] = None
+    next_episode_title: Optional[str] = None
+
+
+def find_next_episode(session, episode: EpisodeModel) -> Optional[EpisodeModel]:
+    """Retourne l'épisode principal suivant (avec fichier) d'une série, ou None."""
+    if not episode or episode.series_id is None:
+        return None
+    if not isinstance(getattr(episode, "season_number", None), int) or not isinstance(
+        getattr(episode, "episode_number", None), int
+    ):
+        return None
+    candidates = session.exec(
+        select(EpisodeModel)
+        .where(
+            EpisodeModel.series_id == episode.series_id,
+            EpisodeModel.is_extra == False,  # noqa: E712
+            EpisodeModel.file_path.is_not(None),  # type: ignore[union-attr]
+        )
+        .order_by(EpisodeModel.season_number, EpisodeModel.episode_number)
+    ).all()
+    current_key = (episode.season_number, episode.episode_number)
+    for cand in candidates:
+        if (
+            cand.season_number,
+            cand.episode_number,
+        ) > current_key and cand.id is not None:
+            return cand
+    return None
 
 
 _playback_ctx: contextvars.ContextVar[Optional[_PlaybackContext]] = (
@@ -347,6 +377,9 @@ def _launch_dunehd(profile: dict, file_path: Path, start_seconds: int = 0) -> in
                     entity_id=ctx.entity_id,
                     title=ctx.title,
                     pending_seek_seconds=resume_pos,
+                    next_episode_id=ctx.next_episode_id,
+                    next_episode_code=ctx.next_episode_code,
+                    next_episode_title=ctx.next_episode_title,
                 )
             )
     return pid
@@ -814,6 +847,14 @@ async def episode_play(
         if resume:
             st = viewer_state.get_state(session, viewer, "episode", episode_id)
             start_seconds = st.position_seconds or 0
+        next_ep = find_next_episode(session, episode)
+        next_ep_id = next_ep.id if next_ep else None
+        next_ep_code = (
+            f"S{next_ep.season_number:02d}E{next_ep.episode_number:02d}"
+            if next_ep
+            else None
+        )
+        next_ep_title = (next_ep.title or "") if next_ep else None
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -826,6 +867,9 @@ async def episode_play(
         entity_type="episode",
         entity_id=episode_id,
         title=ep_title,
+        next_episode_id=next_ep_id,
+        next_episode_code=next_ep_code,
+        next_episode_title=next_ep_title,
     )
     pid, _, pname = _call_launch_player(
         resolved,
@@ -897,6 +941,14 @@ async def series_play(
             if ep_code
             else str(getattr(series, "title", "Série"))
         )
+        next_ep = find_next_episode(session, episode)
+        next_ep_id = next_ep.id if next_ep else None
+        next_ep_code = (
+            f"S{next_ep.season_number:02d}E{next_ep.episode_number:02d}"
+            if next_ep
+            else None
+        )
+        next_ep_title = (next_ep.title or "") if next_ep else None
 
     resolved = _resolve_video_path(file_path)
     if not resolved:
@@ -910,6 +962,9 @@ async def series_play(
             entity_type="episode",
             entity_id=episode_id,
             title=ep_title,
+            next_episode_id=next_ep_id,
+            next_episode_code=next_ep_code,
+            next_episode_title=next_ep_title,
         )
         if isinstance(episode_id, int)
         else None
@@ -960,8 +1015,8 @@ async def clear_playback_position_route(
     entity_type: str = Form(...),
     entity_id: int = Form(...),
 ):
-    """Efface la position de reprise pour le spectateur actif."""
-    if entity_type not in ("movie", "episode"):
+    """Efface la position de reprise (ou masque une série « À suivre ») pour le spectateur actif."""
+    if entity_type not in ("movie", "episode", "series"):
         return Response(status_code=400)
     viewer = get_current_viewer(request)
     with session_scope(get_session) as session:
