@@ -155,7 +155,7 @@ wheels = [
 
 [[package]]
 name = "cine-org"
-version = "2.46.1"
+version = "2.47.0"
 source = { editable = "." }
 dependencies = [
     { name = "deluge-client" },

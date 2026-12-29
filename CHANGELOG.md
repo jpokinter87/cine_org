@@ -1,3 +1,9 @@
+## v2.47.0 (2026-12-29)
+
+### Feat
+
+- **dunehd**: séries À suivre dans Lectures en cours, enchaînement d'épisode DuneHD et timeout play 12s
+
 ## v2.46.1 (2026-12-27)
 
 ### Fix
