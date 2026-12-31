@@ -1,6 +1,6 @@
 <section class="salon-section">
     <div class="salon-section-header salon-shelf-header">
-        <div class="salon-shelf-tabs" role="tablist" aria-label="Affichage de la vidéothèque">
+        <div class="salon-shelf-tabs" role="tablist" aria-label="Affichage de la vidéothèque" data-shelf="{{ shelf }}">
             <button type="button"
                     role="tab"
                     aria-selected="{{ 'true' if shelf == 'recent' else 'false' }}"

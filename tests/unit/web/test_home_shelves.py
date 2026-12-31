@@ -108,3 +108,24 @@ def test_home_shelf_surprise_excludes_watched_for_active_viewer(
     r_pat = client_pat.get("/home-shelf?shelf=surprise")
     assert r_pat.status_code == 200
     assert "Sortie 2025" in r_pat.text
+
+
+def test_home_shelf_refreshes_on_bfcache_and_visibility_without_rerolling_surprise(
+    tmp_path: Path, monkeypatch
+):
+    _setup_db(tmp_path, monkeypatch)
+    client = TestClient(app, cookies={VIEWER_COOKIE_NAME: "JP"})
+
+    r_home = client.get("/")
+    assert r_home.status_code == 200
+    body = r_home.text
+    assert 'data-shelf="recent"' in body
+    assert "homeShelfRefresh from:body" in body
+    assert "pageshow" in body
+    assert "visibilitychange" in body
+    assert "=== 'surprise'" in body
+
+    for shelf in ("recent", "releases", "surprise", "resume"):
+        resp = client.get(f"/home-shelf?shelf={shelf}")
+        assert resp.status_code == 200
+        assert f'data-shelf="{shelf}"' in resp.text
