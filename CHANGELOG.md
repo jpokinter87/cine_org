@@ -1,3 +1,9 @@
+## v2.48.1 (2027-01-01)
+
+### Fix
+
+- **web**: rafraîchir la vitrine d'accueil après retour bfcache ou changement d'onglet
+
 ## v2.48.0 (2026-12-29)
 
 ### Feat
