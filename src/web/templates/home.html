@@ -45,7 +45,7 @@
 
 <div id="salon-shelf-container"
      hx-get="/home-shelf"
-     hx-trigger="playbackEnded from:body"
+     hx-trigger="playbackEnded from:body, homeShelfRefresh from:body"
      hx-swap="innerHTML"
      hx-disinherit="hx-target hx-swap">
     {% include "_home_shelf.html" %}
@@ -120,6 +120,19 @@
     }
     document.addEventListener('mousemove', triggerGlow, {passive: true});
     document.addEventListener('DOMContentLoaded', triggerGlow);
+
+    function refreshHomeShelf() {
+        if (typeof htmx === 'undefined') return;
+        var section = document.querySelector('#salon-shelf-container [data-shelf]');
+        if (section && section.getAttribute('data-shelf') === 'surprise') return;
+        htmx.trigger(document.body, 'homeShelfRefresh');
+    }
+    window.addEventListener('pageshow', function(e) {
+        if (e.persisted) refreshHomeShelf();
+    });
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible') refreshHomeShelf();
+    });
 })();
 </script>
 {% endblock %}
